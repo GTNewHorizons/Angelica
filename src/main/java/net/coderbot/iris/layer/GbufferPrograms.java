@@ -309,6 +309,26 @@ public class GbufferPrograms {
 		}
 	}
 
+	/**
+	 * Called after a crash recovery, once the pipeline is gone. Drops phase scopes a draw left open when it threw, so
+	 * the next pipeline doesn't pick them up.
+	 */
+	public static void resetAfterCrash() {
+		entities = false;
+		blockEntities = false;
+		particles = false;
+		outline = false;
+		entityLoop = false;
+		overridePhase = null;
+		phaseStack.clear();
+		particleDepth = 0;
+		Arrays.fill(particlePhaseSaves, null);
+		Arrays.fill(particleTranslucencySaves, null);
+		declaredTranslucent = null;
+		currentSpecial = null;
+		specialStack.clear();
+	}
+
 	public static void init() {
 		// Empty initializer to run static
 	}

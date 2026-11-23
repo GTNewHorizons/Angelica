@@ -339,6 +339,7 @@ public class GLStateManager {
         glCtx.exitCapture.cancel();
         DisplayListManager.abortCompilation();
         glCtx.attribDepth = 0;
+        glCtx.internalDrawDepth = 0;
         glCtx.retainedOwner = null;
         for (int i = 0; i < glCtx.attribSets.length; i++) {
             glCtx.attribSets[i] = null;

@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.mixins.early.celeritas.terrain;
 
+import com.gtnewhorizons.angelica.api.terrain.TerrainRendering;
 import com.gtnewhorizons.angelica.client.rendering.AngelicaFogService;
 import com.gtnewhorizons.angelica.compat.mojang.Camera;
 import com.gtnewhorizons.angelica.compat.mojang.GameModeUtil;
@@ -114,12 +115,15 @@ public class MixinRenderGlobal implements IRenderGlobalExt {
 
     @Inject(method = "Lnet/minecraft/client/renderer/RenderGlobal;setWorldAndLoadRenderers(Lnet/minecraft/client/multiplayer/WorldClient;)V", at = @At("RETURN"))
     private void celeritas$setWorldAndLoadRenderers(WorldClient world, CallbackInfo ci) {
+        final boolean worldChanged = this.celeritas$renderer.getWorld() != world;
         RenderDevice.enterManagedCode();
         try {
             this.celeritas$renderer.setWorld(world);
         } finally {
             RenderDevice.exitManagedCode();
         }
+        // loadRenderers skips angelica$reload for a new world, but setWorld rebuilds terrain from scratch too
+        if (worldChanged) TerrainRendering.onTerrainReload();
 
         if (world != null && mc.renderViewEntity != null) {
             final Entity e = mc.renderViewEntity;
@@ -279,6 +283,7 @@ public class MixinRenderGlobal implements IRenderGlobalExt {
         } finally {
             RenderDevice.exitManagedCode();
         }
+        TerrainRendering.onTerrainReload();
     }
 
     @Inject(method = "loadRenderers", at = @At("RETURN"))
