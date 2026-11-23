@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.rendering.particles;
 
+import com.gtnewhorizons.angelica.api.particles.ParticleRendering;
 import com.gtnewhorizons.angelica.rendering.RenderFailures;
 import com.gtnewhorizons.angelica.client.rendering.DeferredDrawBatcher;
 import com.gtnewhorizons.angelica.glsm.GLSMAttribStack;
@@ -119,8 +120,20 @@ public final class ParticleInstancer {
 
     public static boolean renderParticle(EntityFX fx, Tessellator runTessellator, float partialTicks, float rotationX, float rotationXZ, float rotationZ, float rotationYZ, float rotationXY) {
         if (!layerStarted) beginLayer();
-        if (!layerActive) return false;
+        if (!layerActive) return renderScaled(fx, runTessellator, partialTicks, rotationX, rotationXZ, rotationZ, rotationYZ, rotationXY);
         renderActive(fx, runTessellator, partialTicks, rotationX, rotationXZ, rotationZ, rotationYZ, rotationXY);
+        return true;
+    }
+
+    /// Mod size factor without instancing, for the particles the instanced path would scale. Their quad is centre plus
+    /// the rotation vectors times the half size, so scaling the vectors scales the quad. False if there's nothing to
+    /// scale.
+    private static boolean renderScaled(EntityFX fx, Tessellator runTessellator, float partialTicks, float rotationX, float rotationXZ, float rotationZ, float rotationYZ, float rotationXY) {
+        if (!ParticleRendering.hasRenderScales()) return false;
+        if (ParticleDescriptorRegistry.forClass(fx.getClass()) == ParticleDescriptorRegistry.CAPTURE) return false;
+        final float scale = ParticleRendering.renderScale(fx);
+        if (scale == 1) return false;
+        fx.renderParticle(runTessellator, partialTicks, rotationX * scale, rotationXZ * scale, rotationZ * scale, rotationYZ * scale, rotationXY * scale);
         return true;
     }
 
@@ -138,6 +151,8 @@ public final class ParticleInstancer {
             STATE.sample();
             SCRATCH.brightness = runTessellator.brightness;
             if (!descriptor.describe(fx, partialTicks, SCRATCH, STATE)) return;
+            // Mod size factor, capture path particles below scale in their own renderParticle
+            SCRATCH.half *= ParticleRendering.renderScale(fx);
 
             runTessellator.color = SCRATCH.colorABGR;
             runTessellator.hasColor = true;
