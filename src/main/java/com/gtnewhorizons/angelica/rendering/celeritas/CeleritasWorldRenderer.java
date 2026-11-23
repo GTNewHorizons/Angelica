@@ -3,6 +3,7 @@ package com.gtnewhorizons.angelica.rendering.celeritas;
 import java.util.Collection;
 import java.util.List;
 
+import com.gtnewhorizons.angelica.api.world.WorldDrawStage;
 import com.gtnewhorizons.angelica.compat.bop.FogBiomeCache;
 import com.gtnewhorizons.angelica.render.CloudRenderer;
 import net.minecraft.client.Minecraft;
@@ -432,7 +433,9 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<WorldClient, Ang
         if (passOne != PassOne.PENDING) return;
         passOne = PassOne.DRAWN_EARLY;
         glowReplay.clear();
-        if (!anyRendersInPassOne()) return;
+        // Marked drawn early, so the late path skips pass 1 drawers too and they have to run here
+        final boolean blockEntities = anyRendersInPassOne();
+        if (!blockEntities && !WorldDrawStage.hasDrawers(1)) return;
         final Minecraft mc = Minecraft.getMinecraft();
         final boolean layered = TranslucencyLayers.INSTANCE.active();
         final int previousPass = MinecraftForgeClient.getRenderPass();
@@ -459,7 +462,7 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<WorldClient, Ang
             ForgeHooksClient.setRenderPass(1);
             if (layered) TranslucencyLayers.INSTANCE.begin(TranslucentLayer.BLOCK_ENTITIES);
             try {
-                renderBlockEntitiesInPhase(partialTicks);
+                renderBlockEntitiesInPhase(partialTicks, blockEntities);
                 if (layered) replayGlowDepth(partialTicks);
             } finally {
                 if (layered) TranslucencyLayers.INSTANCE.end();
@@ -526,13 +529,22 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<WorldClient, Ang
     }
 
     public void renderBlockEntitiesInPhase(float partialTicks) {
+        renderBlockEntitiesInPhase(partialTicks, true);
+    }
+
+    /// With blockEntities false only the mod drawers run
+    private void renderBlockEntitiesInPhase(float partialTicks, boolean blockEntities) {
         if (Iris.enabled) {
             GbufferPrograms.beginBlockEntities();
             GbufferPrograms.setBlockEntityDefaults();
         }
         try {
-            final int rendered = renderBlockEntities(partialTicks);
-            if (Tracy.ENABLED) Tracy.plotInt(P_BLOCK_ENTITIES_RENDERED, rendered);
+            if (blockEntities) {
+                final int rendered = renderBlockEntities(partialTicks);
+                if (Tracy.ENABLED) Tracy.plotInt(P_BLOCK_ENTITIES_RENDERED, rendered);
+            }
+            // Inside the block entity phase so the pack lights mod geometry
+            WorldDrawStage.run(partialTicks);
         } finally {
             if (Iris.enabled) GbufferPrograms.endBlockEntities();
         }
