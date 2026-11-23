@@ -56,7 +56,20 @@ public class MixinTessellator implements StateAwareTessellator, BiomeBlendTessel
 
     @Override
     public void angelica$setCeleritasMeshing(boolean active) {
+        if (active && !this.celeritasMeshing) {
+            // Turned on mid draw, pad so recorded index i stays vertex i
+            final int vertexCount = ((Tessellator) (Object) this).vertexCount;
+            while (this.vertexStates.size() < vertexCount) {
+                this.vertexStates.add(0);
+                this.shaderOverrideBlockIds.add(-1);
+            }
+        }
         this.celeritasMeshing = active;
+    }
+
+    @Override
+    public int angelica$getRecordedVertexCount() {
+        return this.shaderOverrideBlockIds.size();
     }
 
     @Override
@@ -101,6 +114,16 @@ public class MixinTessellator implements StateAwareTessellator, BiomeBlendTessel
     @Override
     public void angelica$setNoDirectionalShading(boolean flag) {
         this.angelica$noDirectionalShading = flag;
+    }
+
+    @Override
+    public boolean angelica$isAppliedAo() {
+        return this.appliedAo;
+    }
+
+    @Override
+    public boolean angelica$isNoDirectionalShading() {
+        return this.angelica$noDirectionalShading;
     }
 
     @Override

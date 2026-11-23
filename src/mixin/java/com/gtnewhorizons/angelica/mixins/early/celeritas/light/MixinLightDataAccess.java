@@ -5,6 +5,7 @@ import com.gtnewhorizons.angelica.api.ExtLightDataAccess;
 import com.gtnewhorizons.angelica.api.ExtLightDataCache;
 import com.gtnewhorizons.angelica.api.SectionLightData;
 import com.gtnewhorizons.angelica.dynamiclights.DynamicLights;
+import com.gtnewhorizons.angelica.rendering.celeritas.light.LightDataCache;
 import com.gtnewhorizons.angelica.rendering.celeritas.world.WorldSlice;
 import net.minecraft.world.IBlockAccess;
 import org.embeddedt.embeddium.impl.model.light.data.LightDataAccess;
@@ -38,13 +39,12 @@ public abstract class MixinLightDataAccess implements ExtLightDataAccess {
 
     @Unique private BlockLightProvider angelica$provider;
 
-    @Unique private IBlockAccess angelica$blockAccess;
-
     @Inject(method = "reset", at = @At("TAIL"))
     private void angelica$resetRGB(int minBlockX, int minBlockY, int minBlockZ, CallbackInfo ci) {
-        angelica$rgbEnabled = BlockLightProvider.isRegistered();
+        // TerrainLighter drops RGB, so its caches skip the per quad work and the fused array
+        angelica$rgbEnabled = BlockLightProvider.isRegistered()
+            && !((Object) this instanceof LightDataCache cache && cache.isRgbDisabled());
         angelica$provider = BlockLightProvider.getInstance();
-        angelica$blockAccess = ((ExtLightDataCache) this).angelica$getBlockAccess();
         angelica$skyRgbEnabled = angelica$rgbEnabled;
         if (angelica$rgbEnabled) {
             if (angelica$fusedLight == null) {
@@ -157,7 +157,8 @@ public abstract class MixinLightDataAccess implements ExtLightDataAccess {
 
     @Unique
     private long angelica$computeFused(int x, int y, int z) {
-        final IBlockAccess blockAccess = angelica$blockAccess;
+        // Read through, a copy here would outlive the cache's own setWorld(null)
+        final IBlockAccess blockAccess = ((ExtLightDataCache) this).angelica$getBlockAccess();
 
         if (blockAccess instanceof WorldSlice ws) {
             int blockRGB = 0xFFFF; // sentinel: no data
