@@ -1,6 +1,8 @@
 package net.coderbot.iris.pipeline;
 
 import com.google.common.collect.ImmutableList;
+import com.gtnewhorizons.angelica.api.shadows.ShadowCasters;
+import com.gtnewhorizons.angelica.api.shadows.ShadowStage;
 import com.gtnewhorizons.angelica.compat.mojang.Camera;
 import com.gtnewhorizons.angelica.compat.mojang.GameModeUtil;
 import com.gtnewhorizons.angelica.compat.toremove.MatrixStack;
@@ -10,8 +12,10 @@ import com.gtnewhorizons.angelica.glsm.GLSMCurrentAttribs;
 import com.gtnewhorizons.angelica.glsm.GLSMDepthStencilAlpha;
 import com.gtnewhorizons.angelica.glsm.GLSMEnable;
 import com.gtnewhorizons.angelica.glsm.GLSMMatrices;
+import com.gtnewhorizons.angelica.glsm.GLSMAttribStack;
 import com.gtnewhorizons.angelica.glsm.GLSMRasterizer;
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
+import com.gtnewhorizons.angelica.glsm.StateSet;
 import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
 import com.gtnewhorizons.angelica.profiling.RenderClassTimings;
 import com.gtnewhorizons.angelica.rendering.tesr.EntityShadowReplay;
@@ -99,6 +103,8 @@ public class ShadowRenderer {
 	public static final List<List<TileEntity>> visibleTileEntities = new ArrayList<>();
 	public static final List<List<TileEntity>> globalTileEntities = new ArrayList<>();
 	public static boolean ACTIVE = false;
+	// Pack's block entity shadow settings for the current pass, read by ShadowCasters
+	public static boolean BLOCK_ENTITIES = true, LIGHT_BLOCK_ENTITIES = true;
 
 	public static Frustrum FRUSTUM;
 
@@ -870,6 +876,32 @@ public class ShadowRenderer {
 		profiler.endSection();
 	}
 
+	private void renderShadowCasters(ShadowStage stage, MatrixStack modelView, double cameraX, double cameraY, double cameraZ, float partialTicks) {
+		if (!ShadowCasters.hasCasters()) return;
+		try (GLDebug.Scope s = GLDebug.scope("shadow:casters")) {
+			GLSMMatrices.glPushMatrix();
+			MODELVIEW_BUFFER.clear().rewind();
+			modelView.peek().getModel().get(MODELVIEW_BUFFER);
+			GLSMMatrices.glLoadMatrix(MODELVIEW_BUFFER);
+			// Off like for shadow terrain, whatever entities or translucent terrain left it at
+			final int cullDepth = GLSMAttribStack.pushState(StateSet.CULL);
+			GLSMRasterizer.disableCull();
+			GbufferPrograms.beginBlockEntities();
+			GbufferPrograms.setBlockEntityDefaults();
+			// The shadow pass only picks shadow_water for translucent terrain, block entities get plain shadow
+			final boolean translucent = stage == ShadowStage.TRANSLUCENT;
+			if (translucent) GbufferPrograms.pushOverridePhase(WorldRenderingPhase.TERRAIN_TRANSLUCENT);
+			try {
+				ShadowCasters.renderAll(stage, cameraX, cameraY, cameraZ, partialTicks);
+			} finally {
+				if (translucent) GbufferPrograms.popOverridePhase();
+				GbufferPrograms.endBlockEntities();
+				GLSMAttribStack.popStateTo(cullDepth);
+				GLSMMatrices.glPopMatrix();
+			}
+		}
+	}
+
 	public void renderShadows(EntityRenderer levelRenderer, Camera playerCamera) {
         final Minecraft mc = Minecraft.getMinecraft();
         final RenderGlobal rg = mc.renderGlobal;
@@ -890,6 +922,8 @@ public class ShadowRenderer {
 		}
 
 		ACTIVE = true;
+		BLOCK_ENTITIES = shouldRenderBlockEntities;
+		LIGHT_BLOCK_ENTITIES = shouldRenderLightBlockEntities;
 		CURRENT_TARGETS = this.targets;
 		// ACTIVE routes clipRenderersByFrustum into the shadow path; a leak would send every main pass there.
 		try {
@@ -1028,6 +1062,9 @@ public class ShadowRenderer {
 			}
 		}
 
+		// Not gated on shadowBlockEntities, casters can stand in for terrain
+		renderShadowCasters(ShadowStage.SOLID, modelView, entityX, entityY, entityZ, tickDelta);
+
 		profiler.endStartSection("iris_shadow_draw_entities");
 
 		// NB: Don't try to draw the translucent parts of entities afterwards. It'll cause problems since some
@@ -1045,6 +1082,7 @@ public class ShadowRenderer {
 			try (GLDebug.Scope s = GLDebug.scope("shadow:translucent")) {
 				rg.sortAndRender(mc.renderViewEntity, 1, playerCamera.getPartialTicks());
 			}
+			renderShadowCasters(ShadowStage.TRANSLUCENT, modelView, entityX, entityY, entityZ, tickDelta);
 		}
 
 		// Note: Apparently tripwire isn't rendered in the shadow pass.
