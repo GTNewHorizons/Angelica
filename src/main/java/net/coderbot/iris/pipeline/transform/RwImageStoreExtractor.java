@@ -893,7 +893,7 @@ public final class RwImageStoreExtractor {
         final StringBuilder out = new StringBuilder(8192);
         out.append("// _vg_mode: ").append(modeTag(mode)).append('\n');
         if (replay != null) out.append(replay.header());
-        out.append("#version 460 core\n");
+        out.append("#version 430 core\n");
         switch (mode) {
             case CHUNK -> emitChunkPrelude(out, writtenImages, nonWriteonlyImages, declared, attrs);
             case COMPOSITE_VSH -> emitCompositeVshPrelude(out, writtenImages, nonWriteonlyImages, declared, quadInputs, definesFtransform);

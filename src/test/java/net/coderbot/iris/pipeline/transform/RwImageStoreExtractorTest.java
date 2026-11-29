@@ -439,7 +439,7 @@ class RwImageStoreExtractorTest {
                 hasNorm("branch on atomic-initialized variable kept", "if (previous == 0)"),
                 lacksNorm("no imageAtomic left in raster", "imageAtomic")),
             rows(VARYINGS_VSH, PatchShaderType.VERTEX, false,
-                has("compute version", "#version 460 core"),
+                has("compute version", "#version 430 core"),
                 has("workgroup size", "layout(local_size_x = 64) in;"),
                 has("range base uniform", "uniform int _vg_rangeBase;"),
                 has("range count uniform", "uniform int _vg_rangeCount;"),
