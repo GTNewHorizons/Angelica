@@ -26,11 +26,9 @@ vec4 sampleSupersampledTexture(sampler2D tex, vec4 coord) {
     vec2 dx = dFdx(uv);
     vec2 dy = dFdy(uv);
     ivec2 size = textureSize(tex, 0);
-    vec2 offsets[TEXTURE_SUPERSAMPLING_SAMPLES];
     vec2 extent = vec2(0.0);
     for (int i = 0; i < TEXTURE_SUPERSAMPLING_SAMPLES; i++) {
-        offsets[i] = SAMPLE_OFFSETS[i].x * dx + SAMPLE_OFFSETS[i].y * dy;
-        extent = max(extent, abs(offsets[i]));
+        extent = max(extent, abs(SAMPLE_OFFSETS[i].x * dx + SAMPLE_OFFSETS[i].y * dy));
     }
     extent *= vec2(size);
     float footprint = max(extent.x, extent.y);
@@ -45,7 +43,7 @@ vec4 sampleSupersampledTexture(sampler2D tex, vec4 coord) {
     // Transparent texels must not tint the visible samples.
     vec4 color = vec4(0.0);
     for (int i = 0; i < TEXTURE_SUPERSAMPLING_SAMPLES; i++) {
-        ivec2 texel = min(ivec2(fract(uv + offsets[i]) * vec2(size)), size - 1);
+        ivec2 texel = min(ivec2(fract(uv + (SAMPLE_OFFSETS[i].x * dx + SAMPLE_OFFSETS[i].y * dy)) * vec2(size)), size - 1);
         vec4 sampleColor = texelFetch(tex, texel >> lod, lod);
         color += vec4(sampleColor.rgb * sampleColor.a, sampleColor.a);
     }
