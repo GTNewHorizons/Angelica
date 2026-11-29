@@ -71,6 +71,8 @@ public final class SDLGPULWJGLService implements LWJGLService {
                  ARB_uniform_buffer_object,
                  ARB_vertex_array_object,
                  ARB_shader_storage_buffer_object,
+                 ARB_texture_buffer_object,
+                 EXT_texture_buffer_object,
                  KHR_debug
                  -> true;
             case ARB_timer_query,
@@ -79,7 +81,8 @@ public final class SDLGPULWJGLService implements LWJGLService {
                  ARB_compatibility,
                  ARB_direct_state_access,
                  ARB_texture_storage,
-                 ARB_base_instance
+                 ARB_base_instance,
+                 EXT_gpu_shader4
                  -> false;
         };
     }
@@ -269,6 +272,9 @@ public final class SDLGPULWJGLService implements LWJGLService {
     }
     @Override public void glBindTexture(int target, int texture) { GLSMTextures.glBindTexture(target, texture); }
     @Override public void glActiveTexture(int texture) { GLSMTextures.glActiveTexture(texture); }
+    @Override public void glTexBuffer(int target, int internalFormat, int buffer) { GLSMTextures.glTexBuffer(target, internalFormat, buffer); }
+    @Override public void glTexBufferARB(int target, int internalFormat, int buffer) { GLSMTextures.glTexBuffer(target, internalFormat, buffer); }
+    @Override public void glTexBufferEXT(int target, int internalFormat, int buffer) { GLSMTextures.glTexBuffer(target, internalFormat, buffer); }
     @Override public int glGetTexLevelParameteri(int target, int level, int pname) {
         return GLSMTextures.glGetTexLevelParameteri(target, level, pname);
     }

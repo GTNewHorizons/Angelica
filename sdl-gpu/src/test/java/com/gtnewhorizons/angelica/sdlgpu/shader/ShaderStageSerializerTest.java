@@ -52,13 +52,14 @@ class ShaderStageSerializerTest {
         layout(binding = 2, rgba8) readonly uniform image2D u_Img;
         layout(binding = 3) uniform sampler u_Smp;
         layout(binding = 4) uniform texture2D u_Tex;
+        layout(std430, binding = 17) readonly buffer _AngelicaTbo_1_u_Records { uint _angelica_tbo_u_Records[]; };
         layout(location = 0) in vec2 v_TexCoord;
         layout(location = 1) in vec3 v_Color;
         layout(location = 0) out vec4 fragColor;
         layout(location = 1) out vec4 fragColor1;
         void main() {
             fragColor = texture(u_TexA, v_TexCoord) + texture(u_TexB, v_TexCoord) + imageLoad(u_Img, ivec2(0)) + texture(sampler2D(u_Tex, u_Smp), v_TexCoord);
-            fragColor1 = vec4(v_Color, 1.0);
+            fragColor1 = vec4(v_Color, float(_angelica_tbo_u_Records[0]));
         }
         """;
 
@@ -91,6 +92,7 @@ class ShaderStageSerializerTest {
         assertEquals(e.numReadwriteStorageBuffers(), a.numReadwriteStorageBuffers());
         assertEquals(e.numReadonlyStorageTextures(), a.numReadonlyStorageTextures());
         assertEquals(e.numReadwriteStorageTextures(), a.numReadwriteStorageTextures());
+        assertEquals(e.bufferTextureNames(), a.bufferTextureNames());
         assertEquals(e.blocks().length, a.blocks().length);
         for (int b = 0; b < e.blocks().length; b++) assertEquals(e.blocks()[b], a.blocks()[b], "block " + b);
     }
@@ -134,6 +136,7 @@ class ShaderStageSerializerTest {
         assertFalse(s.reflection().storageImageNames().isEmpty(), "needs a storage image");
         assertTrue(s.reflection().extraUniformNames().contains("u_Smp"), "needs a separate sampler");
         assertFalse(s.reflection().fsInputs().isEmpty());
+        assertEquals(List.of("", "u_Records"), s.reflection().bufferTextureNames(), "the list index is the slot in the block name");
         assertEquals(1, s.reflection().maxOutputLocation());
 
         final ShaderStageSerializer.Stage d = ShaderStageSerializer.decode(ShaderStageSerializer.encode(s.spirv(), s.reflection(), s.map(), Set.of(), FRAGMENT));

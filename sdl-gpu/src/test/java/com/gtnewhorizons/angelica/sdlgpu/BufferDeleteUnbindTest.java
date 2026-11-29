@@ -47,6 +47,7 @@ class BufferDeleteUnbindTest {
         backend.bindBuffer(GL43.GL_DISPATCH_INDIRECT_BUFFER, BUFFER);
         backend.bindBuffer(GL31.GL_COPY_READ_BUFFER, BUFFER);
         backend.bindBuffer(GL31.GL_COPY_WRITE_BUFFER, BUFFER);
+        backend.bindBuffer(GL31.GL_TEXTURE_BUFFER, BUFFER);
         backend.bindBuffer(GL30.GL_PIXEL_PACK_BUFFER, BUFFER);
         backend.bindBuffer(GL30.GL_PIXEL_UNPACK_BUFFER, BUFFER);
         st.currentVao.attribVBO[ATTRIB] = BUFFER;
@@ -63,6 +64,7 @@ class BufferDeleteUnbindTest {
         backend.bindBuffer(GL43.GL_DISPATCH_INDIRECT_BUFFER, 0);
         backend.bindBuffer(GL31.GL_COPY_READ_BUFFER, 0);
         backend.bindBuffer(GL31.GL_COPY_WRITE_BUFFER, 0);
+        backend.bindBuffer(GL31.GL_TEXTURE_BUFFER, 0);
         backend.bindBuffer(GL30.GL_PIXEL_PACK_BUFFER, 0);
         backend.bindBuffer(GL30.GL_PIXEL_UNPACK_BUFFER, 0);
         st.currentVao.attribVBO[ATTRIB] = 0;
@@ -83,6 +85,7 @@ class BufferDeleteUnbindTest {
         assertEquals(0, st.boundDispatchIndirectBuffer);
         assertEquals(0, st.boundCopyReadBuffer);
         assertEquals(0, st.boundCopyWriteBuffer);
+        assertEquals(0, st.boundTextureBuffer);
         assertEquals(0, st.boundPixelPackBuffer);
         assertEquals(0, st.boundPixelUnpackBuffer);
     }
@@ -102,6 +105,7 @@ class BufferDeleteUnbindTest {
         assertEquals(BUFFER, st.boundDispatchIndirectBuffer);
         assertEquals(BUFFER, st.boundCopyReadBuffer);
         assertEquals(BUFFER, st.boundCopyWriteBuffer);
+        assertEquals(BUFFER, st.boundTextureBuffer);
         assertEquals(BUFFER, st.boundPixelPackBuffer);
         assertEquals(BUFFER, st.boundPixelUnpackBuffer);
     }

@@ -6,13 +6,20 @@ import com.gtnewhorizons.angelica.glsm.GlslTransformUtils;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
 import com.gtnewhorizons.angelica.glsm.backend.BackendManager;
 import com.gtnewhorizons.angelica.rendering.celeritas.iris.IrisExtendedChunkVertexType;
+import com.gtnewhorizons.angelica.rendering.celeritas.iris.IrisQuadRelativeChunkVertexType;
 import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
 import net.coderbot.iris.Iris;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderDiskCache;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import net.coderbot.iris.pipeline.transform.parameter.AttributeParameters;
+import net.coderbot.iris.pipeline.transform.parameter.CeleritasTerrainParameters;
 import net.coderbot.iris.pipeline.transform.parameter.Parameters;
 import org.embeddedt.embeddium.impl.gl.shader.ShaderConstants;
+import org.embeddedt.embeddium.impl.render.chunk.compile.sorting.QuadPrimitiveType;
+import org.embeddedt.embeddium.impl.render.chunk.vertex.format.ChunkVertexLayout;
+import org.embeddedt.embeddium.impl.render.chunk.vertex.format.ChunkVertexType;
+import org.embeddedt.embeddium.impl.render.chunk.vertex.format.VertexFetchGenerator;
+import org.embeddedt.embeddium.impl.render.chunk.vertex.format.VertexFetchMode;
 import org.embeddedt.embeddium.impl.render.shader.ShaderLoader;
 import org.antlr.v4.runtime.CharStreams;
 import org.antlr.v4.runtime.Token;
@@ -27,12 +34,14 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -248,7 +257,7 @@ public class ShaderTransformer {
         }
         appendSorted(k, SamplerToStorageImageRewriter.activeCandidates(), Object::toString);
         appendSorted(k, RwImageStoreExtractor.activeCustomImages().entrySet(), e -> e.getKey() + "=" + e.getValue());
-        if (patch == Patch.CELERITAS_TERRAIN) k.str(CeleritasHeader.VALUE);
+        if (patch == Patch.CELERITAS_TERRAIN) k.str(celeritasHeader((CeleritasTerrainParameters) parameters, Map.of()));
         for (PatchShaderType t : PatchShaderType.VALUES) k.str(inputs.get(t));
         return k;
     }
@@ -463,6 +472,7 @@ public class ShaderTransformer {
          final EnumMap<PatchShaderType, String> result = new EnumMap<>(PatchShaderType.class);
          final EnumMap<PatchShaderType, Transformer> types = new EnumMap<>(PatchShaderType.class);
          final EnumMap<PatchShaderType, StageHeader> prepatched = new EnumMap<>(PatchShaderType.class);
+         Map<String, VertexFetchGenerator.GlslType> vertexInputTypes = Map.of();
 
         final Stopwatch watch = Stopwatch.createStarted();
 
@@ -516,6 +526,10 @@ public class ShaderTransformer {
 
             doTransform(transformer, patchType, parameters, versionInt);
 
+            if (patchType == Patch.CELERITAS_TERRAIN && type == PatchShaderType.VERTEX) {
+                vertexInputTypes = takeLayoutInputs(transformer, ((CeleritasTerrainParameters) parameters).vertexType.getLayout());
+            }
+
             // Extract extensions from the pre-parsed content (version + extensions before main code)
             // This preserves #extension directives that the shader pack declares
             final var extensions = versionPattern.matcher(GlslTransformUtils.getFormattedShader(parsedShader.pre(), "")).replaceFirst("").trim();
@@ -538,10 +552,10 @@ public class ShaderTransformer {
             final Transformer transformer = entry.getValue();
             final StageHeader stageHeader = prepatched.get(shaderType);
 
-            String headerTail = stageHeader.extensions();
+            String celeritasHeader = "";
             // For Celeritas terrain vertex shaders, inject chunk_vertex.glsl header
             if (patchType == Patch.CELERITAS_TERRAIN && shaderType == PatchShaderType.VERTEX) {
-                headerTail += CeleritasHeader.VALUE;
+                celeritasHeader = celeritasHeader((CeleritasTerrainParameters) parameters, vertexInputTypes);
             }
 
             final StringBuilder formattedShaderBuilder = new StringBuilder();
@@ -554,7 +568,7 @@ public class ShaderTransformer {
             });
 
             final String printedBody = formattedShaderBuilder.toString();
-            final String formattedShader = finalizeStage(stageHeader.version(), headerTail, printedBody, treeHolder[0], shaderType);
+            final String formattedShader = finalizeStage(stageHeader.version(), stageHeader.extensions(), celeritasHeader + printedBody, treeHolder[0], shaderType);
 
             result.put(shaderType, formattedShader);
             if (artifactsOut != null && !(patchType == Patch.CELERITAS_TERRAIN && shaderType == PatchShaderType.VERTEX)) {
@@ -631,10 +645,25 @@ public class ShaderTransformer {
     private static void doTransform(Transformer transformer, Patch patchType, Parameters parameters, int versionInt) {
         switch (patchType) {
             case CELERITAS_TERRAIN:
-                CeleritasTransformer.transform(transformer, parameters, versionInt);
+                final CeleritasTerrainParameters terrain = (CeleritasTerrainParameters) parameters;
+                final boolean quadRelative = terrain.vertexType instanceof IrisQuadRelativeChunkVertexType;
+                if (!quadRelative && terrain.vertexFetchMode.isPulled()) {
+                    throw new UnsupportedOperationException("Shader pack terrain can only pull " + IrisQuadRelativeChunkVertexType.class.getSimpleName() + ", not " + terrain.vertexType);
+                }
+                if (quadRelative && parameters.type == ShaderType.VERTEX) {
+                    final Set<String> inputs = new HashSet<>(vertexInputs(transformer).keySet());
+                    inputs.add("gl_Normal");
+                    inputs.add("gl_MultiTexCoord3");
+                    if (GlslAstHelpers.globalInitializersRead(transformer, inputs)) RwImageStoreExtractor.hoistNonConstGlobalInitializers(transformer, true);
+                    replaceInput(transformer, "at_midBlock", "iris_ComputeMidBlock()", "vec4");
+                    replaceInput(transformer, "mc_Entity", "iris_ComputeEntity()", "ivec2");
+                }
                 patchMultiTexCoord3(transformer, parameters);
-                replaceMidTexCoord(transformer, IrisExtendedChunkVertexType.MID_TEX_SCALE);
-                replaceMCEntity(transformer, parameters);
+                CeleritasTransformer.transform(transformer, parameters, versionInt);
+                if (!quadRelative) {
+                    replaceMidTexCoord(transformer, IrisExtendedChunkVertexType.MID_TEX_SCALE);
+                    replaceMCEntity(transformer, parameters);
+                }
                 applyIntelHd4000Workaround(transformer);
                 break;
             case COMPOSITE:
@@ -664,7 +693,7 @@ public class ShaderTransformer {
     }
 
     public static void patchMultiTexCoord3(Transformer transformer, Parameters parameters) {
-        if (parameters.type == ShaderType.VERTEX && transformer.hasVariable("gl_MultiTexCoord3") && !transformer.hasVariable("mc_midTexCoord")) {
+        if (parameters.type == ShaderType.VERTEX && transformer.containsCall("gl_MultiTexCoord3") && !transformer.hasVariable("mc_midTexCoord")) {
             transformer.rename("gl_MultiTexCoord3", "mc_midTexCoord");
             transformer.injectVariable("attribute vec4 mc_midTexCoord;");
         }
@@ -756,24 +785,54 @@ public class ShaderTransformer {
         }
     }
 
-    private static final class CeleritasHeader {
-        static final String VALUE = computeCeleritasHeader();
+    private static Map<String, VertexFetchGenerator.GlslType> takeLayoutInputs(Transformer transformer, ChunkVertexLayout layout) {
+        final Map<String, GLSLParser.Single_declarationContext> inputs = vertexInputs(transformer);
+        final Map<String, VertexFetchGenerator.GlslType> declaredTypes = new HashMap<>();
+        for (VertexFetchGenerator.Element element : VertexFetchGenerator.plan(layout)) {
+            final var declaration = inputs.get(element.name());
+            if (declaration == null) continue;
+
+            final var type = VertexFetchGenerator.GlslType.parse(declaration.fully_specified_type().type_specifier().getText());
+            transformer.removeVariable(element.name());
+            if (!type.equals(element.type())) declaredTypes.put(element.name(), type);
+        }
+        return declaredTypes;
     }
 
-    private static String computeCeleritasHeader() {
-        final ShaderConstants constants = ShaderConstants.builder()
-            .add("VERT_POS_SCALE", "1.0")
-            .add("VERT_POS_OFFSET", "0.0")
-            .add("VERT_TEX_SCALE", "1.0")
-            .build();
+    private record CeleritasHeaderKey(ChunkVertexType type, VertexFetchMode mode) {}
 
+    private static final Map<CeleritasHeaderKey, String> NATURAL_CELERITAS_HEADERS = new ConcurrentHashMap<>();
+
+    private static String celeritasHeader(CeleritasTerrainParameters parameters, Map<String, VertexFetchGenerator.GlslType> vertexInputTypes) {
+        if (!vertexInputTypes.isEmpty()) return computeCeleritasHeader(parameters, vertexInputTypes);
+        return NATURAL_CELERITAS_HEADERS.computeIfAbsent(new CeleritasHeaderKey(parameters.vertexType, parameters.vertexFetchMode), key -> computeCeleritasHeader(parameters, vertexInputTypes));
+    }
+
+    private static String computeCeleritasHeader(CeleritasTerrainParameters parameters, Map<String, VertexFetchGenerator.GlslType> vertexInputTypes) {
+        final ShaderConstants.Builder constants = ShaderConstants.builder().addAll(parameters.vertexType.getDefines());
+        VertexFetchGenerator.requiredExtensions(parameters.vertexFetchMode).forEach(constants::requireExtension);
+        final Map<String, String> generatedSources = VertexFetchGenerator.sources(parameters.vertexType,
+            QuadPrimitiveType.TRIANGULATED.getVerticesPerPrimitive(), parameters.vertexFetchMode, false, vertexInputTypes);
         final String chunkVertexHeader = org.embeddedt.embeddium.impl.gl.shader.ShaderParser.parseShader(
-            ShaderLoader.getShaderSource("sodium:include/chunk_vertex.glsl"), ShaderLoader::getShaderSource, constants)
+            ShaderLoader.getShaderSource("sodium:include/chunk_vertex.glsl"), ShaderLoader.sourceProvider(generatedSources), constants.build())
             .replace("_get_relative_chunk_coord(pos) * vec3(16.0)", "vec3(_get_relative_chunk_coord(pos)) * 16.0");
-
-
         return "\n\n" + chunkVertexHeader + "\n\n";
     }
 
+    private static void replaceInput(Transformer transformer, String name, String expression, String expressionType) {
+        final var declaration = vertexInputs(transformer).get(name);
+        if (declaration == null) return;
 
+        final var type = VertexFetchGenerator.GlslType.parse(declaration.fully_specified_type().type_specifier().getText());
+        transformer.removeVariable(name);
+        // injectVariable anchors on an existing declaration, which may be the input removeVariable just detached.
+        transformer.injectFunction(type + " " + name + ";");
+        transformer.prependMain(name + " = " + type.adapt(expression, VertexFetchGenerator.GlslType.parse(expressionType)) + ";");
+    }
+
+    private static Map<String, GLSLParser.Single_declarationContext> vertexInputs(Transformer transformer) {
+        final Map<String, GLSLParser.Single_declarationContext> inputs = new HashMap<>(transformer.findQualifiers(GLSLLexer.IN));
+        inputs.putAll(transformer.findQualifiers(GLSLLexer.ATTRIBUTE));
+        return inputs;
+    }
 }

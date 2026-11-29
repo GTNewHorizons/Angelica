@@ -56,7 +56,7 @@ public final class SDLGPUGate {
     }
 
     public static final String LWJGL3IFY_MIN_VERSION = "3.0.25";
-    public static final int REQUIREMENTS_REVISION = 1;
+    public static final int REQUIREMENTS_REVISION = 2;
 
     private static final List<Check> REQUIREMENTS = List.of(
         new Check("/org/lwjgl/sdl/SDLGPU.class", "no lwjgl-sdl on the classpath"),
@@ -188,7 +188,8 @@ public final class SDLGPUGate {
             throw new IllegalStateException("Celeritas already selected the SDL GPU LWJGL service; falling back to OpenGL would leave it bound to a dead backend");
         }
         SDLGPULWJGLService.unbind();
-        BackendStartGuard.disarm();
+        if (device().storageLimitProbeFinished()) BackendStartGuard.disarm();
+        else BackendStartGuard.strike();
         disarmed = true;
         engaged = false;
         deviceReady = false;

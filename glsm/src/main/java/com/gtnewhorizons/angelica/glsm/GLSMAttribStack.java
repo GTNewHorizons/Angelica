@@ -17,6 +17,7 @@ import com.gtnewhorizons.angelica.glsm.states.SamplerUnitArray;
 import com.gtnewhorizons.angelica.glsm.states.TextureBinding;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL31;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL21;
 import org.lwjgl.opengl.GL30;
@@ -429,6 +430,7 @@ public final class GLSMAttribStack {
             final TextureBinding b = glCtx.textures.getTextureUnitBindings(i);
             RENDER_BACKEND.activeTexture(GL13.GL_TEXTURE0 + i);
             RENDER_BACKEND.bindTexture(b.getTarget() == 0 ? GL11.GL_TEXTURE_2D : b.getTarget(), b.getBinding());
+            if (restoreBufferTexture(glCtx, i, b.getBufferBinding())) RENDER_BACKEND.bindTexture(GL31.GL_TEXTURE_BUFFER, b.getBufferBinding());
         }
         RENDER_BACKEND.activeTexture(GL13.GL_TEXTURE0 + GLSMTextures.getActiveTextureUnit());
         if (glCtx.defaultVAO == 0 && primaryContext().defaultVAO != 0) glCtx.defaultVAO = RENDER_BACKEND.genVertexArrays();
@@ -443,6 +445,17 @@ public final class GLSMAttribStack {
         glCtx.dirtyTexCoordAttrib = true;
         glCtx.dirtyLightmapAttrib = true;
         glCtx.dirtyEntityIdsAttrib = true;
+    }
+
+    static void trackBufferTextureUnit(GLContextState glCtx, int unit, int texture) {
+        if (texture != 0) glCtx.bufferTextureUnits |= 1L << Math.min(unit, 63);
+        else if (unit < 63) glCtx.bufferTextureUnits &= ~(1L << unit);
+    }
+
+    private static boolean restoreBufferTexture(GLContextState glCtx, int unit, int texture) {
+        if (texture == 0 && (glCtx.bufferTextureUnits & (1L << Math.min(unit, 63))) == 0) return false;
+        trackBufferTextureUnit(glCtx, unit, texture);
+        return true;
     }
 
     private static void applyPolygonOffset(GLContextState glCtx) {
@@ -563,6 +576,10 @@ public final class GLSMAttribStack {
                         final int restoredTarget = restored.getTarget() != 0 ? restored.getTarget() : GL11.GL_TEXTURE_2D;
                         RENDER_BACKEND.activeTexture(GL13.GL_TEXTURE0 + i);
                         RENDER_BACKEND.bindTexture(restoredTarget, restored.getBinding());
+                        if (restoreBufferTexture(glCtx, i, restored.getBufferBinding())) {
+                            RENDER_BACKEND.bindTexture(GL31.GL_TEXTURE_BUFFER, restored.getBufferBinding());
+                            attribBackendCalls++;
+                        }
                         attribValueRestores++;
                         attribBackendCalls += 2;
                         unitTouched = true;

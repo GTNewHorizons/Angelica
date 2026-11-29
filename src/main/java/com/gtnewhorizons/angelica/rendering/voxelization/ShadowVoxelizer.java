@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.rendering.voxelization;
 
+import org.embeddedt.embeddium.impl.gl.arena.GlBufferArena;
 import org.embeddedt.embeddium.impl.gl.attribute.GlVertexFormat;
 import org.embeddedt.embeddium.impl.model.quad.properties.ModelQuadFacing;
 import org.embeddedt.embeddium.impl.render.chunk.LocalSectionIndex;
@@ -17,7 +18,7 @@ public final class ShadowVoxelizer {
 
     public interface Sink {
         /** @return false to skip this region */
-        boolean region(RenderRegion region, GlVertexFormat format, float offsetX, float offsetY, float offsetZ);
+        boolean region(RenderRegion region, int page, GlVertexFormat format, float offsetX, float offsetY, float offsetZ);
 
         void range(int vertexOffset, int vertexCount);
     }
@@ -25,18 +26,20 @@ public final class ShadowVoxelizer {
     public void walkPass(ChunkRenderListIterable renderLists, TerrainRenderPass renderPass, GlVertexFormat format, CameraTransform camera, CameraTransform occlusionCamera, boolean useBlockFaceCulling, Sink sink) {
         final boolean reverse = renderPass.isReverseOrder();
         final int n = renderLists.getNumRegions();
-        if (renderPass.isSorted()) {
-            for (int i = 0; i < n; i++) {
-                walkRegionFull(renderLists.getRegion(reverse ? n - 1 - i : i), renderPass, format, camera, sink);
-            }
-        } else {
-            for (int i = 0; i < n; i++) {
-                walkRegionCompact(renderLists.getRegion(reverse ? n - 1 - i : i), renderPass, format, camera, occlusionCamera, useBlockFaceCulling, sink);
+        final boolean sorted = renderPass.isSorted();
+        for (int i = 0; i < n; i++) {
+            final ChunkRenderList list = renderLists.getRegion(reverse ? n - 1 - i : i);
+            final RenderRegion.DeviceResources resources = list.getRegion().getResources();
+            final int pages = resources == null ? 1 : resources.getGeometryPageCount();
+            for (int page = 0; page < pages; page++) {
+                final GlBufferArena pageArena = pages > 1 ? resources.getGeometryArena(page) : null;
+                if (sorted) walkRegionFull(list, page, pageArena, renderPass, format, camera, sink);
+                else walkRegionCompact(list, page, pageArena, renderPass, format, camera, occlusionCamera, useBlockFaceCulling, sink);
             }
         }
     }
 
-    private static void walkRegionCompact(ChunkRenderList list, TerrainRenderPass renderPass, GlVertexFormat format, CameraTransform camera, CameraTransform occlusionCamera, boolean useBlockFaceCulling, Sink sink) {
+    private static void walkRegionCompact(ChunkRenderList list, int page, GlBufferArena pageArena, TerrainRenderPass renderPass, GlVertexFormat format, CameraTransform camera, CameraTransform occlusionCamera, boolean useBlockFaceCulling, Sink sink) {
         final RenderRegion region = list.getRegion();
         final SectionRenderDataStorage storage = region.getStorage(renderPass);
         if (storage == null) return;
@@ -55,6 +58,7 @@ public final class ShadowVoxelizer {
 
         for (int i = 0; i < sectionCount; i++) {
             final int sectionIndex = sections[i] & 0xFF;
+            if (pageArena != null && storage.getGeometryArena(sectionIndex) != pageArena) continue;
             int slices = useBlockFaceCulling
                 ? BatchAssembler.getVisibleFaces(occlusionCamera.intX, occlusionCamera.intY, occlusionCamera.intZ,
                     regionChunkX + LocalSectionIndex.unpackX(sectionIndex),
@@ -75,7 +79,7 @@ public final class ShadowVoxelizer {
                 if (vertexCount <= 0) continue;
 
                 if (!bound) {
-                    if (!bindRegion(region, format, camera, sink)) return;
+                    if (!bindRegion(region, page, format, camera, sink)) return;
                     bound = true;
                 }
                 sink.range(startVertex, vertexCount);
@@ -83,7 +87,7 @@ public final class ShadowVoxelizer {
         }
     }
 
-    private static void walkRegionFull(ChunkRenderList list, TerrainRenderPass renderPass, GlVertexFormat format, CameraTransform camera, Sink sink) {
+    private static void walkRegionFull(ChunkRenderList list, int page, GlBufferArena pageArena, TerrainRenderPass renderPass, GlVertexFormat format, CameraTransform camera, Sink sink) {
         final RenderRegion region = list.getRegion();
         final SectionRenderDataStorage storage = region.getStorage(renderPass);
         if (storage == null) return;
@@ -99,6 +103,7 @@ public final class ShadowVoxelizer {
 
         for (int i = 0; i < sectionCount; i++) {
             final int sectionIndex = sections[i] & 0xFF;
+            if (pageArena != null && storage.getGeometryArena(sectionIndex) != pageArena) continue;
             final int slices = ModelQuadFacing.ALL & storage.getSliceMask(sectionIndex);
             if (slices == 0) continue;
 
@@ -112,7 +117,7 @@ public final class ShadowVoxelizer {
                 if (vertexCount <= 0) continue;
 
                 if (!bound) {
-                    if (!bindRegion(region, format, camera, sink)) return;
+                    if (!bindRegion(region, page, format, camera, sink)) return;
                     bound = true;
                 }
                 sink.range(startVertex, vertexCount);
@@ -120,8 +125,8 @@ public final class ShadowVoxelizer {
         }
     }
 
-    private static boolean bindRegion(RenderRegion region, GlVertexFormat format, CameraTransform camera, Sink sink) {
-        return sink.region(region, format,
+    private static boolean bindRegion(RenderRegion region, int page, GlVertexFormat format, CameraTransform camera, Sink sink) {
+        return sink.region(region, page, format,
             cameraRelative(region.getOriginX(), camera.intX, camera.fracX),
             cameraRelative(region.getOriginY(), camera.intY, camera.fracY),
             cameraRelative(region.getOriginZ(), camera.intZ, camera.fracZ));

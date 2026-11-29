@@ -10,4 +10,6 @@ public interface ContextAwareChunkVertexEncoder extends ChunkVertexEncoder {
     void prepareToRenderFluid(BlockRenderContext ctx, Block block, int metadata, byte lightValue);
 
     void finishRenderingBlock();
+
+    void setContext(BlockRenderContext ctx);
 }
