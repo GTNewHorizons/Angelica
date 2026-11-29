@@ -2,23 +2,47 @@ package net.coderbot.iris.pipeline;
 
 import com.gtnewhorizons.angelica.glsm.GLCoreTest;
 import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
+import com.gtnewhorizons.angelica.glsm.GLStateManager;
+import com.gtnewhorizons.angelica.glsm.GlTestSupport;
+import com.gtnewhorizons.angelica.glsm.RenderSystem;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
+import com.gtnewhorizons.angelica.glsm.texture.TextureType;
+import com.gtnewhorizons.angelica.rendering.celeritas.iris.IrisExtendedChunkVertexType;
+import com.gtnewhorizons.angelica.rendering.celeritas.iris.IrisQuadRelativeChunkVertexType;
 import net.coderbot.iris.gbuffer_overrides.matching.InputAvailability;
+import net.coderbot.iris.gl.program.ProgramSamplers;
+import net.coderbot.iris.gl.sampler.SamplerLimits;
 import net.coderbot.iris.gl.shader.GlShader;
 import net.coderbot.iris.gl.shader.ProgramCreator;
 import net.coderbot.iris.pipeline.transform.PatchShaderType;
+import net.coderbot.iris.pipeline.transform.RwImageStoreExtractor;
 import net.coderbot.iris.pipeline.transform.TransformPatcher;
 import net.coderbot.iris.pipeline.transform.TransformTestSupport;
+import net.coderbot.iris.samplers.IrisSamplers;
+import org.embeddedt.embeddium.impl.render.chunk.DefaultChunkRenderer;
+import org.embeddedt.embeddium.impl.render.chunk.vertex.format.ChunkVertexType;
+import org.embeddedt.embeddium.impl.render.chunk.vertex.format.VertexFetchGenerator;
+import org.embeddedt.embeddium.impl.render.chunk.vertex.format.VertexFetchMode;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.IntBuffer;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 @GLCoreTest
 class AttributeTransformerLinkGLTest {
@@ -65,6 +89,23 @@ class AttributeTransformerLinkGLTest {
         in vec4 color;
         void main() {
             gl_FragData[0] = color;
+        }
+        """;
+
+    private static String manySamplersFragment(int count) {
+        final StringBuilder fragment = new StringBuilder("#version 120\nvarying vec2 texcoord;\n");
+        for (int i = 0; i < count; i++) fragment.append("uniform sampler2D s").append(i).append(";\n");
+        fragment.append("void main() {\n    vec4 sum = vec4(0.0);\n");
+        for (int i = 0; i < count; i++) fragment.append("    sum += texture2D(s").append(i).append(", texcoord);\n");
+        return fragment.append("    gl_FragData[0] = sum;\n}\n").toString();
+    }
+
+    private static final String MANY_SAMPLERS_VERTEX = """
+        #version 120
+        varying vec2 texcoord;
+        void main() {
+            texcoord = gl_MultiTexCoord0.xy + vec2(gl_Normal.x);
+            gl_Position = gl_ModelViewProjectionMatrix * gl_Vertex;
         }
         """;
 
@@ -127,5 +168,72 @@ class AttributeTransformerLinkGLTest {
         } finally {
             GLSMPrograms.glDeleteProgram(program);
         }
+    }
+
+    static Stream<Arguments> terrainFetchModes() {
+        return Stream.of(
+            Arguments.of(new IrisExtendedChunkVertexType(), VertexFetchMode.ATTRIBUTES),
+            Arguments.of(new IrisQuadRelativeChunkVertexType(), VertexFetchMode.PULLED),
+            Arguments.of(new IrisQuadRelativeChunkVertexType(), VertexFetchMode.PULLED_STORAGE));
+    }
+
+    static Stream<Arguments> voxelizerFetchModes() {
+        return Stream.of(
+            Arguments.of(new IrisExtendedChunkVertexType(), VertexFetchMode.ATTRIBUTES),
+            Arguments.of(new IrisQuadRelativeChunkVertexType(), VertexFetchMode.PULLED));
+    }
+
+    @ParameterizedTest(name = "{1}")
+    @MethodSource("terrainFetchModes")
+    void celeritasTerrainLinks(ChunkVertexType vertexType, VertexFetchMode mode) {
+        assumeTrue(mode != VertexFetchMode.PULLED_STORAGE || GLStateManager.capabilities.OpenGL43, "storage pulling needs GL 4.3");
+        final Map<PatchShaderType, String> result = TransformPatcher.patchCeleritasTerrain(TransformTestSupport.terrainVertex("vec4"), null, TransformTestSupport.TERRAIN_FRAGMENT, vertexType, mode);
+        final int program = link("celeritasTerrain" + mode, result);
+        try {
+            assertEquals(mode == VertexFetchMode.PULLED, GLSMPrograms.glGetUniformLocation(program, "u_VertexData") != -1, () -> result.get(PatchShaderType.VERTEX));
+        } finally {
+            GLSMPrograms.glDeleteProgram(program);
+        }
+    }
+
+    @ParameterizedTest(name = "{1}")
+    @MethodSource("voxelizerFetchModes")
+    void voxelizerComputeCompiles(ChunkVertexType vertexType, VertexFetchMode mode) {
+        assumeTrue(RenderSystem.supportsCompute(), "compute shaders unsupported");
+        final RwImageStoreExtractor.Result extracted = TransformTestSupport.extractTerrainVoxelizer(vertexType, mode);
+        assertNotNull(extracted);
+        GLSMPrograms.glDeleteShader(GlTestSupport.compile(ShaderType.COMPUTE.id, extracted.computeSource()));
+    }
+
+    @Test
+    void pulledTerrainSamplersKeepTheVertexDataUnit() {
+        final int freeUnits = SamplerLimits.get().getMaxTextureUnits() - IrisSamplers.WORLD_RESERVED_TEXTURE_UNITS.size() - 1;
+        final Map<PatchShaderType, String> result = TransformPatcher.patchCeleritasTerrain(MANY_SAMPLERS_VERTEX, null, manySamplersFragment(freeUnits + 1), new IrisQuadRelativeChunkVertexType(), VertexFetchMode.PULLED);
+        final int program = link("pulledTerrainSamplers", result);
+        try {
+            final ProgramSamplers.Builder builder = IrisSamplers.terrainSamplerBuilder(program);
+            for (int i = 0; i < freeUnits; i++) {
+                assertTrue(builder.addDynamicSampler(TextureType.TEXTURE_2D, () -> 0, () -> null, "s" + i), "s" + i + " must be active");
+            }
+            assertThrows(ProgramSamplers.OutOfTextureUnitsException.class, () -> builder.addDynamicSampler(TextureType.TEXTURE_2D, () -> 0, () -> null, "s" + freeUnits));
+            final ProgramSamplers samplers = builder.build();
+            GLSMPrograms.glUseProgram(program);
+            samplers.update();
+            assertEquals(DefaultChunkRenderer.VERTEX_DATA_TEXTURE_UNIT, samplerUnit(program, VertexFetchGenerator.VERTEX_DATA_SAMPLER));
+            for (int i = 0; i < freeUnits; i++) {
+                assertNotEquals(DefaultChunkRenderer.VERTEX_DATA_TEXTURE_UNIT, samplerUnit(program, "s" + i), "s" + i);
+            }
+        } finally {
+            GLSMPrograms.glUseProgram(0);
+            GLSMPrograms.glDeleteProgram(program);
+        }
+    }
+
+    private static int samplerUnit(int program, String name) {
+        final int location = GLSMPrograms.glGetUniformLocation(program, name);
+        assertNotEquals(-1, location, name);
+        final IntBuffer value = ByteBuffer.allocateDirect(16 * Integer.BYTES).order(ByteOrder.nativeOrder()).asIntBuffer();
+        GLSMPrograms.glGetUniform(program, location, value);
+        return value.get(0);
     }
 }

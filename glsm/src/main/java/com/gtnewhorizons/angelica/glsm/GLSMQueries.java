@@ -179,6 +179,7 @@ public final class GLSMQueries {
             case GL11.GL_SHADE_MODEL -> glCtx.shadeModelState.getValue();
             // GL_TEXTURE_2D makes no sense here, but some mod still queries it...
             case GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_BINDING_2D -> GLSMTextures.getBoundTextureForServerState();
+            case GL31.GL_TEXTURE_BINDING_BUFFER -> GLSMTextures.getBoundBufferTexture();
             case GL13.GL_ACTIVE_TEXTURE -> GL13.GL_TEXTURE0 + GLSMTextures.getActiveTextureUnitForServerState();
             case GL13.GL_CLIENT_ACTIVE_TEXTURE -> GL13.GL_TEXTURE0 + glCtx.clientActiveTextureUnit;
             case GL11.GL_COLOR_MATERIAL_FACE -> glCtx.colorMaterialFace.getValue();

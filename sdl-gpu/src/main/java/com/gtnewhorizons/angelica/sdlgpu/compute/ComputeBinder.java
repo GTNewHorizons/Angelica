@@ -6,6 +6,7 @@ import com.gtnewhorizons.angelica.sdlgpu.frame.FrameManager;
 import com.gtnewhorizons.angelica.sdlgpu.pipeline.Hashing;
 import com.gtnewhorizons.angelica.sdlgpu.resource.ResourceManager;
 import com.gtnewhorizons.angelica.sdlgpu.sampler.SamplerBinder;
+import com.gtnewhorizons.angelica.sdlgpu.sampler.StorageBufferBinder;
 import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager;
 import com.gtnewhorizons.angelica.sdlgpu.shader.UniformStaging;
 import com.gtnewhorizons.angelica.sdlgpu.util.MemoryAccess;
@@ -333,8 +334,9 @@ public final class ComputeBinder implements ComputeDispatchSink {
     }
 
     private long resolveStorageBufHandle(ContextState st, int slot) {
-        final int glId = st.boundSsboByIndex[slot];
-        return glId != 0 ? resourceManager.getBufferHandle(glId) : 0;
+        final ShaderManager.ProgramObject prog = st.boundProgramObj;
+        final int glId = StorageBufferBinder.glBufferForSlot(resourceManager, st, prog != null ? prog.fragmentBufferTextureUnits : ShaderManager.ProgramObject.EMPTY_UNITS, slot);
+        return resourceManager.getTextureStoreHandle(glId);
     }
 
     private SDL_GPUStorageTextureReadWriteBinding.Buffer buildRwTextureBindings(ContextState st, ShaderManager.ProgramObject prog, ShaderManager.ComputeBindingMap map, MemoryStack stack) {

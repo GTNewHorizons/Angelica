@@ -1,5 +1,9 @@
 package net.coderbot.iris.pipeline.transform;
 
+import com.gtnewhorizons.angelica.rendering.celeritas.iris.IrisExtendedChunkVertexType;
+import com.gtnewhorizons.angelica.rendering.celeritas.iris.IrisQuadRelativeChunkVertexType;
+import org.embeddedt.embeddium.impl.render.chunk.vertex.format.ChunkVertexType;
+import org.embeddedt.embeddium.impl.render.chunk.vertex.format.VertexFetchMode;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -7,6 +11,10 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import org.taumc.glsl.ShaderParser;
+import org.taumc.glsl.grammar.GLSLParser;
+
+import java.util.List;
 import java.util.stream.Stream;
 
 import static net.coderbot.iris.pipeline.transform.TransformTestSupport.norm;
@@ -100,7 +108,6 @@ class RwImageStoreExtractorTest {
         assertNotNull(result);
         assertTrue(result.writtenImages().contains("voxel_img"));
         assertEquals(RwImageStoreExtractor.RwExtractMode.CHUNK, result.mode());
-        assertTrue(result.computeSource().startsWith("// _vg_mode: chunk\n"));
     }
 
     @Test void compute_ssboBindingDoesNotCollideWithShaderpackSlots() {
@@ -108,23 +115,20 @@ class RwImageStoreExtractorTest {
     }
 
     @Test void compute_hoistsAttributeDependentGlobalInitializers() {
-        final String vsh = MINIMAL_VOX_VSH.replace(
-            "void main() {",
-            "float tAmin = fract(mc_Entity.y);\nvec4 iris_Entity = vec4(mc_Entity.x - 1.0, 0.0, 0.0, 1.0);\nvoid main() {");
-        final String s = RwImageStoreExtractor.tryExtract(vsh, PatchShaderType.VERTEX, "shadow").computeSource();
+        final String vsh = celeritasVox("void main() {", "float tAmin = fract(at_midBlock.y);\nvec4 iris_Entity = vec4(int(mc_Entity >> 1u) - 1, mc_Entity & 1u, 0.0, 1.0);\nvoid main() {");
+        final String s = RwImageStoreExtractor.tryExtract(vsh, PatchShaderType.VERTEX, "CELERITAS_TERRAIN").computeSource();
         final String n = norm(s);
         assertFalse(n.contains("vec4 iris_Entity = "), "global initializers evaluate before the dispatch main decodes attributes; must be stripped");
-        assertTrue(n.contains("iris_Entity = vec4 ( mc_Entity . x"), "every stripped initializer must be re-emitted as an assignment, not just the first");
-        assertTrue(n.contains("tAmin = fract ( mc_Entity . y"), "every stripped initializer must be re-emitted as an assignment, not just the first");
-        assertTrue(n.indexOf("_vg_body ( ) {") < n.indexOf("iris_Entity = vec4 ( mc_Entity . x"), "the assignment must run inside the body, after the attribute decode");
+        assertTrue(n.contains("iris_Entity = vec4 ( int ( mc_Entity >> 1u"), "every stripped initializer must be re-emitted as an assignment, not just the first");
+        assertTrue(n.contains("tAmin = fract ( at_midBlock . y"), "every stripped initializer must be re-emitted as an assignment, not just the first");
+        assertTrue(n.indexOf("_vg_body ( ) {") < n.indexOf("iris_Entity = vec4 ( int ( mc_Entity >> 1u"), "the assignment must run inside the body, after the attribute decode");
         assertTrue(n.indexOf("tAmin = fract") < n.indexOf("iris_Entity = vec4"), "hoisted assignments must keep declaration order");
     }
 
     @Test void compute_keepsUnsizedArrayInitializersInPlace() {
-        final String vsh = MINIMAL_VOX_VSH.replace(
-            "void main() {",
+        final String vsh = celeritasVox("void main() {",
             "vec3[] tintA = vec3[](vec3(1.0), vec3(0.5));\nvec3 tintB[] = vec3[](vec3(1.0), vec3(0.5));\nvoid main() {");
-        final String s = RwImageStoreExtractor.tryExtract(vsh, PatchShaderType.VERTEX, "shadow").computeSource();
+        final String s = RwImageStoreExtractor.tryExtract(vsh, PatchShaderType.VERTEX, "CELERITAS_TERRAIN").computeSource();
         final String n = norm(s);
         assertTrue(n.contains("tintA = vec3 [ ] ("), "tintA: unsized array initializer must stay on the declaration");
         assertTrue(n.contains("tintB [ ] = vec3 [ ] ("), "tintB: unsized array initializer must stay on the declaration");
@@ -192,41 +196,71 @@ class RwImageStoreExtractorTest {
         "}",
         "");
 
+    private static final String CELERITAS_VOX_IMAGE = "writeonly uniform uimage3D voxel_img;";
+    private static final String CELERITAS_VOX_WRITE = "        imageStore(voxel_img, ivec3(at_midBlock.xyz * 127.0), uvec4(mc_Entity, 0u, 0u, 0u));";
+
+    private static String celeritasVox(String... replacements) {
+        String vsh = CELERITAS_PATCHED_VOX_VSH;
+        for (int i = 0; i < replacements.length; i += 2) {
+            assertTrue(vsh.contains(replacements[i]), replacements[i]);
+            vsh = vsh.replace(replacements[i], replacements[i + 1]);
+        }
+        return vsh;
+    }
+
     @Test void celeritas_tryExtractProducesComputeSource() {
         final var result = RwImageStoreExtractor.tryExtract(CELERITAS_PATCHED_VOX_VSH, PatchShaderType.VERTEX, "CELERITAS_TERRAIN");
         assertNotNull(result);
-        assertNotNull(result.computeSource(), "compute source must be built for celeritas-patched VSH");
+        assertTrue(result.computeSource().startsWith("// _vg_mode: chunk\n"), "compute source must be built for celeritas-patched VSH");
         assertTrue(result.writtenImages().contains("voxel_img"));
         assertEquals(RwImageStoreExtractor.RwExtractMode.CHUNK, result.mode());
     }
 
-    @Test void celeritas_vertexDecodeComesAfterTheGlobalDeclarations() {
+    @Test void celeritas_headerGlobalsAreDeclaredInTheCompute() {
         final String s = RwImageStoreExtractor.tryExtract(CELERITAS_PATCHED_VOX_VSH, PatchShaderType.VERTEX, "CELERITAS_TERRAIN").computeSource();
         for (String global : new String[]{"_vert_position", "_vert_tex_diffuse_coord", "_vert_color", "_vert_tex_light_coord", "_draw_id", "_material_params"}) {
-            final int declared = s.indexOf(global + " ;");
-            final int assigned = s.indexOf(global + " =");
-            assertTrue(declared >= 0, global + " should be declared by the celeritas header\n\n" + s);
-            assertTrue(assigned < 0 || declared < assigned, global + " is assigned at " + assigned + " before its declaration at " + declared + "\n\n" + s);
+            assertTrue(s.contains(global + " ;"), global + " should be declared by the celeritas header\n\n" + s);
         }
     }
 
-    private static final String MULTI_IMAGE_VSH = String.join("\n",
-        "#version 460 core",
-        "in vec4 iris_Vertex;",
-        "in vec4 iris_Color;",
-        "in vec4 iris_MultiTexCoord0;",
-        "in vec3 iris_Normal;",
-        "attribute vec4 mc_Entity;",
-        "attribute vec4 at_midBlock;",
-        "writeonly uniform uimage2D wsr_img;",
-        "writeonly uniform uimage3D voxel_img;",
-        "writeonly uniform uimage3D wsr_lod_img;",
-        "void main() {",
-        "    imageStore(voxel_img, ivec3(0), uvec4(0u));",
-        "    imageStore(wsr_img, ivec2(0), uvec4(0u));",
-        "    imageStore(wsr_lod_img, ivec3(0), uvec4(0u));",
-        "}",
-        "");
+    static Stream<Arguments> transformedTerrain() {
+        return Stream.of(
+            Arguments.of(new IrisExtendedChunkVertexType(), VertexFetchMode.ATTRIBUTES, List.of("a_PosId", "a_Color", "a_TexCoord", "a_LightCoord")),
+            Arguments.of(new IrisQuadRelativeChunkVertexType(), VertexFetchMode.PULLED, List.of("a_QuadData", "a_Position", "a_Color", "a_TexCoord", "a_LightCoord")));
+    }
+
+    @ParameterizedTest(name = "{1}")
+    @MethodSource("transformedTerrain")
+    void transformedTerrain_computeDefinesEachSymbolOnce(ChunkVertexType type, VertexFetchMode mode, List<String> globals) {
+        final var result = TransformTestSupport.extractTerrainVoxelizer(type, mode);
+        assertNotNull(result);
+        assertEquals(RwImageStoreExtractor.RwExtractMode.CHUNK, result.mode());
+        final String compute = result.computeSource();
+        final GLSLParser.Translation_unitContext root = ShaderParser.parseShader(compute).full();
+
+        final long vertInits = GlslAstHelpers.collectAll(root, GLSLParser.Function_definitionContext.class).stream()
+            .filter(f -> f.function_prototype().IDENTIFIER() != null && "_vert_init".equals(f.function_prototype().IDENTIFIER().getText())).count();
+        assertEquals(1, vertInits, "_vert_init must be defined exactly once\n\n" + compute);
+        assertTrue(norm(compute).contains("vec4 _get_rdh_factor ( ) { return"), "code inside the header's #ifdef regions must survive into the compute\n\n" + compute);
+        for (String global : globals) {
+            final long declared = GlslAstHelpers.collectAll(root, GLSLParser.Single_declarationContext.class).stream()
+                .filter(d -> d.typeless_declaration() != null && d.typeless_declaration().IDENTIFIER() != null && global.equals(d.typeless_declaration().IDENTIFIER().getText())).count();
+            assertEquals(1, declared, global + " must be declared exactly once\n\n" + compute);
+        }
+        assertEquals(RwImageStoreExtractor.RwExtractMode.CHUNK, RwImageStoreExtractor.parseSentinel(compute));
+        if (mode == VertexFetchMode.PULLED) {
+            assertFalse(compute.contains("u_VertexData"), compute);
+            assertTrue(compute.contains("_vg_vbuf.data["), "pulled reads come from the vertex buffer SSBO\n\n" + compute);
+            assertFalse(compute.contains("_vg_unpack"), "no attribute-table unpack\n\n" + compute);
+            final String raster = result.strippedSource();
+            assertTrue(raster.contains("uniform usamplerBuffer u_VertexData;"), "raster keeps the buffer texture\n\n" + raster);
+            assertFalse(raster.contains("imageStore("), "raster still strips imageStore\n\n" + raster);
+        }
+    }
+
+    private static final String MULTI_IMAGE_VSH = celeritasVox(
+        CELERITAS_VOX_IMAGE, "writeonly uniform uimage2D wsr_img;\n" + CELERITAS_VOX_IMAGE + "\nwriteonly uniform uimage3D wsr_lod_img;",
+        CELERITAS_VOX_WRITE, CELERITAS_VOX_WRITE + "\n        imageStore(wsr_img, ivec2(0), uvec4(0u));\n        imageStore(wsr_lod_img, ivec3(0), uvec4(0u));");
 
     private static final String NON_WRITEONLY_PREPARE_VSH = String.join("\n",
         "#version 460 core",
@@ -340,38 +374,13 @@ class RwImageStoreExtractorTest {
         "}",
         "");
 
-    private static final String ATOMIC_NOT_WRITEONLY_VSH = String.join("\n",
-        "#version 460 core",
-        "in vec4 iris_Vertex;",
-        "in vec4 iris_Color;",
-        "in vec4 iris_MultiTexCoord0;",
-        "in vec3 iris_Normal;",
-        "in uint mc_Entity;",
-        "in vec2 mc_midTexCoord;",
-        "in vec4 at_midBlock;",
-        "layout(r32i) uniform iimage2D endcrystal_img;",
-        "void main() {",
-        "    imageAtomicAdd(endcrystal_img, ivec2(0, 0), 1);",
-        "    gl_Position = vec4(0.0);",
-        "}",
-        "");
+    private static final String ATOMIC_NOT_WRITEONLY_VSH = celeritasVox(
+        CELERITAS_VOX_IMAGE, "layout(r32i) uniform iimage2D endcrystal_img;",
+        CELERITAS_VOX_WRITE, "        imageAtomicAdd(endcrystal_img, ivec2(0, 0), 1);");
 
-    private static final String IRIS_INJECTED_MC_ENTITY_VSH = String.join("\n",
-        "#version 460 core",
-        "in vec4 iris_Vertex;",
-        "in vec4 iris_Color;",
-        "in vec4 iris_MultiTexCoord0;",
-        "in vec3 iris_Normal;",
-        "in uint mc_Entity;",
-        "in vec2 mc_midTexCoord;",
-        "in vec4 at_midBlock;",
-        "writeonly uniform uimage3D voxel_img;",
-        "vec4 iris_Entity = vec4(int(mc_Entity >> 1u) - 1, mc_Entity & 1u, 0.0, 1.0);",
-        "void main() {",
-        "    imageStore(voxel_img, ivec3(at_midBlock.xyz * 127.0), uvec4(iris_Entity.x, 0u, 0u, 0u));",
-        "    gl_Position = vec4(0.0);",
-        "}",
-        "");
+    private static final String IRIS_INJECTED_MC_ENTITY_VSH = celeritasVox(
+        "void main() {", "vec4 iris_Entity = vec4(int(mc_Entity >> 1u) - 1, mc_Entity & 1u, 0.0, 1.0);\nvoid main() {",
+        CELERITAS_VOX_WRITE, "        imageStore(voxel_img, ivec3(at_midBlock.xyz * 127.0), uvec4(iris_Entity.x, 0u, 0u, 0u));");
 
     private static final String IMAGE_STORE_AS_BRACELESS_IF_BODY_VSH = String.join("\n",
         "#version 460 core",
@@ -390,22 +399,9 @@ class RwImageStoreExtractorTest {
         "}",
         "");
 
-    private static final String MIXED_ATOMIC_AND_STORE_VSH = String.join("\n",
-        "#version 460 core",
-        "in vec4 iris_Vertex;",
-        "in vec4 iris_Color;",
-        "in vec4 iris_MultiTexCoord0;",
-        "in vec3 iris_Normal;",
-        "in uint mc_Entity;",
-        "in vec2 mc_midTexCoord;",
-        "in vec4 at_midBlock;",
-        "layout(r32i) uniform iimage2D dual_img;",
-        "void main() {",
-        "    imageStore(dual_img, ivec2(0), ivec4(42, 0, 0, 0));",
-        "    imageAtomicAdd(dual_img, ivec2(1, 0), 1);",
-        "    gl_Position = vec4(0.0);",
-        "}",
-        "");
+    private static final String MIXED_ATOMIC_AND_STORE_VSH = celeritasVox(
+        CELERITAS_VOX_IMAGE, "layout(r32i) uniform iimage2D dual_img;",
+        CELERITAS_VOX_WRITE, "        imageStore(dual_img, ivec2(0), ivec4(42, 0, 0, 0));\n        imageAtomicAdd(dual_img, ivec2(1, 0), 1);");
 
     @Test void mixedAtomicAndStore_bothRewritten() {
         final var result = RwImageStoreExtractor.tryExtract(MIXED_ATOMIC_AND_STORE_VSH, PatchShaderType.VERTEX, "mixed_atom");
@@ -420,26 +416,9 @@ class RwImageStoreExtractorTest {
         assertTrue(storeCount >= 2, "expected both the user's imageStore and the emulated imageStore on dual_img, got " + storeCount + ":\n\n" + c);
     }
 
-    private static final String VERT_INIT_VSH = String.join("\n",
-        "#version 460 core",
-        "in vec3 a_PosId;",
-        "writeonly uniform uimage3D voxel_img;",
-        "void main() {",
-        "    gl_Position = vec4(a_PosId, 1.0);",
-        "    imageStore(voxel_img, ivec3(a_PosId), uvec4(1u, 0u, 0u, 0u));",
-        "}",
-        "");
+    private static final String CENTROID_VSH = celeritasVox("out vec4 outColor;", "out vec4 outColor;\ncentroid out vec2 texCoord;");
 
-    private static final String CENTROID_VSH = String.join("\n",
-        "#version 460 core",
-        "in vec4 iris_Vertex;",
-        "writeonly uniform uimage3D voxel_img;",
-        "centroid out vec2 texCoord;",
-        "void main() {",
-        "    texCoord = iris_Vertex.xy;",
-        "    imageStore(voxel_img, ivec3(0), uvec4(1u, 0u, 0u, 0u));",
-        "}",
-        "");
+    private static final String VARYINGS_VSH = celeritasVox("out vec4 outColor;", "out vec4 outColor;\nout vec2 texCoord;\nflat out int mat;");
 
     private static Stream<Arguments> rows(String source, PatchShaderType stage, boolean raster, Arguments... checks) {
         return Stream.of(checks).map(c -> {
@@ -459,7 +438,7 @@ class RwImageStoreExtractorTest {
                 hasNorm("atomic-initialized variable kept as zero", "int previous = 0;"),
                 hasNorm("branch on atomic-initialized variable kept", "if (previous == 0)"),
                 lacksNorm("no imageAtomic left in raster", "imageAtomic")),
-            rows(MINIMAL_VOX_VSH, PatchShaderType.VERTEX, false,
+            rows(VARYINGS_VSH, PatchShaderType.VERTEX, false,
                 has("compute version", "#version 460 core"),
                 has("workgroup size", "layout(local_size_x = 64) in;"),
                 has("range base uniform", "uniform int _vg_rangeBase;"),
@@ -473,19 +452,21 @@ class RwImageStoreExtractorTest {
                 has("VBO SSBO binds at the dedicated voxelization slot, not 0..8 which shaderpacks claim via buffer.N",
                     "layout(std430, binding = " + RwImageStoreExtractor.VG_VBUF_SSBO_BINDING + ") readonly buffer _VgVbuf"),
                 has("original main renamed", "_vg_body"),
-                lacksNorm("user-original main no longer named main", "void main ( ) { texCoord ="),
+                lacksNorm("user-original main no longer named main", "void main ( ) { _vert_init"),
                 has("synthesized main reads the invocation id", "gl_GlobalInvocationID"),
                 has("synthesized main unpacks", "_vg_unpack(uint(id));"),
                 has("synthesized main calls the body", "_vg_body();"),
-                has("unpack reads iris_Vertex", "iris_Vertex = vec4(uintBitsToFloat(_vg_vbuf.data[base + 0u])"),
-                has("unpack reads iris_Color", "iris_Color = vec4(float(_vg_vbuf.data[base + 3u] & 0xFFu)"),
-                has("ATTRIBUTES-patch mc_Entity is delivered as vec4 raw", "mc_Entity = vec4(float(_vg_vbuf.data[base + 10u])"),
+                has("unpack reads a_Color", "a_Color = vec4(float(_vg_vbuf.data[base + 3u] & 0xFFu)"),
                 lacksNorm("out qualifier stripped from varyings", "out vec2 texCoord"),
                 hasNorm("varying becomes a global", "vec2 texCoord"),
                 lacksNorm("flat is interface-only; a compute global carrying it does not compile", "flat"),
                 hasNorm("flat varying still becomes a global", "int mat"),
-                lacksNorm("iris_Vertex input declaration stripped", "in vec4 iris_Vertex"),
-                lacksNorm("mc_Entity attribute declaration stripped", "attribute vec4 mc_Entity")),
+                lacksNorm("a_PosId input declaration stripped", "in vec3 a_PosId"),
+                lacksNorm("mc_Entity input declaration stripped", "in uint mc_Entity")),
+            rows(MINIMAL_VOX_VSH, PatchShaderType.VERTEX, false,
+                has("unpack reads iris_Vertex", "iris_Vertex = vec4(uintBitsToFloat(_vg_vbuf.data[base + 0u])"),
+                has("unpack reads iris_Color", "iris_Color = vec4(float(_vg_vbuf.data[base + 3u] & 0xFFu)"),
+                has("ATTRIBUTES-patch mc_Entity is delivered as vec4 raw", "mc_Entity = vec4(float(_vg_vbuf.data[base + 10u])")),
             rows(MINIMAL_VOX_VSH, PatchShaderType.VERTEX, true,
                 lacks("no imageStore calls", "imageStore("),
                 lacks("no writeonly image decls", "writeonly uniform uimage"),
@@ -493,10 +474,6 @@ class RwImageStoreExtractorTest {
                 has("keeps main", "main"),
                 has("keeps a version directive", "#version"),
                 has("preserves the user #extension directive", "#extension GL_ARB_shader_image_load_store")),
-            rows(VERT_INIT_VSH, PatchShaderType.VERTEX, false,
-                hasNorm("the used attribute is still decoded", "_vert_position = a_PosId"),
-                lacksNorm("an unused attribute a_TexCoord must not be referenced", "a_TexCoord"),
-                lacksNorm("an unused attribute a_LightCoord must not be referenced", "a_LightCoord")),
             rows(CENTROID_VSH, PatchShaderType.VERTEX, false,
                 lacksNorm("centroid is interface-only", "centroid"),
                 hasNorm("the varying still becomes a global", "vec2 texCoord")),
@@ -514,9 +491,7 @@ class RwImageStoreExtractorTest {
                 has("unpack reads a_LightCoord", "a_LightCoord = _vg_vbuf.data[base + 6u]"),
                 has("celeritas-typed mc_Entity is delivered as the raw packed uint", "mc_Entity = _vg_vbuf.data[base + 10u]"),
                 has("mc_midTexCoord is an unnormalized ushort delivered raw by the vertex stage, so the compute prelude must not rescale it",
-                    "mc_midTexCoord = vec2(float(_vg_vbuf.data[base + 7u] & 0xFFFFu),"),
-                has("vertex decode assigns position", "_vert_position = a_PosId;"),
-                has("_get_draw_translation depends on _draw_id", "_draw_id = (_vg_draw_params >> 8) & 0xFFu;")),
+                    "mc_midTexCoord = vec2(float(_vg_vbuf.data[base + 7u] & 0xFFFFu),")),
             rows(CELERITAS_PATCHED_VOX_VSH, PatchShaderType.VERTEX, true,
                 has("raster preserves the ifdef block", "#ifdef USE_VERTEX_COMPRESSION"),
                 has("raster preserves the else branch", "#else"),

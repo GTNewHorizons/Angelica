@@ -6,6 +6,7 @@ import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
 import com.gtnewhorizons.angelica.mixins.interfaces.SectionRenderDataStorageRegionAccessor;
 import com.gtnewhorizons.angelica.rendering.RenderRegionKeys;
 import com.gtnewhorizons.angelica.rendering.celeritas.AngelicaRenderPassConfiguration;
+import org.embeddedt.embeddium.impl.gl.arena.GlBufferArena;
 import org.embeddedt.embeddium.impl.gl.util.VertexRange;
 import org.embeddedt.embeddium.impl.model.quad.properties.ModelQuadFacing;
 import org.embeddedt.embeddium.impl.render.chunk.ChunkRenderMatrices;
@@ -154,6 +155,14 @@ class TerrainPassPreparationTest {
         AngelicaRenderPassConfiguration.TRANSLUCENT_PASS = pass;
         final Map<TerrainRenderPass, SectionRenderDataStorage> attached = (Map<TerrainRenderPass, SectionRenderDataStorage>) Reflect.get(region, "sectionRenderData");
         attached.put(pass, newStorage);
+    }
+
+    @ParameterizedTest(name = "passes={0}")
+    @ValueSource(ints = {1, 2, 4})
+    void pagedRegionsAreNotCulledOnTheGpu(int mask) {
+        RenderRegionKeys.setPages(region, Reflect.allocate(GlBufferArena.class), Reflect.allocate(GlBufferArena.class));
+        prepare(lists(mask));
+        assertEquals(0, state("totalAppendedEntries"));
     }
 
     @Test

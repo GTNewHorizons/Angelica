@@ -282,6 +282,7 @@ public final class ContextState {
             case GL31.GL_COPY_READ_BUFFER -> boundCopyReadBuffer;
             case GL31.GL_COPY_WRITE_BUFFER -> boundCopyWriteBuffer;
             case GL43.GL_SHADER_STORAGE_BUFFER -> boundSSBO;
+            case GL31.GL_TEXTURE_BUFFER -> boundTextureBuffer;
             default -> 0;
         };
     }
@@ -296,6 +297,8 @@ public final class ContextState {
     public final int[] boundStorageTextureAccess = new int[MAX_IMAGE_UNITS];
     public final int[] boundStorageTextureFormat = new int[MAX_IMAGE_UNITS];
     public final int[] boundTextures = new int[32];
+    public final int[] boundBufferTextures = new int[32];
+    public int boundTextureBuffer;
 
     public int boundTexture(int unit) {
         return unit >= 0 && unit < boundTextures.length ? boundTextures[unit] : 0;

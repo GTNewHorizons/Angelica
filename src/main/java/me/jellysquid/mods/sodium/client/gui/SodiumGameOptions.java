@@ -255,6 +255,7 @@ public class SodiumGameOptions {
         public boolean useFogOcclusion = true;
         public boolean useBlockFaceCulling = true;
         public boolean useCompactVertexFormat = true;
+        public boolean useVertexPulling = true;
         public TranslucencyMode translucencyMode = TranslucencyMode.FAST;
         public Boolean translucencySorting;
         public boolean blockEntitiesBeforeTranslucentTerrain = true;

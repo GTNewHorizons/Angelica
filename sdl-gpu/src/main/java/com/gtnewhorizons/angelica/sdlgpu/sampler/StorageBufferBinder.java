@@ -1,6 +1,7 @@
 package com.gtnewhorizons.angelica.sdlgpu.sampler;
 
 import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
+import com.gtnewhorizons.angelica.glsm.shader.GlslVulkanPreprocess;
 import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
 import com.gtnewhorizons.angelica.sdlgpu.resource.ResourceManager;
 import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager;
@@ -67,8 +68,8 @@ public final class StorageBufferBinder {
         final long fallback = resourceManager.getOrCreateFallbackStorageBuffer();
         for (int i = 0; i < count; i++) {
             final int glIndex = slots[i];
-            final int glBufId = (glIndex >= 0 && glIndex < ContextState.MAX_INDEXED_BUFFERS) ? st.boundSsboByIndex[glIndex] : 0;
-            long bufHandle = (glBufId != 0) ? resourceManager.getBufferHandle(glBufId) : 0;
+            final int glBufId = glBufferForSlot(resourceManager, st, fragment ? prog.fragmentBufferTextureUnits : prog.vertexBufferTextureUnits, glIndex);
+            long bufHandle = resourceManager.getTextureStoreHandle(glBufId);
             if (bufHandle == 0) {
                 if (nullHandleWarned.add(st.boundProgram)) {
                     LOG.warn("StorageBufferBinder: program {} {} stage SSBO at glIndex={} has no bound buffer (glBufId={}); substituting fallback", st.boundProgram, fragment ? "fragment" : "vertex", glIndex, glBufId);
@@ -94,6 +95,19 @@ public final class StorageBufferBinder {
                 st.lastVertStorageBufProgram = st.boundProgram;
             }
         }
+    }
+
+    public static int glBufferForSlot(ResourceManager resourceManager, ContextState st, int[] bufferTextureUnits, int glIndex) {
+        if (glIndex >= 0 && glIndex < ContextState.MAX_INDEXED_BUFFERS) return st.boundSsboByIndex[glIndex];
+        return bufferTextureStore(resourceManager, st, bufferTextureUnits, glIndex - GlslVulkanPreprocess.TBO_SLOT_BASE);
+    }
+
+    public static int bufferTextureStore(ResourceManager resourceManager, ContextState st, int[] bufferTextureUnits, int k) {
+        if (k < 0 || k >= bufferTextureUnits.length) return 0;
+        final int unit = bufferTextureUnits[k];
+        if (unit < 0 || unit >= st.boundBufferTextures.length) return 0;
+        final int texture = st.boundBufferTextures[unit];
+        return texture != 0 ? resourceManager.getTextureBufferStore(texture) : 0;
     }
 
     private void bindFallbackForStage(long renderPass, ContextState st, boolean fragment) {
