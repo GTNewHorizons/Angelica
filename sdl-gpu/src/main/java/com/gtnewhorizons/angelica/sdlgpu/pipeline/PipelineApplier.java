@@ -391,7 +391,7 @@ public final class PipelineApplier {
         final long dummyVBO = resourceManager.getOrCreateDummyVertexBuffer();
         if (dummyVBO != 0 && deferredUploadSink != null) {
             st.ringChunkStaging.position(0).limit(st.ringChunkUsedBlocks * RING_BLOCK_BYTES);
-            deferredUploadSink.enqueuePreCopied(st.ringChunkStaging, dummyVBO, st.ringChunkBaseOffset, false);
+            deferredUploadSink.enqueuePreCopied(st.ringChunkStaging, dummyVBO, st.ringChunkBaseOffset);
             st.ringChunkStaging.clear();
         }
         st.ringChunkBaseOffset = 0;
@@ -610,6 +610,7 @@ public final class PipelineApplier {
                 final long vboHandle = resourceManager.getBufferHandle(vao.bindingBuffer[b]);
                 final long elemAddr = st.vboBindingsAddr + (long) i * bindingSize;
                 if (vboHandle != 0) {
+                    st.frameUses.add(vboHandle);
                     MemoryAccess.putAddress(elemAddr + SDL_GPUBufferBinding.BUFFER, vboHandle);
                     MemoryAccess.putInt(elemAddr + SDL_GPUBufferBinding.OFFSET, PipelineCache.vertexOffsetBase(vao.bindingOffset[b]));
                 } else {

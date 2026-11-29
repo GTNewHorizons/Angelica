@@ -314,10 +314,12 @@ public final class VertexWriteReplayer {
         if (c.packStorage.length != replay.packStorageSlots.length) c.packStorage = new long[replay.packStorageSlots.length];
         for (int i = 0; i < replay.packStorageSlots.length; i++) {
             c.packStorage[i] = resourceManager.getBufferHandle(st.boundSsboByIndex[replay.packStorageSlots[i]]);
+            st.frameUses.add(c.packStorage[i]);
         }
         if (c.packRwStorage.length != replay.packRwStorageSlots.length) c.packRwStorage = new long[replay.packRwStorageSlots.length];
         for (int i = 0; i < replay.packRwStorageSlots.length; i++) {
             c.packRwStorage[i] = resourceManager.getBufferHandle(st.boundSsboByIndex[replay.packRwStorageSlots[i]]);
+            st.frameUses.add(c.packRwStorage[i]);
         }
         captureUniformBlocks(st, twin, replay, c);
 

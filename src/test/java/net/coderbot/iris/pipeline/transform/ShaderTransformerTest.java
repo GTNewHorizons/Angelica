@@ -2,8 +2,12 @@ package net.coderbot.iris.pipeline.transform;
 
 import com.gtnewhorizons.angelica.glsm.GlslTransformUtils;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
+import com.gtnewhorizons.angelica.glsm.ffp.Instancing;
 import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
 import com.gtnewhorizons.angelica.glsm.backend.BackendManager;
+import net.coderbot.iris.gbuffer_overrides.matching.InputAvailability;
+import net.coderbot.iris.pipeline.transform.parameter.AttributeParameters;
+import net.coderbot.iris.pipeline.transform.parameter.CeleritasTerrainParameters;
 import net.coderbot.iris.pipeline.transform.parameter.TextureStageParameters;
 import net.coderbot.iris.shaderpack.texture.TextureStage;
 import org.junit.jupiter.api.AfterAll;
@@ -11,6 +15,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.taumc.glsl.ShaderParser;
 
 import java.util.regex.Matcher;
@@ -277,5 +283,41 @@ class ShaderTransformerTest {
 
         ShaderParser.parseShader(v);
         ShaderParser.parseShader(f);
+    }
+
+    private static final String ALIAS_VERTEX = "#version 120\nvarying vec4 res;\nvoid main() { res = gl_MultiTexCoord3; gl_Position = ftransform(); }\n";
+    private static final String DECLARED_VERTEX = ALIAS_VERTEX.replace("varying", "attribute vec4 mc_midTexCoord;\nvarying").replace("gl_MultiTexCoord3", "mc_midTexCoord");
+    private static final String ALIAS_FRAGMENT = "#version 120\nvarying vec4 res;\nvoid main() { gl_FragData[0] = res; }\n";
+
+    private static Map<PatchShaderType, String> attributes(String vertex, String fragment, Instancing kind, InputAvailability inputs) {
+        TransformTestSupport.clearCaches();
+        return ShaderTransformer.transform(vertex, null, null, null, fragment, new AttributeParameters(Patch.ATTRIBUTES, false, false, inputs, false, kind));
+    }
+
+    private static Map<PatchShaderType, String> terrain(String vertex) {
+        TransformTestSupport.clearCaches();
+        return ShaderTransformer.transform(vertex, null, null, null, ALIAS_FRAGMENT, new CeleritasTerrainParameters(Patch.CELERITAS_TERRAIN));
+    }
+
+    @Test
+    void terrainMultiTexCoord3EqualsDeclaredMidTexCoord() {
+        assertEquals(terrain(DECLARED_VERTEX), terrain(ALIAS_VERTEX));
+    }
+
+    @ParameterizedTest
+    @EnumSource(Instancing.class)
+    void attributesMultiTexCoord3EqualsDeclaredMidTexCoord(Instancing kind) {
+        for (InputAvailability inputs : InputAvailability.VALUES) {
+            assertEquals(attributes(DECLARED_VERTEX, ALIAS_FRAGMENT, kind, inputs), attributes(ALIAS_VERTEX, ALIAS_FRAGMENT, kind, inputs), inputs.name());
+        }
+    }
+
+    @Test
+    void multiTexCoord3IsLeftAloneOutsideItsAlias() {
+        final String both = DECLARED_VERTEX.replace("res = mc", "res = gl_MultiTexCoord3 + mc");
+        final Map<PatchShaderType, String> out = attributes(both, ALIAS_FRAGMENT.replace("= res", "= res + gl_MultiTexCoord3"), Instancing.NONE, InputAvailability.BOTH);
+        assertTrue(out.get(PatchShaderType.VERTEX).contains("gl_MultiTexCoord3"), () -> out.get(PatchShaderType.VERTEX));
+        assertTrue(out.get(PatchShaderType.FRAGMENT).contains("gl_MultiTexCoord3"), () -> out.get(PatchShaderType.FRAGMENT));
+        assertTrue(terrain(both).get(PatchShaderType.VERTEX).contains("gl_MultiTexCoord3"));
     }
 }

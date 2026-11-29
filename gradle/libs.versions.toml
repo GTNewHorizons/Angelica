@@ -7,10 +7,10 @@ asmCompile = "5.0.3"
 launchwrapper = "1.12"
 # End Frozen
 
-lwjgl3 = "3.4.2"
+lwjgl3 = "3.4.3"
 # Must equal the LWJGL release shipped by lwjgl3ify. Do not bump without bumping lwjgl3ify.
-lwjgl3Release = "3.4.2"
-lwjgl3ify = "3.0.31"
+lwjgl3Release = "3.4.3"
+lwjgl3ify = "3.1.1"
 
 celeritas = "2.5.14-GTNH"
 gtnhlib = "0.11.36"

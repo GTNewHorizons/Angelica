@@ -86,7 +86,7 @@ public final class ComputeBinder implements ComputeDispatchSink {
                 executeInBatchScope(st, gx, gy, gz, indirectHandle, indirect, indirectOffset);
                 return;
             }
-            final long pass = beginBatchedComputeDispatch(st, true);
+            final long pass = beginBatchedComputeDispatch(st, false);
             if (pass == 0) return;
             if (indirect) SDL_DispatchGPUComputeIndirect(pass, indirectHandle, indirectOffset);
             else SDL_DispatchGPUCompute(pass, gx, gy, gz);
@@ -366,6 +366,7 @@ public final class ComputeBinder implements ComputeDispatchSink {
 
             if (handle == 0) { warnMissingBinding(st, 1, "RW storage buffer slot", slots[i], true); return null; }
             buf.get(i).buffer(handle).cycle(cycle);
+            st.frameUses.add(handle);
         }
         buf.position(0);
         return buf;
@@ -434,6 +435,7 @@ public final class ComputeBinder implements ComputeDispatchSink {
                 warnMissingBinding(st, 5, "RO storage buffer slot", slots[i], false);
             }
             ptrs.put(i, handle);
+            st.frameUses.add(handle);
         }
         SDL_BindGPUComputeStorageBuffers(pass, 0, ptrs);
         return true;

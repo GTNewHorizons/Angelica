@@ -175,7 +175,10 @@ public class SDLGPURenderBackend extends RenderBackend {
     private final ReadbackShadows readbackShadows = new ReadbackShadows(device, resourceManager, fenceTracker);
     private final PersistentBufferSync persistentSync = new PersistentBufferSync(frameManager, resourceManager,
         new PersistentBufferSync.UploadSink() {
-            @Override public void enqueue(TransferThread.DeferredUpload upload) { enqueueUpload(upload); }
+            @Override public void enqueue(TransferThread.DeferredUpload upload) {
+                noteTransferUse(s(), ((TransferThread.StagingReadUpload) upload).dstGpuBuffer);
+                enqueueUpload(upload);
+            }
             @Override public long nextSeq() { return TransferThread.nextSeq(); }
         });
     private final PipelineApplier pipelineApplier = new PipelineApplier(frameManager, resourceManager, shaderManager, pipelineStore, fboClearTracker, persistentSync, samplerBinder, storageTextureBinder, storageBufferBinder, movedSamplerCopies);
@@ -596,6 +599,7 @@ public class SDLGPURenderBackend extends RenderBackend {
         final ContextState st = tlState.get();
         if (frameManager.isFrameActive()) {
             if (st != null) fboClearTracker.materializeAllPendingClears(st);
+            endFrameUploadFlush();
             frameManager.endFrame();
         }
         frameManager.releaseThreadState();
@@ -660,6 +664,7 @@ public class SDLGPURenderBackend extends RenderBackend {
             beginSplashFrame();
             return true;
         }
+        endFrameUploadFlush();
         frameManager.presentFrame();
         return true;
     }
@@ -689,6 +694,7 @@ public class SDLGPURenderBackend extends RenderBackend {
         if (splashTeardownPending) finishSplash();
         if (GLStateManager.isSplashComplete()) applyPendingVSync();
         final boolean wasActive = frameManager.isFrameActive();
+        if (wasActive) flushAndSubmitMidFrame();
         frameManager.beginFrame();
         beginFrameInit();
         if (!wasActive) movedSamplerCopies.releaseUnused();
@@ -712,6 +718,7 @@ public class SDLGPURenderBackend extends RenderBackend {
         st.uniformBlocks[1].flushedThisFrame = false;
         st.fanIndexBufferOffset = 0;
         st.deferUploads = true;
+        st.clearBufferUses();
         st.frameHighestEnqueuedSeq = TransferThread.currentSeq();
         st.ringAdvancesThisFrame = 0;
         if (transferThread != null) {
@@ -728,6 +735,7 @@ public class SDLGPURenderBackend extends RenderBackend {
             transferThread.awaitSubmittedUpTo(st.frameHighestEnqueuedSeq);
         }
         frameManager.submitMidFrame();
+        st.clearBufferUses();
     }
 
     private void midFrameFenceFlush() {
@@ -830,8 +838,13 @@ public class SDLGPURenderBackend extends RenderBackend {
 
     private static final int INLINE_UPLOAD_MAX_BYTES = 64 * 1024;
 
-    private void enqueuePreCopied(ByteBuffer data, long dstHandle, long dstOffset, boolean cycle) {
-        if (data.remaining() <= INLINE_UPLOAD_MAX_BYTES && resourceManager.arenaUpload(data, dstHandle, dstOffset, cycle)) return;
+    private void enqueuePreCopied(ByteBuffer data, long dstHandle, long dstOffset) {
+        final ContextState st = s();
+        if (data.remaining() <= INLINE_UPLOAD_MAX_BYTES && !st.transferUses.contains(dstHandle) && resourceManager.arenaUpload(data, dstHandle, dstOffset)) {
+            st.arenaWrites.add(dstHandle);
+            return;
+        }
+        noteTransferUse(st, dstHandle);
         final long dataSize = data.remaining();
         final long xfer = resourceManager.acquireTransferBufferThreadSafe(dataSize);
         if (xfer == 0) return;
@@ -844,8 +857,27 @@ public class SDLGPURenderBackend extends RenderBackend {
         }
         SDL_UnmapGPUTransferBuffer(device.getDevice(), xfer);
         final long seq = TransferThread.nextSeq();
-        enqueueUpload(TransferThread.PreCopiedUpload.acquire(xfer, dataSize, dstHandle, dstOffset, seq, cycle));
+        enqueueUpload(TransferThread.PreCopiedUpload.acquire(xfer, dataSize, dstHandle, dstOffset, seq));
         wakeTransferThread();
+    }
+
+    private void noteTransferUse(ContextState st, long handle) {
+        if (st.arenaWrites.remove(handle)) resourceManager.flushUploadArena();
+        st.transferUses.add(handle);
+    }
+
+    private void drainMappedWrites(ContextState cs, int glId) {
+        if (!resourceManager.hasDirtyPersistentRegions() || resourceManager.getPersistentMapping(glId) == null) return;
+        if (cs.deferUploads) drainDeferredPersistentRegions(cs);
+        else persistentSync.uploadDirtyPersistentRegion();
+    }
+
+    private void writeStore(ContextState cs, ByteBuffer data, long handle, long offset, boolean unordered) {
+        if (cs.deferUploads && (unordered || !cs.frameUses.contains(handle))) {
+            enqueuePreCopied(data, handle, offset);
+        } else if (frameManager.getCommandBuffer() != 0) {
+            resourceManager.uploadToBuffer(frameManager.ensureCopyPass(), data, handle, offset, false);
+        }
     }
 
 
@@ -1340,6 +1372,7 @@ public class SDLGPURenderBackend extends RenderBackend {
             }
             if (SystemProperties.FFP_TRACE) ffpTrace.trace(st, "elementsIndirect", mode, drawcount, type, (int) indirect, 0);
             SDL_DrawGPUIndexedPrimitivesIndirect(rp, indirectHandle, (int) indirect, drawcount);
+            st.frameUses.add(indirectHandle);
             if (st.boundProgramObj != null && st.boundProgramObj.vertexWriteReplay != null) vertexWriteReplayer.noteIndirectDraw();
         } finally {
             Tracy.endZone();
@@ -1357,7 +1390,9 @@ public class SDLGPURenderBackend extends RenderBackend {
         if (indirectGlId == 0) return;
         final long indirectHandle = resourceManager.getBufferHandle(indirectGlId);
         if (indirectHandle == 0) return;
-        computeBinder.executeComputeDispatch(s(), 0, 0, 0, indirectHandle, true, (int) offset);
+        final ContextState st = s();
+        computeBinder.executeComputeDispatch(st, 0, 0, 0, indirectHandle, true, (int) offset);
+        st.frameUses.add(indirectHandle);
     }
 
     public void beginComputeDispatchBatch() {
@@ -1402,11 +1437,7 @@ public class SDLGPURenderBackend extends RenderBackend {
                 try {
                     if (readUboStore(srcGlId, readOffset, buf, (int) size)) {
                         buf.position(0).limit((int) size);
-                        if (s().deferUploads) {
-                            enqueuePreCopied(buf, dstHandle, writeOffset, false);
-                        } else if (frameManager.getCommandBuffer() != 0) {
-                            resourceManager.uploadToBuffer(frameManager.ensureCopyPass(), buf, dstHandle, writeOffset, false);
-                        }
+                        writeStore(s(), buf, dstHandle, writeOffset, false);
                     }
                 } finally {
                     MemoryUtil.memFree(buf);
@@ -1415,8 +1446,12 @@ public class SDLGPURenderBackend extends RenderBackend {
             }
         }
 
-        if (s().deferUploads) {
-            final long dstHandle = resourceManager.getBufferHandle(dstGlId);
+        final ContextState cs = s();
+        drainMappedWrites(cs, srcGlId);
+        drainMappedWrites(cs, dstGlId);
+        final long srcHandle = resourceManager.getBufferHandle(srcGlId);
+        final long dstHandle = resourceManager.getBufferHandle(dstGlId);
+        if (cs.deferUploads && !cs.frameUses.contains(srcHandle) && !cs.frameUses.contains(dstHandle)) {
             if (dstHandle != 0) {
                 final long seq = TransferThread.nextSeq();
                 deferredCopyOp.readOffset = readOffset;
@@ -1429,19 +1464,19 @@ public class SDLGPURenderBackend extends RenderBackend {
                     wakeTransferThread();
                     return;
                 }
-                final long srcHandle = resourceManager.getBufferHandle(srcGlId);
                 if (srcHandle != 0) {
-                    resourceManager.flushUploadArena();
+                    noteTransferUse(cs, srcHandle);
+                    noteTransferUse(cs, dstHandle);
                     enqueueUpload(TransferThread.GpuCopyUpload.acquire(srcHandle, dstHandle, readOffset, writeOffset, size, seq));
                     wakeTransferThread();
                     return;
                 }
             }
         } else {
-            final long dstHandle = resourceManager.getBufferHandle(dstGlId);
             if (dstHandle != 0 && frameManager.getCommandBuffer() != 0) {
                 if (resourceManager.uploadFromPersistentMapping(srcGlId, readOffset, size,
                         dstHandle, writeOffset, dstGlId, frameManager.ensureCopyPass())) {
+                    cs.frameUses.add(dstHandle);
                     return;
                 }
             } else if (dstHandle == 0) {
@@ -1450,8 +1485,6 @@ public class SDLGPURenderBackend extends RenderBackend {
             }
         }
 
-        final long srcHandle = resourceManager.getBufferHandle(srcGlId);
-        final long dstHandle = resourceManager.getBufferHandle(dstGlId);
         if (srcHandle == 0 || dstHandle == 0) {
             LOG.warn("copyBufferSubData: src={} (handle={}) dst={} (handle={})", srcGlId, srcHandle, dstGlId, dstHandle);
             return;
@@ -1463,13 +1496,15 @@ public class SDLGPURenderBackend extends RenderBackend {
         }
         final long cp = frameManager.ensureCopyPass();
         if (cp == 0) return;
-        if (resourceManager.getBufferGlUsage(dstGlId) == GL15.GL_STREAM_READ && !isBoundAsSsbo(s(), dstGlId)) {
+        if (resourceManager.getBufferGlUsage(dstGlId) == GL15.GL_STREAM_READ && !isBoundAsSsbo(cs, dstGlId)) {
             readbackShadows.scheduleDownload(cp, srcHandle, readOffset, dstGlId, writeOffset, size);
         }
         try (var stack = MemoryStack.stackPush()) {
             final SDL_GPUBufferLocation src = SDL_GPUBufferLocation.calloc(stack).buffer(srcHandle).offset((int) readOffset);
             final SDL_GPUBufferLocation dst = SDL_GPUBufferLocation.calloc(stack).buffer(dstHandle).offset((int) writeOffset);
             SDL_CopyGPUBufferToBuffer(cp, src, dst, (int) size, false);
+            cs.frameUses.add(srcHandle);
+            cs.frameUses.add(dstHandle);
         }
     }
 
@@ -3104,7 +3139,7 @@ public class SDLGPURenderBackend extends RenderBackend {
                 resourceManager.recordBufferSizeOnly(glId, size);
                 final ByteBuffer shadow = resourceManager.getOrAllocUboShadow(glId, (int) size);
                 shadow.position(0).limit((int) size);
-                for (int i = 0; i < (int) size; i += 8) shadow.putLong(i, 0L);
+                MemoryUtil.memSet(shadow, 0);
                 cs.uboRangeGen++;
             }
             return;
@@ -3114,7 +3149,17 @@ public class SDLGPURenderBackend extends RenderBackend {
         resourceManager.deleteBuffer(glId);
         resourceManager.createBuffer(glId, sdlUsage, size);
         resourceManager.recordBufferGlParams(glId, usage, BufferParams.MUTABLE_STORE);
-        if (target == GL15.GL_ARRAY_BUFFER) cs.bumpAttribStateGen();
+        rebindReplacedStore(cs, glId);
+    }
+
+    private static void rebindReplacedStore(ContextState cs, int glId) {
+        for (int i = 0; i < ContextState.MAX_VERTEX_ATTRIBS; i++) {
+            if (cs.currentVao.bindingBuffer[i] == glId) {
+                cs.bumpAttribStateGen();
+                break;
+            }
+        }
+        if (isBoundAsSsbo(cs, glId)) cs.ssboBindGen++;
     }
 
     private void freePlainMappingFor(int glId, boolean warn) {
@@ -3171,7 +3216,7 @@ public class SDLGPURenderBackend extends RenderBackend {
         resourceManager.deleteBuffer(glId);
         final long handle = resourceManager.createBuffer(glId, sdlUsage, dataSize);
         resourceManager.recordBufferGlParams(glId, usage, BufferParams.MUTABLE_STORE);
-        if (target == GL15.GL_ARRAY_BUFFER) cs.bumpAttribStateGen();
+        rebindReplacedStore(cs, glId);
         if (target == GL15.GL_ELEMENT_ARRAY_BUFFER && dataSize > 0
                 && (cs.primitiveRestartEnabled || resourceManager.hasEboShadow(glId))) {
             persistentSync.mirrorEboShadow(glId, data, 0, (int) dataSize);
@@ -3180,11 +3225,7 @@ public class SDLGPURenderBackend extends RenderBackend {
             resourceManager.mirrorArrayShadowFull(glId, data);
         }
         if (handle != 0) {
-            if (cs.deferUploads) {
-                enqueuePreCopied(data, handle, 0, false);
-            } else if (frameManager.getCommandBuffer() != 0) {
-                resourceManager.uploadToBuffer(frameManager.ensureCopyPass(), data, handle, 0, false);
-            }
+            writeStore(cs, data, handle, 0, false);
             onBufferContentsWritten(glId);
         }
     }
@@ -3246,6 +3287,10 @@ public class SDLGPURenderBackend extends RenderBackend {
         final ContextState cs = s();
         final int glId = cs.getBoundBuffer(target);
         if (glId == 0 || data == null) return;
+        writeSubData(cs, target, glId, offset, data);
+    }
+
+    private void writeSubData(ContextState cs, int target, int glId, long offset, ByteBuffer data) {
         if (target == GL31.GL_UNIFORM_BUFFER) {
             final ByteBuffer shadow = resourceManager.getUboShadow(glId);
             if (shadow != null) {
@@ -3268,9 +3313,11 @@ public class SDLGPURenderBackend extends RenderBackend {
         }
         final long handle = resourceManager.getBufferHandle(glId);
         if (handle != 0) {
+            drainMappedWrites(cs, glId);
             if (target == GL43.GL_SHADER_STORAGE_BUFFER) {
                 if (frameManager.getCommandBuffer() != 0) {
                     resourceManager.uploadToBuffer(frameManager.ensureCopyPass(), data, handle, offset, true);
+                    cs.frameUses.add(handle);
                 } else {
                     FrameManager.warnDroppedOutsideFrame(droppedSsboWriteWarned, "bufferSubData(GL_SHADER_STORAGE_BUFFER)");
                     droppedSsboWriteWarned = true;
@@ -3278,12 +3325,7 @@ public class SDLGPURenderBackend extends RenderBackend {
                 onBufferContentsWritten(glId);
                 return;
             }
-            final boolean cycle = target == GL40.GL_DRAW_INDIRECT_BUFFER;
-            if (cs.deferUploads) {
-                enqueuePreCopied(data, handle, offset, cycle);
-            } else if (frameManager.getCommandBuffer() != 0) {
-                resourceManager.uploadToBuffer(frameManager.ensureCopyPass(), data, handle, offset, cycle);
-            }
+            writeStore(cs, data, handle, offset, false);
             onBufferContentsWritten(glId);
         }
     }
@@ -3339,16 +3381,13 @@ public class SDLGPURenderBackend extends RenderBackend {
         final ByteBuffer staging = m.staging;
         m.staging = null;
         final boolean writeMap = (m.accessFlags & GL30.GL_MAP_WRITE_BIT) != 0;
+        final boolean unordered = (m.accessFlags & GL30.GL_MAP_UNSYNCHRONIZED_BIT) != 0;
 
         if (target == GL30.GL_PIXEL_UNPACK_BUFFER) {
             staging.position(0).limit((int) m.length);
             final long gpuHandle = resourceManager.getBufferHandle(glId);
             if (writeMap && gpuHandle != 0) {
-                if (cs.deferUploads) {
-                    enqueuePreCopied(staging, gpuHandle, m.offset, false);
-                } else if (frameManager.getCommandBuffer() != 0) {
-                    resourceManager.uploadToBuffer(frameManager.ensureCopyPass(), staging, gpuHandle, m.offset, false);
-                }
+                writeStore(cs, staging, gpuHandle, m.offset, unordered);
                 onBufferContentsWritten(glId);
             }
             final ByteBuffer old = resourceManager.putPboStaging(glId, staging);
@@ -3385,7 +3424,7 @@ public class SDLGPURenderBackend extends RenderBackend {
             resourceManager.deleteBuffer(glId);
             gpuHandle = resourceManager.createBuffer(glId, sdlUsage, glSize);
             resourceManager.recordBufferGlParams(glId, glUsage, storageFlags);
-            cs.bumpAttribStateGen();
+            rebindReplacedStore(cs, glId);
         } else {
             gpuHandle = resourceManager.getBufferHandle(glId);
         }
@@ -3403,11 +3442,7 @@ public class SDLGPURenderBackend extends RenderBackend {
             staging.position(0).limit(len);
         }
         if (gpuHandle != 0) {
-            if (cs.deferUploads) {
-                enqueuePreCopied(staging, gpuHandle, m.offset, false);
-            } else if (frameManager.getCommandBuffer() != 0) {
-                resourceManager.uploadToBuffer(frameManager.ensureCopyPass(), staging, gpuHandle, m.offset, false);
-            }
+            writeStore(cs, staging, gpuHandle, m.offset, unordered);
             onBufferContentsWritten(glId);
         }
 
@@ -4119,6 +4154,7 @@ public class SDLGPURenderBackend extends RenderBackend {
         resourceManager.deleteBuffer(buffer);
         resourceManager.createBuffer(buffer, sdlUsage, size);
         resourceManager.recordBufferGlParams(buffer, usage, BufferParams.MUTABLE_STORE);
+        rebindReplacedStore(s(), buffer);
     }
     @Override public void namedBufferData(int buffer, ByteBuffer data, int usage) {
         if (buffer == 0 || data == null) return;
@@ -4129,8 +4165,10 @@ public class SDLGPURenderBackend extends RenderBackend {
         resourceManager.deleteBuffer(buffer);
         final long handle = resourceManager.createBuffer(buffer, sdlUsage, data.remaining());
         resourceManager.recordBufferGlParams(buffer, usage, BufferParams.MUTABLE_STORE);
-        if (handle != 0 && frameManager.getCommandBuffer() != 0) {
-            resourceManager.uploadToBuffer(frameManager.ensureCopyPass(), data, handle, 0, false);
+        final ContextState cs = s();
+        rebindReplacedStore(cs, buffer);
+        if (handle != 0) {
+            writeStore(cs, data, handle, 0, false);
             onBufferContentsWritten(buffer);
         }
     }
@@ -4139,11 +4177,8 @@ public class SDLGPURenderBackend extends RenderBackend {
     }
     @Override public void namedBufferSubData(int buffer, long offset, ByteBuffer data) {
         if (buffer == 0 || data == null) return;
-        final long handle = resourceManager.getBufferHandle(buffer);
-        if (handle != 0 && frameManager.getCommandBuffer() != 0) {
-            resourceManager.uploadToBuffer(frameManager.ensureCopyPass(), data, handle, offset, false);
-            onBufferContentsWritten(buffer);
-        }
+        final int target = resourceManager.getUboShadow(buffer) != null ? GL31.GL_UNIFORM_BUFFER : resourceManager.hasEboShadow(buffer) ? GL15.GL_ELEMENT_ARRAY_BUFFER : GL15.GL_ARRAY_BUFFER;
+        writeSubData(s(), target, buffer, offset, data);
     }
     @Override public void copyTextureSubImage2D(int texture, int target, int level, int xoffset, int yoffset, int x, int y, int width, int height) {
         textureOps.copyTexSubImageImpl(s(),texture, level, xoffset, yoffset, x, y, width, height);
@@ -4402,7 +4437,9 @@ public class SDLGPURenderBackend extends RenderBackend {
         final long handle = resourceManager.getBufferHandle(glId);
         if (handle == 0 || frameManager.getCommandBuffer() == 0) return;
 
-        final boolean defer = s().deferUploads && target != GL43.GL_SHADER_STORAGE_BUFFER;
+        final ContextState cs = s();
+        drainMappedWrites(cs, glId);
+        final boolean defer = cs.deferUploads && target != GL43.GL_SHADER_STORAGE_BUFFER && !cs.frameUses.contains(handle);
         // Undeferred clears stage one large pattern and upload it repeatedly
         final int chunkBytes = (int) Math.min(size, defer ? CLEAR_CHUNK_BYTES : FILL_CHUNK_BYTES);
         final int alignedChunk = (chunkBytes / elemBytes) * elemBytes;
@@ -4420,6 +4457,7 @@ public class SDLGPURenderBackend extends RenderBackend {
             chunk.position(0).limit(alignedChunk);
             if (!defer) {
                 resourceManager.fillBuffer(frameManager.ensureCopyPass(), chunk, handle, offset, size);
+                cs.frameUses.add(handle);
                 return;
             }
             long remaining = size;
@@ -4427,7 +4465,7 @@ public class SDLGPURenderBackend extends RenderBackend {
             while (remaining > 0) {
                 final int n = (int) Math.min(remaining, alignedChunk);
                 chunk.position(0).limit(n);
-                enqueuePreCopied(chunk, handle, writeOffset, false);
+                enqueuePreCopied(chunk, handle, writeOffset);
                 remaining -= n;
                 writeOffset += n;
             }
@@ -4793,7 +4831,8 @@ public class SDLGPURenderBackend extends RenderBackend {
         long readOffset, size, dstHandle, writeOffset, seq;
         @Override
         public void accept(PersistentMapping src, PersistentMapping dst) {
-            enqueueUpload(TransferThread.StagingReadUpload.acquire(src.staging, src.stagingIndex(readOffset), size, dstHandle, writeOffset, seq, false));
+            noteTransferUse(s(), dstHandle);
+            enqueueUpload(TransferThread.StagingReadUpload.acquire(src.staging, src.stagingIndex(readOffset), size, dstHandle, writeOffset, seq));
             if (dst != null) PersistentBufferSync.mirrorPersistentCopy(src, readOffset, dst, writeOffset, size);
         }
     }

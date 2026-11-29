@@ -1636,7 +1636,7 @@ public final class ResourceManager {
     public static final int COPY_CALLSITE_ARENA = 4;
     public static final int COPY_CALLSITE_FILL_BUFFER = 5;
 
-    public boolean arenaUpload(ByteBuffer data, long dstHandle, long dstOffset, boolean cycle) {
+    public boolean arenaUpload(ByteBuffer data, long dstHandle, long dstOffset) {
         final FrameManager.FrameState f = frameManager.frame();
         final int size = data.remaining();
         if (size == 0) return true;
@@ -1663,7 +1663,7 @@ public final class ResourceManager {
                 .buffer(dstHandle)
                 .offset((int) dstOffset)
                 .size(size);
-            SDL_UploadToGPUBuffer(f.arenaCopyPass, src, dst, cycle);
+            SDL_UploadToGPUBuffer(f.arenaCopyPass, src, dst, false);
         }
         return true;
     }
