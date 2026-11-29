@@ -5,6 +5,7 @@
 #endif
 
 #import <sodium:include/fog.glsl>
+#import <sodium:include/terrain_sampling.glsl>
 
 in vec4 v_Color;
 in vec4 v_RdhFactor;
@@ -28,25 +29,6 @@ in float v_FragDistance;
 #endif
 
 uniform sampler2D u_BlockTex; // The block texture
-
-uniform int u_FogShape;
-uniform vec4 u_FogColor; // The color of the shader fog
-
-#ifdef USE_FOG_SMOOTH
-uniform float u_FogStart; // The starting position of the shader fog
-uniform float u_FogEnd; // The ending position of the shader fog
-#endif
-
-#ifdef USE_FOG_POSTMODERN
-uniform float u_RenderDistFogStart;
-uniform float u_RenderDistFogEnd;
-uniform float u_EnvFogStart;
-uniform float u_EnvFogEnd;
-#endif
-
-#if defined(USE_FOG_EXP) || defined(USE_FOG_EXP2)
-uniform float u_FogDensity; // The density of the shader fog
-#endif
 
 #ifndef LEGACY
 out vec4 fragColor; // The output fragment for the color framebuffer
@@ -187,7 +169,7 @@ void main() {
     vec4 diffuseColor = sampleTexelSnapped(u_BlockTex, v_TexCoord, texelSize);
 #endif
 #else
-    vec4 diffuseColor = texture(u_BlockTex, v_TexCoord, v_MaterialMipBias);
+    vec4 diffuseColor = _sample_terrain(u_BlockTex, v_TexCoord, v_MaterialMipBias);
 #endif
 
 #ifdef USE_FRAGMENT_DISCARD
@@ -217,14 +199,16 @@ void main() {
 
 #if defined(CHUNK_FADE_IN_DURATION_MS) && CHUNK_FADE_IN_DURATION_MS > 0
     // Make chunk fade in over a short duration
-    diffuseColor = vec4(mix(u_FogColor.rgb, diffuseColor.rgb, (clamp(v_ChunkAgeMs, 0, CHUNK_FADE_IN_DURATION_MS) / CHUNK_FADE_IN_DURATION_MS)), diffuseColor.a);
+    if (v_ChunkAgeMs < CHUNK_FADE_IN_DURATION_MS) {
+        diffuseColor = vec4(mix(_fogBackground(u_FogColor), diffuseColor.rgb, (clamp(v_ChunkAgeMs, 0, CHUNK_FADE_IN_DURATION_MS) / CHUNK_FADE_IN_DURATION_MS)), diffuseColor.a);
+    }
 #endif
 
 #if defined(USE_FOG_POSTMODERN)
-    float fogValue = max(_linearFogValue(v_CylindricalFragDistance, u_RenderDistFogStart, u_RenderDistFogEnd),
-                         _linearFogValue(v_SphericalFragDistance, u_EnvFogStart, u_EnvFogEnd));
-
-    fragColor = vec4(mix(diffuseColor.rgb, u_FogColor.rgb, fogValue * u_FogColor.a), diffuseColor.a);
+    fragColor = _blendFog(diffuseColor,
+                          _linearFogValue(v_SphericalFragDistance, u_EnvFogStart, u_EnvFogEnd),
+                          _linearFogValue(v_CylindricalFragDistance, u_RenderDistFogStart, u_RenderDistFogEnd),
+                          u_FogColor);
 #else // Legacy fog
     float fragDistance;
     if (u_FogShape == FOG_SHAPE_PLANAR) {

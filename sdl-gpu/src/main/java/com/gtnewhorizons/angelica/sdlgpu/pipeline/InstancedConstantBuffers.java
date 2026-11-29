@@ -69,7 +69,7 @@ final class InstancedConstantBuffers {
             staging.putFloat(x).putFloat(y).putFloat(z).putFloat(w);
         }
         staging.flip();
-        upload.enqueuePreCopied(staging, entry.buffer, 0, false);
+        upload.enqueuePreCopied(staging, entry.buffer, 0);
         return entry.buffer;
     }
 

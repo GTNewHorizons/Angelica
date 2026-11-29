@@ -63,14 +63,12 @@ public final class GlTestSupport {
     }
 
     /** Links and deletes the two shaders. */
-    public static int link(int vs, int fs) {
+    public static int link(int... shaders) {
         final int p = GLSMPrograms.glCreateProgram();
-        GLSMPrograms.glAttachShader(p, vs);
-        GLSMPrograms.glAttachShader(p, fs);
+        for (int shader : shaders) GLSMPrograms.glAttachShader(p, shader);
         GLSMPrograms.glLinkProgram(p);
         assertNotEquals(0, GLSMPrograms.glGetProgrami(p, GL20.GL_LINK_STATUS), () -> "test program must link: " + GLSMPrograms.glGetProgramInfoLog(p, 4096));
-        GLSMPrograms.glDeleteShader(vs);
-        GLSMPrograms.glDeleteShader(fs);
+        for (int shader : shaders) GLSMPrograms.glDeleteShader(shader);
         return p;
     }
 

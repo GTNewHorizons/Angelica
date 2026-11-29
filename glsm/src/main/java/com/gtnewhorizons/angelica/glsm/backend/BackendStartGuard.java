@@ -21,6 +21,7 @@ public final class BackendStartGuard {
     private static int strikes;
     private static boolean pending;
     private static boolean tripped;
+    private static boolean counting;
 
     private BackendStartGuard() {}
 
@@ -28,12 +29,14 @@ public final class BackendStartGuard {
         marker = new File(dir, "sdlgpu-starting");
         verified = new File(dir, "sdlgpu-verified");
         key = requirementsRevision + "/" + requestedDriver;
-        pending = tripped = false;
+        pending = tripped = counting = false;
+        strikes = 0;
         if (flagForced) return false;
         if (!sdlGpuConfigured) {
             delete(marker);
             return false;
         }
+        counting = true;
         if (key.equals(read(verified))) return false;
         final String count = read(marker);
         final Integer parsed = count == null ? null : Ints.tryParse(count.trim());
@@ -59,6 +62,13 @@ public final class BackendStartGuard {
 
     public static void disarm() {
         if (pending) delete(marker);
+    }
+
+    public static void strike() {
+        if (!counting) return;
+        delete(verified);
+        write(marker, Integer.toString(strikes + 1));
+        pending = false;
     }
 
     public static void latch() {

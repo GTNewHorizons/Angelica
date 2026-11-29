@@ -10,7 +10,9 @@ import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL14;
+import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.GL31;
 import org.lwjgl.opengl.GL33;
 
 import java.nio.ByteBuffer;
@@ -51,6 +53,14 @@ public class GLSM_DeferredTextureDelete_GLTest {
         final int width = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, level, GL11.GL_TEXTURE_WIDTH);
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, previous);
         return width;
+    }
+
+    private static int bufferStore(int tex) {
+        final int previous = GL11.glGetInteger(GL31.GL_TEXTURE_BINDING_BUFFER);
+        GL11.glBindTexture(GL31.GL_TEXTURE_BUFFER, tex);
+        final int store = GL11.glGetTexLevelParameteri(GL31.GL_TEXTURE_BUFFER, 0, GL31.GL_TEXTURE_BUFFER_DATA_STORE_BINDING);
+        GL11.glBindTexture(GL31.GL_TEXTURE_BUFFER, previous);
+        return store;
     }
 
     private static int cachedBinding(int unit) {
@@ -275,6 +285,50 @@ public class GLSM_DeferredTextureDelete_GLTest {
             GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, 0);
             GLSMTextures.glDeleteTextures(tex);
             if (fbo != 0) GLSMFramebuffer.glDeleteFramebuffers(fbo);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Rescue.class, names = {"PENDING", "RELEASED"})
+    void deletedBufferTextureReleasesItsBufferAndIsReusable(Rescue rescue) {
+        final int buffer = GLSMBuffers.glGenBuffers();
+        final int tex = GLSMTextures.glGenTextures();
+        final int other = GLSMTextures.glGenTextures();
+        try {
+            GLSMBuffers.glBindBuffer(GL31.GL_TEXTURE_BUFFER, buffer);
+            GLSMBuffers.glBufferData(GL31.GL_TEXTURE_BUFFER, 64L, GL15.GL_STATIC_DRAW);
+            GLSMTextures.glBindTexture(GL31.GL_TEXTURE_BUFFER, tex);
+            GLSMTextures.glTexBuffer(GL31.GL_TEXTURE_BUFFER, GL11.GL_RGBA8, buffer);
+            GLSMTextures.glBindTexture(GL31.GL_TEXTURE_BUFFER, other);
+            GLSMTextures.glTexBuffer(GL31.GL_TEXTURE_BUFFER, GL30.GL_R32UI, buffer);
+
+            GLSMTextures.glDeleteTextures(tex);
+            framesPass(RELEASE_DELAY_FRAMES - 1);
+            assertEquals(buffer, bufferStore(tex), "the store must outlive the delete by the delay frames");
+            if (rescue == Rescue.RELEASED) {
+                framesPass(1);
+                assertEquals(other, GL11.glGetInteger(GL31.GL_TEXTURE_BINDING_BUFFER), "the release restores the unit's buffer binding");
+                assertEquals(0, bufferStore(tex), "the released texture no longer holds its buffer");
+                assertEquals(buffer, bufferStore(other), "the release must leave the bound buffer texture alone");
+            }
+
+            GLSMTextures.glBindTexture(GL31.GL_TEXTURE_BUFFER, tex);
+            assertEquals(tex, GL11.glGetInteger(GL31.GL_TEXTURE_BINDING_BUFFER), "the deleted name binds again");
+            assertEquals(0, bufferStore(tex), "a rescued buffer texture is empty");
+            assertEquals(0, GLSMTextures.glGetTexLevelParameteri(GL31.GL_TEXTURE_BUFFER, 0, GL31.GL_TEXTURE_BUFFER_DATA_STORE_BINDING), "cached store of the rescued texture");
+            assertEquals(GL30.GL_R8, GLSMTextures.glGetTexLevelParameteri(GL31.GL_TEXTURE_BUFFER, 0, GL11.GL_TEXTURE_INTERNAL_FORMAT), "a rescued buffer texture has the default format");
+            GLSMTextures.glTexBuffer(GL31.GL_TEXTURE_BUFFER, GL30.GL_R32UI, buffer);
+            assertEquals(buffer, bufferStore(tex), "the rescued name takes a buffer again");
+            GLSMTextures.glDeleteTextures(tex);
+            assertEquals(0, GL11.glGetInteger(GL31.GL_TEXTURE_BINDING_BUFFER), "driver binding after deleting the bound buffer texture");
+            assertEquals(0, GLSMQueries.glGetInteger(GL31.GL_TEXTURE_BINDING_BUFFER), "cached binding after deleting the bound buffer texture");
+            assertEquals(GL11.GL_NO_ERROR, GL11.glGetError());
+        } finally {
+            GLSMTextures.glBindTexture(GL31.GL_TEXTURE_BUFFER, 0);
+            GLSMTextures.glDeleteTextures(tex);
+            GLSMTextures.glDeleteTextures(other);
+            GLSMBuffers.glBindBuffer(GL31.GL_TEXTURE_BUFFER, 0);
+            GLSMBuffers.glDeleteBuffers(buffer);
         }
     }
 

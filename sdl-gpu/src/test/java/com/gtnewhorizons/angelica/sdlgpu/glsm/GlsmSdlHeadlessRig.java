@@ -29,6 +29,8 @@ import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.sdl.SDLError;
+import org.lwjgl.sdl.SDLGPU;
+import org.lwjgl.sdl.SDLVideo;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
@@ -67,6 +69,7 @@ public final class GlsmSdlHeadlessRig {
         if (booted) return;
         SdlTestRig.initSdlVideo();
         assertTrue(SDLGPUGate.device().createDevice(), () -> "no SDL GPU device: " + SDLError.SDL_GetError());
+        claimHiddenWindow();
         Reflect.setStatic(SDLGPUGate.class, "engaged", true);
 
         final RenderBackend backend = BackendManager.RENDER_BACKEND;
@@ -87,6 +90,12 @@ public final class GlsmSdlHeadlessRig {
 
         createTarget();
         booted = true;
+    }
+
+    private static void claimHiddenWindow() {
+        final long policyWindow = SDLVideo.SDL_CreateWindow("glsm-sdl-rig", 16, 16, SDLVideo.SDL_WINDOW_HIDDEN);
+        assertTrue(policyWindow != 0L, () -> "SDL_CreateWindow failed: " + SDLError.SDL_GetError());
+        assertTrue(SDLGPU.SDL_ClaimWindowForGPUDevice(SDLGPUGate.device().getDevice(), policyWindow), () -> "SDL_ClaimWindowForGPUDevice failed: " + SDLError.SDL_GetError());
     }
 
     private static void createTarget() {
@@ -473,6 +482,19 @@ public final class GlsmSdlHeadlessRig {
     public static void assertPixel(int[] pixels, int stride, int x, int y, int expected, String label) {
         final int got = pixelAt(pixels, stride, x, y);
         assertEquals(expected, got, () -> label + " at (" + x + "," + y + "): " + describe(got));
+    }
+
+    public static void half(int x, Runnable draw) {
+        GLSMEnable.glEnable(GL11.GL_SCISSOR_TEST);
+        GLSMRasterizer.glScissor(x, 0, SIZE / 2, SIZE);
+        draw.run();
+        GLSMEnable.glDisable(GL11.GL_SCISSOR_TEST);
+    }
+
+    public static void assertHalves(int left, int right) {
+        final int[] row = readTarget(0, SIZE / 2, SIZE, 1);
+        assertPixel(row, SIZE, SIZE / 4, 0, left, "first draw");
+        assertPixel(row, SIZE, SIZE * 3 / 4, 0, right, "second draw");
     }
 
     public static void assertUniform(int[] pixels, int expected, String label) {
