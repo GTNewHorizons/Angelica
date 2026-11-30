@@ -114,9 +114,7 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<WorldClient, Ang
 
     private final TileEntityDepthOrder depthOrder = new TileEntityDepthOrder();
     private final Matrix4f savedTextureMatrix = new Matrix4f();
-    private PassOne passOne = PassOne.NONE;
-
-    private enum PassOne { NONE, PENDING, DRAWN_EARLY }
+    private final PassOneSchedule passOne = new PassOneSchedule();
 
     private CeleritasWorldRenderer(Minecraft mc) {
         // Private constructor for singleton
@@ -430,12 +428,11 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<WorldClient, Ang
     }
 
     public void renderBlockEntitiesBeforeTranslucent(float partialTicks) {
-        if (passOne != PassOne.PENDING) return;
-        passOne = PassOne.DRAWN_EARLY;
+        if (!passOne.claimEarly()) return;
         glowReplay.clear();
-        // Marked drawn early, so the late path skips pass 1 drawers too and they have to run here
+        // Claimed, so pass 1 drawers have to run here even with no block entities
         final boolean blockEntities = anyRendersInPassOne();
-        if (!blockEntities && !WorldDrawStage.hasDrawers(1)) return;
+        if (!PassOneSchedule.earlyHasWork(blockEntities, WorldDrawStage.hasDrawers(1))) return;
         final Minecraft mc = Minecraft.getMinecraft();
         final boolean layered = TranslucencyLayers.INSTANCE.active();
         final int previousPass = MinecraftForgeClient.getRenderPass();
@@ -523,9 +520,7 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<WorldClient, Ang
     }
 
     public boolean takeLatePassOne() {
-        final boolean late = passOne != PassOne.DRAWN_EARLY;
-        passOne = PassOne.NONE;
-        return late;
+        return passOne.takeLate();
     }
 
     public void renderBlockEntitiesInPhase(float partialTicks) {
@@ -606,7 +601,7 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<WorldClient, Ang
                 } finally {
                     if (Tracy.ENABLED) Tracy.endZone();
                 }
-                passOne = PassOne.PENDING;
+                passOne.markPending();
             } else {
                 if (Tracy.ENABLED) Tracy.beginZone(Z_TESR_DISPATCH);
                 try {
