@@ -235,11 +235,15 @@ public final class GpuTerrainCuller {
         sectionMeta.syncIfDirty(uploadSectionMetaSink);
     }
 
-    public void endPass() {
+    public void unbindIndirectBuffer() {
         if (indirectBufferBound) {
             GLSMBuffers.glBindBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, 0);
             indirectBufferBound = false;
         }
+    }
+
+    public void endPass() {
+        unbindIndirectBuffer();
         currentDrawStart = 0;
         currentDrawCount = 0;
         if (current == secondPass) secondPrepared = false;
@@ -484,7 +488,7 @@ public final class GpuTerrainCuller {
             final ChunkRenderList list = renderLists.getRegion(reverse ? n - 1 - regionIndex : regionIndex);
             final RenderRegion region = list.getRegion();
             final SectionRenderDataStorage storage = region.getStorage(renderPass);
-            if (storage == null) continue;
+            if (storage == null || isPaged(region)) continue;
             final byte[] sections = list.getSectionsWithGeometry();
             final int sectionCount = list.getSectionsWithGeometryCount();
             if (sectionCount == 0) continue;
@@ -551,7 +555,7 @@ public final class GpuTerrainCuller {
             final ChunkRenderList list = renderLists.getRegion(reverse ? n - 1 - regionIndex : regionIndex);
             final RenderRegion region = list.getRegion();
             final SectionRenderDataStorage storage = region.getStorage(renderPass);
-            if (storage == null) continue;
+            if (storage == null || isPaged(region)) continue;
             final byte[] sections = list.getSectionsWithGeometry();
             final int sectionCount = list.getSectionsWithGeometryCount();
             if (sectionCount == 0) continue;
@@ -608,6 +612,11 @@ public final class GpuTerrainCuller {
         }
     }
 
+    public static boolean isPaged(RenderRegion region) {
+        final RenderRegion.DeviceResources resources = region.getResources();
+        return resources != null && resources.getGeometryPageCount() > 1;
+    }
+
     public GpuCulledMultiDrawBatch batchForRegion(RenderRegion region) {
         prepareRegion(region);
         if (currentDrawCount == 0) return null;
@@ -636,10 +645,7 @@ public final class GpuTerrainCuller {
     }
 
     public void delete() {
-        if (indirectBufferBound) {
-            GLSMBuffers.glBindBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, 0);
-            indirectBufferBound = false;
-        }
+        unbindIndirectBuffer();
         if (visibleStaging != null) {
             MemoryUtilities.memFree(visibleStaging);
             visibleStaging = null;

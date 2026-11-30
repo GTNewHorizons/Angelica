@@ -39,7 +39,7 @@ class AttribLocationPatchTest {
         return new ShaderManager.StageReflection(e.counts(), e.samplerNames(), e.unusedSamplerNames(), e.extraUniformNames(),
             e.storageImageNames(), e.uboSize(), e.uboMembers(), List.of(inputs), e.vsOutputs(), e.fsInputs(),
             e.maxOutputLocation(), e.numReadonlyStorageBuffers(), e.numReadwriteStorageBuffers(),
-            e.numReadonlyStorageTextures(), e.numReadwriteStorageTextures(), e.blocks());
+            e.numReadonlyStorageTextures(), e.numReadwriteStorageTextures(), e.blocks(), e.bufferTextureNames());
     }
 
     @Test

@@ -17,7 +17,7 @@ class TerrainFragmentShaderDriftTest {
     private static final String UPSTREAM_FSH = "/assets/sodium/shaders/blocks/block_layer_opaque.fsh";
     private static final String ANGELICA_FSH = "/assets/angelica/shaders/blocks/block_layer_opaque.fsh";
 
-    private static final String REPLACED_SAMPLE = "vec4 diffuseColor = texture(u_BlockTex, v_TexCoord, v_MaterialMipBias);";
+    private static final String REPLACED_SAMPLE = "vec4 diffuseColor = _sample_terrain(u_BlockTex, v_TexCoord, v_MaterialMipBias);";
 
     private static String resource(String path) throws IOException {
         try (InputStream in = TerrainFragmentShaderDriftTest.class.getResourceAsStream(path)) {

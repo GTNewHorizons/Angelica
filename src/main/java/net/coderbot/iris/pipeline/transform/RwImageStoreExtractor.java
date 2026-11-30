@@ -2,12 +2,15 @@ package net.coderbot.iris.pipeline.transform;
 
 import com.gtnewhorizons.angelica.glsm.backend.BackendManager;
 import com.gtnewhorizons.angelica.glsm.GlslTransformUtils;
+import com.gtnewhorizons.angelica.glsm.shader.GlslVulkanPreprocess;
 import net.coderbot.iris.gl.image.ImageInformation;
+import net.coderbot.iris.shaderpack.preprocessor.JcppProcessor;
 import com.gtnewhorizons.angelica.glsm.texture.InternalTextureFormat;
 import org.antlr.v4.runtime.CommonToken;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.tree.ParseTree;
 import org.antlr.v4.runtime.tree.TerminalNode;
+import org.embeddedt.embeddium.impl.render.chunk.vertex.format.VertexFetchGenerator;
 import org.embeddedt.embeddium.impl.render.shader.ShaderLoader;
 import org.taumc.glsl.ShaderParser;
 import org.taumc.glsl.Transformer;
@@ -22,7 +25,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.HashSet;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -126,11 +128,12 @@ public final class RwImageStoreExtractor {
         classifyImageCalls(exprs, declared, writtenImages, nonWriteonlyImages);
         if (writtenImages.isEmpty()) return null;
 
-        final Map<String, String> chunkAttrAstTypes = (stage == PatchShaderType.VERTEX) ? collectChunkAttrAstTypes(decls) : Map.of();
-        final Set<String> chunkAttrsUsed = (stage == PatchShaderType.VERTEX) ? collectChunkAttrsUsed(decls, root, source) : Set.of();
+        final boolean pulled = stage == PatchShaderType.VERTEX && collectSamplerNames(decls).contains(VertexFetchGenerator.VERTEX_DATA_SAMPLER);
+        final Map<String, String> chunkAttrAstTypes = (stage == PatchShaderType.VERTEX && !pulled) ? collectChunkAttrAstTypes(decls) : Map.of();
+        final Set<String> chunkAttrsUsed = (stage == PatchShaderType.VERTEX && !pulled) ? collectChunkAttrsUsed(decls, root, source) : Set.of();
 
         final RwExtractMode mode = (stage == PatchShaderType.VERTEX)
-            ? (vertexMode != null ? vertexMode : chunkAttrsUsed.isEmpty() ? RwExtractMode.COMPOSITE_VSH : RwExtractMode.CHUNK)
+            ? (vertexMode != null ? vertexMode : (pulled || !chunkAttrsUsed.isEmpty()) ? RwExtractMode.CHUNK : RwExtractMode.COMPOSITE_VSH)
             : RwExtractMode.COMPOSITE_FSH;
 
         final List<AttributeSlot> attrs = (mode == RwExtractMode.CHUNK) ? collectVertexAttributes(chunkAttrsUsed, chunkAttrAstTypes) : List.of();
@@ -139,11 +142,14 @@ public final class RwImageStoreExtractor {
 
         final String stripped = buildRasterOutputViaSourceSlicing(source, decls, exprs, writtenImages, declared, mode);
 
-        final Transformer tc = new Transformer(root);
+        final GLSLParser.Translation_unitContext computeRoot = mode == RwExtractMode.CHUNK ? ShaderParser.parseShader(JcppProcessor.glslPreprocessSource(source, List.of())).full() : root;
+        final Transformer tc = new Transformer(computeRoot);
         applyComputeMutations(tc, writtenImages, declared, mode == RwExtractMode.COMPOSITE_VSH ? quadInputs : chunkAttrsUsed, mode, nonWriteonlyImages);
-        final String compute = buildComputeOutput(root, mode, writtenImages, nonWriteonlyImages, declared, attrs, quadInputs, definesFtransform, null);
+        if (pulled) tc.removeVariable(VertexFetchGenerator.VERTEX_DATA_SAMPLER);
+        final String built = buildComputeOutput(computeRoot, mode, writtenImages, nonWriteonlyImages, declared, attrs, quadInputs, definesFtransform, null);
+        final String compute = pulled ? GlslVulkanPreprocess.rewriteBufferTextureReads(built, VertexFetchGenerator.VERTEX_DATA_SAMPLER, "_vg_vbuf.data") : built;
 
-        return new Result(stripped, compute, writtenImages, mode, atomicImages(root, writtenImages));
+        return new Result(stripped, compute, writtenImages, mode, atomicImages(computeRoot, writtenImages));
     }
 
     private static boolean mayWriteImages(String source) {
@@ -474,7 +480,7 @@ public final class RwImageStoreExtractor {
     }
 
     private static void applyComputeMutations(Transformer tc, Set<String> writtenImages, Map<String, ImageDecl> declared, Set<String> chunkAttrsUsed, RwExtractMode mode, Set<String> nonWriteonlyImages) {
-        hoistNonConstGlobalInitializers(tc);
+        hoistNonConstGlobalInitializers(tc, false);
         renameMainToVgBody(tc);
         if (mode != RwExtractMode.VERTEX_REPLAY) rewriteImageAtomicsToNonAtomic(tc, declared, writtenImages, nonWriteonlyImages);
         for (String name : writtenImages) tc.removeVariable(name);
@@ -746,7 +752,7 @@ public final class RwImageStoreExtractor {
         if (tn.getSymbol() instanceof CommonToken ct) ct.setText("");
     }
 
-    private static void hoistNonConstGlobalInitializers(Transformer t) {
+    static void hoistNonConstGlobalInitializers(Transformer t, boolean readsInput) {
         final StringBuilder assigns = new StringBuilder();
         t.mutateTree(tree -> {
             for (var ed : ((GLSLParser.Translation_unitContext) tree).external_declaration()) {
@@ -756,10 +762,23 @@ public final class RwImageStoreExtractor {
                 if (singles.isEmpty()) continue;
                 final var fst = singles.get(0).fully_specified_type();
                 if (fst == null || (fst.type_qualifier() != null && hasStorageQualifier(fst.type_qualifier()))) continue;
-                if (hasUnsizedArraySpecifierOutsideInitializer(decl)) continue;
+                final boolean unsized = hasUnsizedArraySpecifierOutsideInitializer(decl);
+                if (unsized && !readsInput) continue;
                 for (var td : GlslAstHelpers.collectAll(decl, GLSLParser.Typeless_declarationContext.class)) {
                     if (td.IDENTIFIER() == null || td.EQUAL() == null || td.initializer() == null) continue;
-                    assigns.append(td.IDENTIFIER().getText()).append(" = ").append(joinTerminals(td.initializer())).append(";\n");
+                    final String name = td.IDENTIFIER().getText();
+                    final String value = joinTerminals(td.initializer());
+                    if (readsInput && td.initializer().initializer_list() != null) {
+                        final var type = fst.type_specifier();
+                        final var struct = type.type_specifier_nonarray().struct_specifier();
+                        if (struct != null && struct.IDENTIFIER() == null) continue;
+                        final String typeName = struct == null ? joinTerminals(type) : struct.IDENTIFIER().getText();
+                        final String dimensions = td.array_specifier() == null ? "" : joinTerminals(td.array_specifier());
+                        assigns.append("{ ").append(typeName).append(" iris_list").append(dimensions).append(" = ").append(value).append("; ").append(name).append(" = iris_list; }\n");
+                    } else {
+                        assigns.append(name).append(" = ").append(value).append(";\n");
+                    }
+                    if (unsized) continue;
                     if (td.EQUAL().getSymbol() instanceof CommonToken ct) ct.setText("");
                     blankAllTerminals(td.initializer());
                 }
@@ -874,7 +893,7 @@ public final class RwImageStoreExtractor {
         final StringBuilder out = new StringBuilder(8192);
         out.append("// _vg_mode: ").append(modeTag(mode)).append('\n');
         if (replay != null) out.append(replay.header());
-        out.append("#version 460 core\n");
+        out.append("#version 430 core\n");
         switch (mode) {
             case CHUNK -> emitChunkPrelude(out, writtenImages, nonWriteonlyImages, declared, attrs);
             case COMPOSITE_VSH -> emitCompositeVshPrelude(out, writtenImages, nonWriteonlyImages, declared, quadInputs, definesFtransform);
@@ -936,6 +955,7 @@ public final class RwImageStoreExtractor {
         out.append("#define gl_VertexIndex _vg_id_global\n");
         out.append("#define gl_InstanceID 0\n");
         out.append("#define gl_InstanceIndex 0\n\n");
+        if (attrs.isEmpty()) return;
         emitAttributeGlobals(out, attrs);
         out.append('\n');
         out.append("int _vg_si8(uint v) { return int(v << 24) >> 24; }\n\n");
@@ -943,7 +963,6 @@ public final class RwImageStoreExtractor {
         out.append("    uint base = id * ").append(STRIDE_UINTS).append("u;\n");
         emitAttributeAssignments(out, attrs);
         out.append("}\n\n");
-        out.append("void _vert_init() {}\n");
     }
 
     private static void emitCompositeVshPrelude(StringBuilder out, Set<String> writtenImages, Set<String> nonWriteonlyImages, Map<String, ImageDecl> declared, Set<String> quadInputs, boolean definesFtransform) {
@@ -1027,21 +1046,6 @@ public final class RwImageStoreExtractor {
         out.append("#define gl_FragCoord _vg_gl_fragcoord_raw\n");
     }
 
-    private static void emitVertexDecode(StringBuilder out, List<AttributeSlot> attrs) {
-        final Set<String> present = new HashSet<>();
-        for (AttributeSlot slot : attrs) present.add(slot.name());
-
-        if (present.contains("a_PosId")) out.append("    _vert_position = a_PosId;\n");
-        if (present.contains("a_TexCoord")) out.append("    _vert_tex_diffuse_coord = a_TexCoord;\n");
-        if (present.contains("a_Color")) out.append("    _vert_color = a_Color;\n");
-        if (present.contains("a_LightCoord")) {
-            out.append("    uint _vg_draw_params = a_LightCoord & 0xFFFFu;\n");
-            out.append("    _material_params = _vg_draw_params & 0xFFu;\n");
-            out.append("    _draw_id = (_vg_draw_params >> 8) & 0xFFu;\n");
-            out.append("    _vert_tex_light_coord = ivec2((uvec2((a_LightCoord >> 16) & 0xFFFFu) >> uvec2(0, 8)) & uvec2(0xFFu));\n");
-        }
-    }
-
     private static void emitDispatchMain(StringBuilder out, RwExtractMode mode, List<AttributeSlot> attrs, List<VertexInput> inputs, Set<String> quadInputs) {
         out.append("void main() {\n");
         switch (mode) {
@@ -1056,8 +1060,7 @@ public final class RwImageStoreExtractor {
                 out.append("    }\n");
                 out.append("    int id = int(_vg_ranges.r[_vg_lo].x + (_vg_g - _vg_ranges.r[_vg_lo].y));\n");
                 out.append("    _vg_id_global = id;\n");
-                out.append("    _vg_unpack(uint(id));\n");
-                emitVertexDecode(out, attrs);
+                if (!attrs.isEmpty()) out.append("    _vg_unpack(uint(id));\n");
                 out.append("    _vg_body();\n");
             }
             case COMPOSITE_VSH -> {

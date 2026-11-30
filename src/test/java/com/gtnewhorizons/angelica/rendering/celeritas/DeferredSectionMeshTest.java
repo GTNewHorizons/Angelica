@@ -37,8 +37,8 @@ class DeferredSectionMeshTest {
     static Stream<Arguments> sections() {
         return Stream.of(
             Arguments.of("fresh section", (Consumer<RenderSection>) section -> {}, false, false),
-            Arguments.of("same built frame", (Consumer<RenderSection>) section -> section.setLastBuiltFrame(5), false, false),
-            Arguments.of("newer built frame", (Consumer<RenderSection>) section -> section.setLastBuiltFrame(6), false, true),
+            Arguments.of("same built id", (Consumer<RenderSection>) section -> section.setLastBuiltId(5), false, false),
+            Arguments.of("newer built id", (Consumer<RenderSection>) section -> section.setLastBuiltId(6), false, true),
             Arguments.of("cancelled token", (Consumer<RenderSection>) section -> {}, true, true),
             Arguments.of("deleted section", (Consumer<RenderSection>) RenderSection::delete, false, true));
     }

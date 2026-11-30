@@ -74,14 +74,18 @@ public final class GLSMTextureLifetime {
         // Unbind from all units that have this texture
         for (int i = 0; i <= glCtx.maxBoundTextureUnit; i++) {
             final TextureBindingStack unitBindings = glCtx.textures.getTextureUnitBindings(i);
-            if (unitBindings.getBinding() == id) {
-                if (i != activeUnit) {
-                    RENDER_BACKEND.activeTexture(GL13.GL_TEXTURE0 + i);
-                    activeUnit = i;
-                }
+            final boolean bound = unitBindings.getBinding() == id;
+            final boolean boundAsBuffer = unitBindings.getBufferBinding() == id;
+            if (!bound && !boundAsBuffer) continue;
+            if (i != activeUnit) {
+                RENDER_BACKEND.activeTexture(GL13.GL_TEXTURE0 + i);
+                activeUnit = i;
+            }
+            if (bound) {
                 final int unitTarget = unitBindings.getTarget();
                 RENDER_BACKEND.bindTexture(unitTarget == 0 ? GL11.GL_TEXTURE_2D : unitTarget, 0);
             }
+            if (boundAsBuffer) RENDER_BACKEND.bindTexture(GL31.GL_TEXTURE_BUFFER, 0);
         }
 
         for (int i = 0; i <= glCtx.maxBoundImageUnit; i++) {
@@ -162,7 +166,9 @@ public final class GLSMTextureLifetime {
                 continue;
             }
             final int id = entry.getIntKey();
-            if (non2DTextureTargets.get(id) == GL11.GL_TEXTURE_2D) releaseStorage2D(id);
+            final int target = non2DTextureTargets.get(id);
+            if (target == GL11.GL_TEXTURE_2D) releaseStorage2D(id);
+            else if (target == GL31.GL_TEXTURE_BUFFER) releaseStorageBuffer(id);
             entry.setValue(DEFERRED_RELEASED);
         }
     }
@@ -184,6 +190,18 @@ public final class GLSMTextureLifetime {
             RENDER_BACKEND.bindTexture(GL11.GL_TEXTURE_2D, id);
             if (bindTook(GL11.GL_TEXTURE_2D, id)) releaseBoundStorage2D();
             restoreUnitAfter2DBind(unit, id, previous2D);
+        } finally {
+            if (Tracy.ENABLED) Tracy.endZone();
+        }
+    }
+
+    private static void releaseStorageBuffer(int id) {
+        if (Tracy.ENABLED) Tracy.beginZone(Z_TEX_RELEASE_STORAGE);
+        try {
+            final TextureBindingStack unit = ctx().textures.getTextureUnitBindings(GLSMTextures.getActiveTextureUnit());
+            RENDER_BACKEND.bindTexture(GL31.GL_TEXTURE_BUFFER, id);
+            if (bindTook(GL31.GL_TEXTURE_BUFFER, id)) RENDER_BACKEND.texBuffer(GL31.GL_TEXTURE_BUFFER, GL30.GL_R32UI, 0);
+            RENDER_BACKEND.bindTexture(GL31.GL_TEXTURE_BUFFER, unit.getBufferBinding());
         } finally {
             if (Tracy.ENABLED) Tracy.endZone();
         }
@@ -228,6 +246,7 @@ public final class GLSMTextureLifetime {
         try {
             if (!bindTook(target, texture)) return;
             if (target == GL11.GL_TEXTURE_2D && state >= 0) releaseBoundStorage2D();
+            if (target == GL31.GL_TEXTURE_BUFFER && state >= 0) RENDER_BACKEND.texBuffer(GL31.GL_TEXTURE_BUFFER, GL30.GL_R32UI, 0);
             if (target == GL31.GL_TEXTURE_BUFFER || target == GL32.GL_TEXTURE_2D_MULTISAMPLE || target == GL32.GL_TEXTURE_2D_MULTISAMPLE_ARRAY) return;
             final boolean rectangle = target == GL31.GL_TEXTURE_RECTANGLE;
             final int wrap = rectangle ? GL12.GL_CLAMP_TO_EDGE : GL11.GL_REPEAT;

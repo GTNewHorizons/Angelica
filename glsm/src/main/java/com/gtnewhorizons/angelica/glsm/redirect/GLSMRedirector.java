@@ -169,6 +169,9 @@ public class GLSMRedirector {
     private static final String EXTGPUShader4 = "org/lwjgl/opengl/EXTGPUShader4";
     private static final String ARBTimerQuery = "org/lwjgl/opengl/ARBTimerQuery";
     private static final String EXTTimerQuery = "org/lwjgl/opengl/EXTTimerQuery";
+    private static final String ARBTextureBufferObject = "org/lwjgl/opengl/ARBTextureBufferObject";
+    private static final String EXTTextureBufferObject = "org/lwjgl/opengl/EXTTextureBufferObject";
+    private static final String ARBTextureBufferRange = "org/lwjgl/opengl/ARBTextureBufferRange";
     private static final String ARBSamplerObjects = "org/lwjgl/opengl/ARBSamplerObjects";
     private static final String ARBMultiBind = "org/lwjgl/opengl/ARBMultiBind";
     private static final String ARBDirectStateAccess = "org/lwjgl/opengl/ARBDirectStateAccess";
@@ -559,7 +562,8 @@ public class GLSMRedirector {
             .add("glCopyBufferSubData")
             .add("glPrimitiveRestartIndex")
             .add("glGetUniformBlockIndex")
-            .add("glUniformBlockBinding");
+            .add("glUniformBlockBinding")
+            .add("glTexBuffer");
         final var gl32 = RedirectMap.newMap()
             .add("glFramebufferTexture")
             .add("glDrawRangeElementsBaseVertex")
@@ -587,7 +591,8 @@ public class GLSMRedirector {
             .add("glVertexAttribIFormat")
             .add("glVertexAttribBinding")
             .add("glMultiDrawElementsIndirect")
-            .add("glCopyImageSubData");
+            .add("glCopyImageSubData")
+            .add("glTexBufferRange");
         final var gl44 = RedirectMap.newMap()
             .add("glBufferStorage")
             .add("glBindSamplers")
@@ -701,6 +706,9 @@ public class GLSMRedirector {
             .add("glGetQueryObjectuEXT", "glGetQueryObjectui64")
             .add("glGetQueryObjectui64EXT", "glGetQueryObjectui64")
         );
+        methodRedirects.put(ARBTextureBufferObject, RedirectMap.newMap().add("glTexBufferARB", "glTexBuffer"));
+        methodRedirects.put(EXTTextureBufferObject, RedirectMap.newMap().add("glTexBufferEXT", "glTexBuffer"));
+        methodRedirects.put(ARBTextureBufferRange, RedirectMap.newMap().add("glTexBufferRange"));
 
         glDescRedirects.put("org/lwjgl/opengl/GL32C glFenceSync(II)J", "glFenceSync");
         glDescRedirects.put("org/lwjgl/opengl/GL32C glClientWaitSync(JIJ)I", "glClientWaitSync");
