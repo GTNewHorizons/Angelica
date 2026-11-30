@@ -12,7 +12,7 @@ lwjgl3 = "3.4.3"
 lwjgl3Release = "3.4.3"
 lwjgl3ify = "3.1.1"
 
-celeritas = "2.6.1-GTNH"
+celeritas = "2.6.2-GTNH"
 gtnhlib = "0.11.36"
 eventbus = "7.0-beta.15"
 glslTransformLib = "0.2.0-33.g3ec381e"
