@@ -3,6 +3,7 @@ package com.gtnewhorizons.angelica.rendering.celeritas;
 import java.util.Collection;
 import java.util.List;
 
+import com.gtnewhorizons.angelica.api.world.WorldDrawStage;
 import com.gtnewhorizons.angelica.compat.bop.FogBiomeCache;
 import com.gtnewhorizons.angelica.render.CloudRenderer;
 import net.minecraft.client.Minecraft;
@@ -113,9 +114,7 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<WorldClient, Ang
 
     private final TileEntityDepthOrder depthOrder = new TileEntityDepthOrder();
     private final Matrix4f savedTextureMatrix = new Matrix4f();
-    private PassOne passOne = PassOne.NONE;
-
-    private enum PassOne { NONE, PENDING, DRAWN_EARLY }
+    private final PassOneSchedule passOne = new PassOneSchedule();
 
     private CeleritasWorldRenderer(Minecraft mc) {
         // Private constructor for singleton
@@ -429,10 +428,11 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<WorldClient, Ang
     }
 
     public void renderBlockEntitiesBeforeTranslucent(float partialTicks) {
-        if (passOne != PassOne.PENDING) return;
-        passOne = PassOne.DRAWN_EARLY;
+        if (!passOne.claimEarly()) return;
         glowReplay.clear();
-        if (!anyRendersInPassOne()) return;
+        // Claimed, so pass 1 drawers have to run here even with no block entities
+        final boolean blockEntities = anyRendersInPassOne();
+        if (!PassOneSchedule.earlyHasWork(blockEntities, WorldDrawStage.hasDrawers(1))) return;
         final Minecraft mc = Minecraft.getMinecraft();
         final boolean layered = TranslucencyLayers.INSTANCE.active();
         final int previousPass = MinecraftForgeClient.getRenderPass();
@@ -459,7 +459,7 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<WorldClient, Ang
             ForgeHooksClient.setRenderPass(1);
             if (layered) TranslucencyLayers.INSTANCE.begin(TranslucentLayer.BLOCK_ENTITIES);
             try {
-                renderBlockEntitiesInPhase(partialTicks);
+                renderBlockEntitiesInPhase(partialTicks, blockEntities);
                 if (layered) replayGlowDepth(partialTicks);
             } finally {
                 if (layered) TranslucencyLayers.INSTANCE.end();
@@ -520,19 +520,26 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<WorldClient, Ang
     }
 
     public boolean takeLatePassOne() {
-        final boolean late = passOne != PassOne.DRAWN_EARLY;
-        passOne = PassOne.NONE;
-        return late;
+        return passOne.takeLate();
     }
 
     public void renderBlockEntitiesInPhase(float partialTicks) {
+        renderBlockEntitiesInPhase(partialTicks, true);
+    }
+
+    /// With blockEntities false only the mod drawers run
+    private void renderBlockEntitiesInPhase(float partialTicks, boolean blockEntities) {
         if (Iris.enabled) {
             GbufferPrograms.beginBlockEntities();
             GbufferPrograms.setBlockEntityDefaults();
         }
         try {
-            final int rendered = renderBlockEntities(partialTicks);
-            if (Tracy.ENABLED) Tracy.plotInt(P_BLOCK_ENTITIES_RENDERED, rendered);
+            if (blockEntities) {
+                final int rendered = renderBlockEntities(partialTicks);
+                if (Tracy.ENABLED) Tracy.plotInt(P_BLOCK_ENTITIES_RENDERED, rendered);
+            }
+            // Inside the block entity phase so the pack lights mod geometry
+            WorldDrawStage.run(partialTicks);
         } finally {
             if (Iris.enabled) GbufferPrograms.endBlockEntities();
         }
@@ -594,7 +601,7 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<WorldClient, Ang
                 } finally {
                     if (Tracy.ENABLED) Tracy.endZone();
                 }
-                passOne = PassOne.PENDING;
+                passOne.markPending();
             } else {
                 if (Tracy.ENABLED) Tracy.beginZone(Z_TESR_DISPATCH);
                 try {

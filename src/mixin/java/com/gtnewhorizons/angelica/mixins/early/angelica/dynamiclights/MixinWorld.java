@@ -22,7 +22,7 @@ public abstract class MixinWorld {
 
     @ModifyReturnValue(method = "getLightBrightnessForSkyBlocks", at = @At(value = "RETURN"))
     private int angelica$dynamiclights_getLightBrightnessForSkyBlocks(int lightmap, int x, int y, int z, int p_72802_4_){
-        return DynamicLights.addDynamicLight((World) (Object) this, x, y, z, lightmap);
+        return DynamicLights.addDynamicLightToWorld((World) (Object) this, x, y, z, lightmap);
     }
 
 }
