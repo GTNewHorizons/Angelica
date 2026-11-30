@@ -61,4 +61,28 @@ class BackendStartGuardTest {
         BackendStartGuard.arm();
         assertTrue(marker().isFile());
     }
+
+    @Test
+    void verifiedUserStallingThreeTimesTripsOnTheNextBoot() {
+        assertFalse(boot());
+        BackendStartGuard.arm();
+        BackendStartGuard.latch();
+        for (int i = 0; i < BackendStartGuard.STRIKE_LIMIT; i++) {
+            assertFalse(boot());
+            BackendStartGuard.arm();
+            BackendStartGuard.strike();
+            BackendStartGuard.latch();
+            BackendStartGuard.disarm();
+        }
+        assertTrue(boot());
+        assertTrue(BackendStartGuard.tripped());
+    }
+
+    @Test
+    void forcedBootNeverWritesTheMarker() {
+        assertFalse(BackendStartGuard.begin(dir.toFile(), true, true, 1, ""));
+        BackendStartGuard.arm();
+        BackendStartGuard.strike();
+        assertFalse(marker().exists());
+    }
 }

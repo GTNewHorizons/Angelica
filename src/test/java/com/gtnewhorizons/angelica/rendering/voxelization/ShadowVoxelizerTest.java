@@ -2,6 +2,9 @@ package com.gtnewhorizons.angelica.rendering.voxelization;
 
 import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
 import com.gtnewhorizons.angelica.rendering.RenderRegionKeys;
+import org.embeddedt.embeddium.impl.gl.arena.GlBufferArena;
+import org.embeddedt.embeddium.impl.gl.arena.GlBufferSegment;
+import org.embeddedt.embeddium.impl.gl.buffer.GlMutableBuffer;
 import org.embeddedt.embeddium.impl.gl.attribute.GlVertexFormat;
 import org.embeddedt.embeddium.impl.gl.util.VertexRange;
 import org.embeddedt.embeddium.impl.model.quad.properties.ModelQuadFacing;
@@ -14,13 +17,16 @@ import org.embeddedt.embeddium.impl.render.chunk.lists.ChunkRenderListIterable;
 import org.embeddedt.embeddium.impl.render.chunk.region.RenderRegion;
 import org.embeddedt.embeddium.impl.render.chunk.terrain.TerrainRenderPass;
 import org.embeddedt.embeddium.impl.render.chunk.vertex.format.ChunkVertexEncoder;
+import org.embeddedt.embeddium.impl.render.chunk.vertex.format.ChunkVertexLayout;
 import org.embeddedt.embeddium.impl.render.chunk.vertex.format.ChunkVertexType;
+import org.embeddedt.embeddium.impl.render.chunk.vertex.format.impl.VanillaLikeChunkVertex;
 import org.embeddedt.embeddium.impl.render.viewport.CameraTransform;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -40,26 +46,28 @@ class ShadowVoxelizerTest {
     private static class RecordingSink implements ShadowVoxelizer.Sink {
         final List<float[]> regions = new ArrayList<>();
         final List<int[]> ranges = new ArrayList<>();
+        final List<Integer> pages = new ArrayList<>();
+        final List<Integer> rangePages = new ArrayList<>();
         boolean refuseRegion;
 
         @Override
-        public boolean region(RenderRegion region, GlVertexFormat format, float x, float y, float z) {
+        public boolean region(RenderRegion region, int page, GlVertexFormat format, float x, float y, float z) {
             if (refuseRegion) return false;
             regions.add(new float[]{x, y, z});
+            pages.add(page);
             return true;
         }
 
         @Override
         public void range(int vertexOffset, int vertexCount) {
             ranges.add(new int[]{vertexOffset, vertexCount});
+            rangePages.add(pages.get(pages.size() - 1));
         }
     }
 
     private static final ChunkVertexType VERTEX_TYPE = new ChunkVertexType() {
-        @Override public float getPositionScale() { return 1f; }
-        @Override public float getPositionOffset() { return 0f; }
-        @Override public float getTextureScale() { return 1f; }
-        @Override public GlVertexFormat getVertexFormat() { return null; }
+        @Override public ChunkVertexLayout getLayout() { return VanillaLikeChunkVertex.LAYOUT; }
+        @Override public String getShaderLibrary() { return null; }
         @Override public ChunkVertexEncoder createEncoder() { return null; }
     };
 
@@ -318,6 +326,50 @@ class ShadowVoxelizerTest {
         for (int i = 0; i < compact.ranges.size(); i++) {
             assertArrayEqualsInt(compact.ranges.get(i), sorted.ranges.get(i), "range " + i);
         }
+    }
+
+    @ParameterizedTest(name = "sorted={0}")
+    @ValueSource(booleans = {false, true})
+    void pagedRegionEmitsEachSectionOnceOnItsOwnPage(boolean sorted) {
+        final SectionRenderDataUnsafe.Strategy layout = sorted ? SectionRenderDataUnsafe.Strategy.FULL : LAYOUT;
+        final TerrainRenderPass renderPass = pass("paged", sorted);
+        final RenderRegion region = region(0, 0, 0);
+        final long heap = heap(layout);
+        final SectionRenderDataStorage storage = storage(heap, layout);
+        final GlBufferArena[] arenas = { Reflect.allocate(GlBufferArena.class), Reflect.allocate(GlBufferArena.class) };
+        final GlBufferSegment[] allocations = new GlBufferSegment[RenderRegion.REGION_SIZE];
+        final int[] sections = { 0, 5, 9, 200 };
+        final int[] sectionPages = { 1, 0, 1, 0 };
+        for (int i = 0; i < sections.length; i++) {
+            writeSection(heap, layout, sections[i], 100 * i, 4, 0, 0, 0, 0, 0, 0);
+            allocations[sections[i]] = new GlBufferSegment(arenas[sectionPages[i]], 0, 1);
+        }
+        Reflect.set(storage, "allocations", allocations);
+        RenderRegionKeys.setPages(region, arenas);
+        attachStorage(region, renderPass, storage);
+
+        final RecordingSink sink = walk(lists(renderList(region, sections)), renderPass, new CameraTransform(0, 0, 0), false);
+
+        assertEquals(List.of(0, 1), sink.pages, "each page is announced once");
+        assertEquals(List.of(100, 300, 0, 200), sink.ranges.stream().map(range -> range[0]).toList(), "each section is emitted once");
+        assertEquals(List.of(0, 0, 1, 1), sink.rangePages, "each section is emitted under its own page");
+    }
+
+    @Test
+    void sinkReadsTheVertexBufferOfTheAnnouncedPage() {
+        final GlBufferArena[] arenas = { Reflect.allocate(GlBufferArena.class), Reflect.allocate(GlBufferArena.class) };
+        for (int i = 0; i < arenas.length; i++) {
+            final GlMutableBuffer buffer = Reflect.allocate(GlMutableBuffer.class);
+            Reflect.set(buffer, "handle", 7 + i);
+            Reflect.set(arenas[i], "arenaBuffer", buffer);
+        }
+        final RenderRegion region = region(0, 0, 0);
+        RenderRegionKeys.setPages(region, arenas);
+        final SdlShadowVoxelizationSink sink = new SdlShadowVoxelizationSink();
+
+        assertTrue(sink.region(region, 1, null, 0, 0, 0));
+
+        assertEquals(8, ((VoxelRangeTable) Reflect.get(sink, "table")).regionVbuf(0));
     }
 
     private static void assertArrayEqualsInt(int[] expected, int[] actual, String label) {
