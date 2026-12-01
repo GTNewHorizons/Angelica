@@ -662,8 +662,6 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 			Iris.logger.info("[Load #{}] DWRP phase=shadow elapsed_ms={}", Iris.getShaderPackLoadId(), String.format("%.1f", (System.nanoTime() - _tLast) / 1_000_000.0));
 			_tLast = System.nanoTime();
 
-	        this.customUniforms.optimise();
-
 			this.clearPassesFull = ClearPassCreator.createClearPasses(renderTargets, true, programs.getPackDirectives().getRenderTargetDirectives());
 			this.clearPasses = ClearPassCreator.createClearPasses(renderTargets, false, programs.getPackDirectives().getRenderTargetDirectives());
 
@@ -780,6 +778,9 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
 			this.shadowVoxelizationCompute = createShadowVoxelizationCompute();
 			bindVoxelizationMatrixUniforms();
+
+			// must run after all passes are registered (incl. DH), else uniforms only they use (e.g. dhProjection) are dropped and never update
+			this.customUniforms.optimise();
 		} catch (Throwable failure) {
 			try {
 				destroy();
