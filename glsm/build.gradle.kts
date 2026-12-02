@@ -240,6 +240,11 @@ val GL_TASK_TAGS = mapOf(
     "glSharedTest" to "gl-shared",
 )
 
+tasks.register<Exec>("logHostCpu") {
+    commandLine("lscpu")
+    enabled = providers.environmentVariable("CI").isPresent && System.getProperty("os.name") == "Linux"
+}
+
 fun Test.configureGlsmJava8() {
     javaLauncher = javaToolchains.launcherFor {
         languageVersion = JavaLanguageVersion.of(8)
@@ -249,7 +254,9 @@ fun Test.configureGlsmJava8() {
         }
     }
 
-    dependsOn(downgradeMainClasses, downgradeTestClasses, downgradeTestFixturesClasses, downgradeDepsForTest)
+    dependsOn(downgradeMainClasses, downgradeTestClasses, downgradeTestFixturesClasses, downgradeDepsForTest, "logHostCpu")
+    // potential workaround for some CI llvmpipe failures w/ AVX-512 on some CPUs
+    environment("GALLIUM_OVERRIDE_CPU_CAPS", "avx")
 
     val mainClassesDirs = sourceSets["main"].output.classesDirs
         .plus(sourceSets["stubs"].output.classesDirs)

@@ -12,6 +12,8 @@ import com.gtnewhorizons.angelica.glsm.GLDebug;
 import lombok.Getter;
 import org.embeddedt.embeddium.impl.gl.shader.uniform.GlUniformMatrix3f;
 import org.embeddedt.embeddium.impl.gl.shader.uniform.GlUniformMatrix4f;
+import org.embeddedt.embeddium.impl.render.chunk.vertex.format.ChunkVertexType;
+import org.embeddedt.embeddium.impl.render.chunk.vertex.format.VertexFetchMode;
 import org.joml.Matrix3f;
 import org.joml.Matrix4fc;
 import com.gtnewhorizons.angelica.glsm.GLSMBlend;
@@ -32,6 +34,7 @@ import com.gtnewhorizons.angelica.glsm.hooks.PendingProgramSelection;
 import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
 import com.gtnewhorizons.angelica.glsm.texture.TextureInfoCache;
 import com.gtnewhorizons.angelica.rendering.RenderingState;
+import com.gtnewhorizons.angelica.rendering.celeritas.TerrainVertexFormats;
 import com.gtnewhorizons.angelica.rendering.tesr.BatchEligibility;
 import com.gtnewhorizons.angelica.rendering.tesr.TesrInstancingPipeline;
 import it.unimi.dsi.fastutil.ints.Int2ObjectArrayMap;
@@ -143,6 +146,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.function.IntFunction;
 import java.util.function.Supplier;
 
@@ -316,18 +320,20 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 			final Optional<ProgramSource> shadowTranslucentSource = first(programs.getShadowWater(), shadowSource);
 
 			// Celeritas terrain transform futures
-			final CompletableFuture<Map<PatchShaderType, String>> celeritasTerrainFuture = terrainSource.map(DeferredWorldRenderingPipeline::submitCeleritasTerrainTransform).orElse(null);
+			final ChunkVertexType terrainVertexType = TerrainVertexFormats.forShaders();
+			final Function<ProgramSource, CompletableFuture<Map<PatchShaderType, String>>> terrainSubmit = source -> submitCeleritasTerrainTransform(source, terrainVertexType);
+			final CompletableFuture<Map<PatchShaderType, String>> celeritasTerrainFuture = terrainSource.map(terrainSubmit).orElse(null);
 			final CompletableFuture<Map<PatchShaderType, String>> celeritasTerrainSolidFuture = terrainSolidOverride
-				.map(DeferredWorldRenderingPipeline::submitCeleritasTerrainTransform).orElse(celeritasTerrainFuture);
+				.map(terrainSubmit).orElse(celeritasTerrainFuture);
 			final CompletableFuture<Map<PatchShaderType, String>> celeritasTerrainCutoutFuture = terrainCutoutOverride
-				.map(DeferredWorldRenderingPipeline::submitCeleritasTerrainTransform).orElse(celeritasTerrainFuture);
-			final CompletableFuture<Map<PatchShaderType, String>> celeritasTranslucentFuture = translucentSource.map(DeferredWorldRenderingPipeline::submitCeleritasTerrainTransform).orElse(null);
-			final CompletableFuture<Map<PatchShaderType, String>> celeritasShadowFuture = shadowSource.map(DeferredWorldRenderingPipeline::submitCeleritasTerrainTransform).orElse(null);
+				.map(terrainSubmit).orElse(celeritasTerrainFuture);
+			final CompletableFuture<Map<PatchShaderType, String>> celeritasTranslucentFuture = translucentSource.map(terrainSubmit).orElse(null);
+			final CompletableFuture<Map<PatchShaderType, String>> celeritasShadowFuture = shadowSource.map(terrainSubmit).orElse(null);
 			final CompletableFuture<Map<PatchShaderType, String>> celeritasShadowSolidFuture = shadowSolidOverride
-				.map(DeferredWorldRenderingPipeline::submitCeleritasTerrainTransform).orElse(celeritasShadowFuture);
+				.map(terrainSubmit).orElse(celeritasShadowFuture);
 			final CompletableFuture<Map<PatchShaderType, String>> celeritasShadowCutoutFuture = shadowCutoutOverride
-				.map(DeferredWorldRenderingPipeline::submitCeleritasTerrainTransform).orElse(celeritasShadowFuture);
-			final CompletableFuture<Map<PatchShaderType, String>> celeritasShadowTranslucentFuture = shadowTranslucentSource.map(DeferredWorldRenderingPipeline::submitCeleritasTerrainTransform).orElse(null);
+				.map(terrainSubmit).orElse(celeritasShadowFuture);
+			final CompletableFuture<Map<PatchShaderType, String>> celeritasShadowTranslucentFuture = shadowTranslucentSource.map(terrainSubmit).orElse(null);
 
 			final Int2ObjectArrayMap<CompletableFuture<String>> setupComputeFutures = submitSetupComputeTransforms(programs.getSetup(), programs.getPackDirectives().getTextureMap());
 
@@ -656,8 +662,6 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 			Iris.logger.info("[Load #{}] DWRP phase=shadow elapsed_ms={}", Iris.getShaderPackLoadId(), String.format("%.1f", (System.nanoTime() - _tLast) / 1_000_000.0));
 			_tLast = System.nanoTime();
 
-	        this.customUniforms.optimise();
-
 			this.clearPassesFull = ClearPassCreator.createClearPasses(renderTargets, true, programs.getPackDirectives().getRenderTargetDirectives());
 			this.clearPasses = ClearPassCreator.createClearPasses(renderTargets, false, programs.getPackDirectives().getRenderTargetDirectives());
 
@@ -685,7 +689,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 			Supplier<ImmutableSet<Integer>> flipped = flippedGbuffers;
 
 			IntFunction<ProgramSamplers> createTerrainSamplers = (programId) -> {
-				ProgramSamplers.Builder builder = ProgramSamplers.builder(programId, IrisSamplers.WORLD_RESERVED_TEXTURE_UNITS);
+				ProgramSamplers.Builder builder = IrisSamplers.terrainSamplerBuilder(programId);
 				ProgramSamplers.CustomTextureSamplerInterceptor customTextureSamplerInterceptor = ProgramSamplers.customTextureSamplerInterceptor(builder, customTextureManager.getCustomTextureIdMap(TextureStage.GBUFFERS_AND_SHADOW));
 
 				IrisSamplers.addRenderTargetSamplers(customTextureSamplerInterceptor, flipped, renderTargets, false, this);
@@ -720,7 +724,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 			};
 
 			IntFunction<ProgramSamplers> createShadowTerrainSamplers = (programId) -> {
-				ProgramSamplers.Builder builder = ProgramSamplers.builder(programId, IrisSamplers.WORLD_RESERVED_TEXTURE_UNITS);
+				ProgramSamplers.Builder builder = IrisSamplers.terrainSamplerBuilder(programId);
 				ProgramSamplers.CustomTextureSamplerInterceptor customTextureSamplerInterceptor = ProgramSamplers.customTextureSamplerInterceptor(builder, customTextureManager.getCustomTextureIdMap(TextureStage.GBUFFERS_AND_SHADOW));
 
 				IrisSamplers.addRenderTargetSamplers(customTextureSamplerInterceptor, flippedAfterPrepareResolved, renderTargets, false, this);
@@ -774,6 +778,9 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
 			this.shadowVoxelizationCompute = createShadowVoxelizationCompute();
 			bindVoxelizationMatrixUniforms();
+
+			// must run after all passes are registered (incl. DH), else uniforms only they use (e.g. dhProjection) are dropped and never update
+			this.customUniforms.optimise();
 		} catch (Throwable failure) {
 			try {
 				destroy();
@@ -2815,8 +2822,9 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 			|| referencesMvBuiltins(source.getFragmentSource().orElse(null));
 	}
 
-	private static CompletableFuture<Map<PatchShaderType, String>> submitCeleritasTerrainTransform(ProgramSource source) {
-		return Iris.ShaderTransformExecutor.submitTracked(() -> TransformPatcher.patchCeleritasTerrain(source.getVertexSource().orElse(null), source.getGeometrySource().orElse(null), source.getFragmentSource().orElse(null)));
+	private static CompletableFuture<Map<PatchShaderType, String>> submitCeleritasTerrainTransform(ProgramSource source, ChunkVertexType vertexType) {
+		final VertexFetchMode fetchMode = VertexFetchMode.select(vertexType.getLayout());
+		return Iris.ShaderTransformExecutor.submitTracked(() -> TransformPatcher.patchCeleritasTerrain(source.getVertexSource().orElse(null), source.getGeometrySource().orElse(null), source.getFragmentSource().orElse(null), vertexType, fetchMode));
 	}
 
 	private static Int2ObjectArrayMap<CompletableFuture<String>> submitSetupComputeTransforms(ComputeSource[] compute,
@@ -2843,7 +2851,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 		return Optional.empty();
 	}
 
-	public static void warmupTransforms(ProgramSet programs) {
+	public static void warmupTransforms(ProgramSet programs, ChunkVertexType terrainVertexType) {
 		final Object2ObjectMap<Tri<String, TextureType, TextureStage>, String> tm = programs.getPackDirectives().getTextureMap();
 		submitCompositeTransforms(programs.getPrepare(), TextureStage.PREPARE, tm);
 		submitCompositeTransforms(programs.getDeferred(), TextureStage.DEFERRED, tm);
@@ -2861,10 +2869,9 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 		final Optional<ProgramSource> translucentSource = first(programs.getGbuffersWater(), terrainSource);
 		final Optional<ProgramSource> shadowSource = programs.getShadow();
 		final Optional<ProgramSource> shadowTranslucentSource = first(programs.getShadowWater(), shadowSource);
-		terrainSource.ifPresent(DeferredWorldRenderingPipeline::submitCeleritasTerrainTransform);
-		translucentSource.ifPresent(DeferredWorldRenderingPipeline::submitCeleritasTerrainTransform);
-		shadowSource.ifPresent(DeferredWorldRenderingPipeline::submitCeleritasTerrainTransform);
-		shadowTranslucentSource.ifPresent(DeferredWorldRenderingPipeline::submitCeleritasTerrainTransform);
+		for (Optional<ProgramSource> source : List.of(terrainSource, translucentSource, shadowSource, shadowTranslucentSource)) {
+			source.ifPresent(s -> submitCeleritasTerrainTransform(s, terrainVertexType));
+		}
 
 		submitSetupComputeTransforms(programs.getSetup(), tm);
 

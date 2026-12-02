@@ -51,6 +51,26 @@ class UboShadowSubDataTest {
     }
 
     @ParameterizedTest
+    @ValueSource(ints = {4, 12, 16, 20})
+    void sizeOnlyRespecifyZeroesTheWholeStore(int size) {
+        final int glId = backend.genBuffers();
+        final ByteBuffer old = MemoryUtil.memAlloc(32);
+        try {
+            MemoryUtil.memSet(old, 0xFF);
+            backend.bindBuffer(GL31.GL_UNIFORM_BUFFER, glId);
+            backend.bufferData(GL31.GL_UNIFORM_BUFFER, old, GL15.GL_DYNAMIC_DRAW);
+            backend.bufferData(GL31.GL_UNIFORM_BUFFER, (long) size, GL15.GL_DYNAMIC_DRAW);
+
+            final ByteBuffer shadow = resourceManager.getUboShadow(glId);
+            for (int i = 0; i < size; i++) assertEquals((byte) 0, shadow.get(i), "byte " + i);
+        } finally {
+            MemoryUtil.memFree(old);
+            backend.bindBuffer(GL31.GL_UNIFORM_BUFFER, 0);
+            backend.deleteBuffers(glId);
+        }
+    }
+
+    @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void eboSubDataCopiesPositionedSourcesExactlyOnce(boolean direct) {
         final int glId = backend.genBuffers();

@@ -301,6 +301,15 @@ public enum Mixins implements IMixins {
         )
     ),
 
+    ANGELICA_GLOW_DEPTH_REPLAY(new MixinBuilder("Drop particles and sounds a block entity renderer starts while Fancy translucency replays it into the glow depth")
+        .setPhase(Phase.EARLY)
+        .setApplyIf(() -> AngelicaConfig.enableIris)
+        .addClientMixins(
+            "angelica.tesr.MixinEffectRenderer_GlowDepthReplay",
+            "angelica.tesr.MixinSoundHandler_GlowDepthReplay"
+        )
+    ),
+
     ANGELICA_TESR_PROVIDER_DISPATCH(new MixinBuilder("Route TesrMeshProvider renderers through the batched mesh cache, and observe renderers that mix model parts with their own draws")
         .setPhase(Phase.EARLY)
         .setApplyIf(() -> AngelicaConfig.enableTESRProviderDispatch || AngelicaConfig.enableEntityBatching)
@@ -496,6 +505,8 @@ public enum Mixins implements IMixins {
             , "celeritas.biome_blending.MixinBlockLiquid"
             , "celeritas.biome_blending.MixinWorld"
             , "celeritas.biome_blending.MixinRenderBlocks"
+            , "celeritas.terrain.MixinRenderBlocks_HiddenFluidTops"
+            , "celeritas.terrain.MixinRenderBlockFluid_HiddenFluidTops"
             , "celeritas.threading.MixinForgeHooksClient"
             , "celeritas.threading.MixinChunkJobTyped"
             , "celeritas.terrain.MixinChunk"
@@ -506,7 +517,6 @@ public enum Mixins implements IMixins {
             , "celeritas.terrain.MixinWorld_AwaitingDescriptor"
             , "celeritas.terrain.MixinRenderRegion"
             , "celeritas.terrain.MixinChunkRenderList"
-            , "celeritas.terrain.MixinChunkMeshBufferBuilder"
             , "celeritas.terrain.MixinVisibleChunkCollector"
             , "celeritas.terrain.MixinRenderListManager"
             , "celeritas.terrain.MixinSectionRenderDataStorage"
@@ -665,6 +675,14 @@ public enum Mixins implements IMixins {
             "angelica.zoom.MixinEntityRenderer_Zoom",
             "angelica.zoom.MixinMinecraft_Zoom",
             "angelica.zoom.MixinMouseFilter"
+        )),
+
+    ANGELICA_MENU_BLUR(new MixinBuilder("Blur the world behind open GUIs")
+        .setPhase(Phase.EARLY)
+        .addExcludedMod(TargetedMod.BLUR)
+        .addClientMixins(
+            "angelica.blur.MixinEntityRenderer_MenuBlur",
+            "angelica.blur.MixinGuiScreen_MenuBlur"
         )),
 
     ANGELICA_FPS_REDUCER(new MixinBuilder("Reduce frame rate and volume while unfocused, minimized, or idle")

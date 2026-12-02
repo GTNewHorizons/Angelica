@@ -10,8 +10,12 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class UniformLocationKindTest {
@@ -19,6 +23,7 @@ class UniformLocationKindTest {
     private static final int PLAIN_LOC = 0;
     private static final int SAMPLER_LOC = 1;
     private static final int IMAGE_LOC = 2;
+    private static final int BUFFER_TEXTURE_LOC = 3;
 
     private static SDLGPURenderBackend backend;
 
@@ -40,10 +45,12 @@ class UniformLocationKindTest {
 
         prog = new ProgramObject();
         prog.linked = true;
-        prog.nextUniformLocation = 3;
+        prog.nextUniformLocation = 4;
         registerLocation(PLAIN_LOC, "u_plain");
         registerLocation(SAMPLER_LOC, "u_sampler");
         registerLocation(IMAGE_LOC, "u_image");
+        registerLocation(BUFFER_TEXTURE_LOC, "u_records");
+        prog.applyBufferTextures(List.of("u_records"), List.of("", "u_records"));
         prog.allSamplerNames.add("u_sampler");
         prog.allImageNames.add("u_image");
         prog.buildUniformSlotArrays();
@@ -69,6 +76,7 @@ class UniformLocationKindTest {
         assertEquals(ProgramObject.LOCATION_KIND_PLAIN, prog.locationKind[PLAIN_LOC]);
         assertEquals(ProgramObject.LOCATION_KIND_SAMPLER, prog.locationKind[SAMPLER_LOC]);
         assertEquals(ProgramObject.LOCATION_KIND_IMAGE, prog.locationKind[IMAGE_LOC]);
+        assertEquals(ProgramObject.LOCATION_KIND_BUFFER_TEXTURE, prog.locationKind[BUFFER_TEXTURE_LOC]);
         assertEquals("u_plain", prog.locationName[PLAIN_LOC]);
         assertEquals("u_sampler", prog.locationName[SAMPLER_LOC]);
         assertEquals("u_image", prog.locationName[IMAGE_LOC]);
@@ -91,6 +99,18 @@ class UniformLocationKindTest {
     void imageLocationRoutesToTheImageMap() {
         backend.uniform1i(IMAGE_LOC, 5);
         assertEquals(5, prog.imageTextureUnits.getInt("u_image"));
+    }
+
+    @Test
+    void bufferTextureLocationRoutesToBothStagesAndRebindsOnChange() {
+        for (int unit : new int[] { 0, 5 }) {
+            final int gen = st.ssboBindGen;
+            backend.uniform1i(BUFFER_TEXTURE_LOC, unit);
+            assertEquals(unit, prog.locationSamplerUnit[BUFFER_TEXTURE_LOC]);
+            assertArrayEquals(new int[] { unit }, prog.vertexBufferTextureUnits);
+            assertArrayEquals(new int[] { 0, unit }, prog.fragmentBufferTextureUnits);
+            assertNotEquals(gen, st.ssboBindGen, "a changed unit must rebind the storage buffers");
+        }
     }
 
     @Test

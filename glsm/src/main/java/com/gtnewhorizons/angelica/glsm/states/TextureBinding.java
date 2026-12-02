@@ -7,6 +7,7 @@ import lombok.Getter;
 public class TextureBinding implements ISettableState<TextureBinding> {
     @Getter protected int binding;
     @Getter protected int target;
+    @Getter protected int bufferBinding;
     protected TextureInfo info;
 
     public void setBinding(int binding) {
@@ -17,6 +18,10 @@ public class TextureBinding implements ISettableState<TextureBinding> {
         this.binding = binding;
         this.target = target;
         this.info = null;
+    }
+
+    public void setBufferBinding(int bufferBinding) {
+        this.bufferBinding = bufferBinding;
     }
 
     public TextureInfo getOrResolveInfo() {
@@ -32,6 +37,7 @@ public class TextureBinding implements ISettableState<TextureBinding> {
     public TextureBinding set(TextureBinding state) {
         this.binding = state.binding;
         this.target = state.target;
+        this.bufferBinding = state.bufferBinding;
         this.info = null;
         return this;
     }
@@ -40,7 +46,7 @@ public class TextureBinding implements ISettableState<TextureBinding> {
     public boolean sameAs(Object state) {
         if (this == state) return true;
         if (!(state instanceof TextureBinding textureBinding)) return false;
-        return binding == textureBinding.binding;
+        return binding == textureBinding.binding && bufferBinding == textureBinding.bufferBinding;
     }
     @Override
     public TextureBinding copy() {

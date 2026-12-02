@@ -612,6 +612,7 @@ public class ShadowRenderer {
 		}
 
 		renderedShadowEntities = renderedEntitiesList.size();
+		renderedEntitiesList.clear();
 		if (Tracy.ENABLED) Tracy.plotInt(P_SHADOW_ENTITIES_RENDERED, renderedShadowEntities);
 
 		profiler.endSection();

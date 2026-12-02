@@ -135,8 +135,10 @@ fun Test.configureAngelicaJava8() {
             vendor = JvmVendorSpec.AZUL
         }
     }
-    dependsOn(tasks.extractNatives2)
+    dependsOn(tasks.extractNatives2, ":glsm:logHostCpu")
     jvmArgs("-Djava.library.path=${tasks.extractNatives2.get().destinationFolder.asFile.get().path}")
+    // potential workaround for some CI llvmpipe failures w/ AVX-512 on some CPUs
+    environment("GALLIUM_OVERRIDE_CPU_CAPS", "avx")
     if (isMacOs) {
         jvmArgs("-Dapple.awt.UIElement=true")
     }
