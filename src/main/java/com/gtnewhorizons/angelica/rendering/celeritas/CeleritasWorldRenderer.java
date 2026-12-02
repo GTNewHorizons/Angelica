@@ -41,6 +41,7 @@ import org.lwjgl.opengl.GL13;
 
 import com.gtnewhorizons.angelica.compat.ModStatus;
 import com.gtnewhorizons.angelica.compat.cubicchunks.CubicChunksAPI;
+import com.gtnewhorizons.angelica.compat.gregtech.GregTechTesrCulling;
 import com.gtnewhorizons.angelica.config.AngelicaConfig;
 import com.gtnewhorizons.angelica.dynamiclights.DynamicLights;
 import com.gtnewhorizons.angelica.dynamiclights.IDynamicLightWorldRenderer;
@@ -704,6 +705,7 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<WorldClient, Ang
                 return;
             }
         }
+        if (GregTechTesrCulling.canSkip(TileEntityRendererDispatcher.instance, tileEntity)) return;
         PendingTesrDraws.beforeTileEntity(tileEntity);
         try {
             final long start = Tracy.ENABLED ? System.nanoTime() : 0L;
