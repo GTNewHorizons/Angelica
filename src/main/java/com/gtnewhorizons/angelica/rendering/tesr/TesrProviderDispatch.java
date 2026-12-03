@@ -1,6 +1,7 @@
 package com.gtnewhorizons.angelica.rendering.tesr;
 
 import com.gtnewhorizons.angelica.api.tesr.TesrMeshProvider;
+import com.gtnewhorizons.angelica.api.tesr.culling.TesrCullPredicate;
 import com.gtnewhorizons.angelica.glsm.GLSMMatrices;
 import net.coderbot.iris.uniforms.CapturedRenderingState;
 import net.minecraft.tileentity.TileEntity;
@@ -8,6 +9,10 @@ import net.minecraft.tileentity.TileEntity;
 public final class TesrProviderDispatch {
 
     private TesrProviderDispatch() {}
+
+    public static boolean canSkip(Object renderer, TileEntity tileEntity) {
+        return renderer instanceof TesrCullPredicate predicate && predicate.angelica$canSkipRender(tileEntity);
+    }
 
     /**
      * Item renderers often hand a world-less dummy TE to the dispatcher, and some mods override getBlockMetadata()
