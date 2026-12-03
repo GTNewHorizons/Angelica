@@ -40,7 +40,6 @@ import org.lwjgl.opengl.GL13;
 
 import com.gtnewhorizons.angelica.compat.ModStatus;
 import com.gtnewhorizons.angelica.compat.cubicchunks.CubicChunksAPI;
-import com.gtnewhorizons.angelica.compat.gregtech.GregTechTesrCulling;
 import com.gtnewhorizons.angelica.config.AngelicaConfig;
 import com.gtnewhorizons.angelica.dynamiclights.DynamicLights;
 import com.gtnewhorizons.angelica.dynamiclights.IDynamicLightWorldRenderer;
@@ -752,17 +751,19 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<WorldClient, Ang
                 return;
             }
         }
-        if (GregTechTesrCulling.canSkip(TileEntityRendererDispatcher.instance, tileEntity)) return;
-        PendingTesrDraws.beforeTileEntity(tileEntity);
-        TranslucentPeel.beforeBlockEntity();
         try {
+            final TileEntityRendererDispatcher dispatcher = TileEntityRendererDispatcher.instance;
+            if (TesrProviderDispatch.canSkip(dispatcher.getSpecialRenderer(tileEntity), tileEntity)) return;
+
+            PendingTesrDraws.beforeTileEntity(tileEntity);
+            TranslucentPeel.beforeBlockEntity();
             final long start = Tracy.ENABLED ? System.nanoTime() : 0L;
             final boolean attribute = Tracy.ENABLED && TesrAttribution.currentRenderable == null;
             if (attribute) TesrAttribution.currentRenderable = tileEntity.getClass();
             if (Tracy.ENABLED) Tracy.beginZone(Z_TESR_RENDER_TE);
             if (DepthEcho.armed() && !GlowReplayExclusions.excludes(tileEntity)) DepthEcho.beginTracking();
             try {
-                TileEntityRendererDispatcher.instance.renderTileEntity(tileEntity, partialTicks);
+                dispatcher.renderTileEntity(tileEntity, partialTicks);
             } finally {
                 if (DepthEcho.endTracking()) glowReplay.add(tileEntity);
                 if (Tracy.ENABLED) Tracy.endZone();
