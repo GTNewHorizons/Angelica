@@ -30,6 +30,11 @@ import java.util.function.Predicate;
 public abstract class RenderBackend {
 
     public static final int MAX_FRAMES_IN_FLIGHT = 3;
+    private static final long DEFAULT_VIDEO_MEMORY_BYTES = 4294967296L;
+
+    public long availableVideoMemoryBytes() {
+        return DEFAULT_VIDEO_MEMORY_BYTES;
+    }
 
     public void onPostWindowCreate(long window) {}
 

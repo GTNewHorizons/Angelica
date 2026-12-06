@@ -6,6 +6,7 @@ import com.gtnewhorizons.angelica.glsm.RenderSystem;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.AMDDebugOutput;
 import org.lwjgl.opengl.AMDDebugOutputCallback;
+import org.lwjgl.opengl.ATIMeminfo;
 import org.lwjgl.opengl.ARBClearTexture;
 import org.lwjgl.opengl.ARBDebugOutput;
 import org.lwjgl.opengl.ARBDebugOutputCallback;
@@ -34,6 +35,7 @@ import org.lwjgl.opengl.GL44;
 import org.lwjgl.opengl.GL45;
 import org.lwjgl.opengl.KHRDebug;
 import org.lwjgl.opengl.KHRDebugCallback;
+import org.lwjgl.opengl.NVXGpuMemoryInfo;
 import org.lwjgl.opengl.Display;
 
 
@@ -1418,6 +1420,19 @@ public final class Lwjgl2GLRenderBackend extends RenderBackend {
     @Override
     public void getInteger(int pname, IntBuffer params) {
         GL11.glGetInteger(pname, params);
+    }
+
+    @Override
+    public long availableVideoMemoryBytes() {
+        if (caps != null && caps.GL_ATI_meminfo) {
+            final IntBuffer free = getIntArrayBuffer(16);
+            GL11.glGetInteger(ATIMeminfo.GL_TEXTURE_FREE_MEMORY_ATI, free);
+            return Math.max(free.get(1), free.get(3)) * 1024L;
+        }
+        if (caps != null && caps.GL_NVX_gpu_memory_info) {
+            return GL11.glGetInteger(NVXGpuMemoryInfo.GL_GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX) * 1024L;
+        }
+        return super.availableVideoMemoryBytes();
     }
 
     @Override

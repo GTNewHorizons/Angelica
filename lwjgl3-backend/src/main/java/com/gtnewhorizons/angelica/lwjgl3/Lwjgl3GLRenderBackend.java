@@ -20,6 +20,7 @@ import org.lwjglx.Lwjgl3ifyEventLoop;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.lwjgl.opengl.ARBClearTexture;
+import org.lwjgl.opengl.ATIMeminfo;
 import org.lwjgl.opengl.EXTDirectStateAccess;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11C;
@@ -44,6 +45,7 @@ import org.lwjgl.opengl.EXTPolygonOffsetClamp;
 import org.lwjgl.opengl.EXTShaderImageLoadStore;
 import org.lwjgl.opengl.GLCapabilities;
 import org.lwjgl.opengl.GLDebugMessageCallback;
+import org.lwjgl.opengl.NVXGPUMemoryInfo;
 import org.lwjgl.sdl.SDL_DisplayMode;
 import org.lwjgl.sdl.SDL_DropEvent;
 import org.lwjgl.sdl.SDL_EventFilter;
@@ -1657,6 +1659,19 @@ public final class Lwjgl3GLRenderBackend extends RenderBackend {
     @Override
     public void getInteger(int pname, IntBuffer params) {
         GL11C.glGetIntegerv(pname, params);
+    }
+
+    @Override
+    public long availableVideoMemoryBytes() {
+        if (caps != null && caps.GL_ATI_meminfo) {
+            final int[] free = new int[4];
+            GL11C.glGetIntegerv(ATIMeminfo.GL_TEXTURE_FREE_MEMORY_ATI, free);
+            return Math.max(free[1], free[3]) * 1024L;
+        }
+        if (caps != null && caps.GL_NVX_gpu_memory_info) {
+            return GL11C.glGetInteger(NVXGPUMemoryInfo.GL_GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX) * 1024L;
+        }
+        return super.availableVideoMemoryBytes();
     }
 
     @Override

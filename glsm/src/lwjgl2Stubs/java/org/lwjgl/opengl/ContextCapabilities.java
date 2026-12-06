@@ -32,6 +32,7 @@ public class ContextCapabilities {
     public boolean GL_EXT_shader_image_load_store = true;
 
     public boolean GL_NVX_gpu_memory_info = false;
+    public boolean GL_ATI_meminfo = false;
 
     public ContextCapabilities() {
         if ("lwjgl3".equals(System.getProperty("glsm.stubs.capabilities"))) copyFromCurrentContext();
