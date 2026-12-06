@@ -61,7 +61,7 @@ public final class Device {
     private long storageLimitDeadline;
     private ImageAtomicsProbe imageAtomicsProbe;
     private final Long2BooleanOpenHashMap imageAtomicsBySize = new Long2BooleanOpenHashMap();
-    private final FenceReleaser fenceReleaser = new FenceReleaser(fence -> device == 0 || FenceWait.isSignaled(this, fence), fence -> { if (device != 0) SDL_ReleaseGPUFence(device, fence); });
+    private final FenceReleaser fenceReleaser = new FenceReleaser(fence -> device == 0 || FenceWait.isSignaled(this, fence), fence -> { if (device != 0) Submits.releaseFence(device, fence); });
     private String deviceName;
     private String driverVersion;
     private String driverInfo;
@@ -126,6 +126,11 @@ public final class Device {
 
     static boolean metalNeedsNewerSdl(String driverName, int sdlVersion) {
         return isMetal(driverName) && sdlVersion < SDLVersion.SDL_VERSIONNUM(3, 4, 6);
+    }
+
+    // SDL < 3.4.18 Metal clears a fence's command buffer on any release without holding the submit lock.
+    static boolean metalNeedsFenceWorkaround(String driverName, int sdlVersion) {
+        return isMetal(driverName) && sdlVersion < SDLVersion.SDL_VERSIONNUM(3, 4, 18);
     }
 
     public boolean createDevice() {
@@ -235,7 +240,8 @@ public final class Device {
         fencePollEnabled = FenceWait.pollEnabled(driverName, ver);
         final boolean expectInverted = isMetal(driverName) && ver == SDLVersion.SDL_VERSIONNUM(3, 4, 14);
         fenceQueryInverted = FenceProbe.queryInverted(device, driverName, expectInverted);
-        LOG.info("SDL {}.{}.{} driver={} fenceQueryInverted={} fencePoll={}", SDLVersion.SDL_VERSIONNUM_MAJOR(ver), SDLVersion.SDL_VERSIONNUM_MINOR(ver), SDLVersion.SDL_VERSIONNUM_MICRO(ver), driverName, fenceQueryInverted, fencePollEnabled);
+        Submits.setFenceWorkaround(metalNeedsFenceWorkaround(driverName, ver));
+        LOG.info("SDL {}.{}.{} driver={} fenceQueryInverted={} fencePoll={} fenceWorkaround={}", SDLVersion.SDL_VERSIONNUM_MAJOR(ver), SDLVersion.SDL_VERSIONNUM_MINOR(ver), SDLVersion.SDL_VERSIONNUM_MICRO(ver), driverName, fenceQueryInverted, fencePollEnabled, Submits.fenceWorkaround());
         if (fenceQueryInverted != expectInverted) {
             LOG.warn("Fence query probe disagrees with the SDL version table: inverted={}, expected {}", fenceQueryInverted, expectInverted);
         }
@@ -526,7 +532,7 @@ public final class Device {
         for (VSyncMode candidate : order) {
             final int sdlMode = toSdl(candidate);
             if (!SDL_WindowSupportsGPUPresentMode(device, window, sdlMode)) continue;
-            if (!SDL_SetGPUSwapchainParameters(device, window, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, sdlMode)) {
+            if (!Submits.setSwapchainParameters(device, window, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, sdlMode)) {
                 LOG.warn("Failed to set present mode {}: {}", candidate, SDLError.SDL_GetError());
                 continue;
             }

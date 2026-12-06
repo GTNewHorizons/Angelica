@@ -17,6 +17,7 @@ import com.gtnewhorizons.angelica.sdlgpu.resource.UploadArena;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
@@ -232,7 +233,7 @@ public final class FrameManager {
         if (globalSyncAtNextBeginFrame) {
             globalSyncAtNextBeginFrame = false;
             Tracy.beginZone(Z_SDL_FENCE_WAIT);
-            try { SDL_WaitForGPUIdle(device.getDevice()); }
+            try { Submits.waitIdle(device.getDevice()); }
             finally { Tracy.endZone(); }
         }
 
@@ -756,7 +757,7 @@ public final class FrameManager {
             if (sync) {
                 f.syncOnNextFlush = false;
                 Tracy.beginZone(Z_SDL_FENCE_WAIT);
-                try { SDL_WaitForGPUIdle(device.getDevice()); }
+                try { Submits.waitIdle(device.getDevice()); }
                 finally { Tracy.endZone(); }
             }
             return;
@@ -782,7 +783,7 @@ public final class FrameManager {
         if (sync) {
             f.syncOnNextFlush = false;
             Tracy.beginZone(Z_SDL_FENCE_WAIT);
-            try { SDL_WaitForGPUIdle(device.getDevice()); }
+            try { Submits.waitIdle(device.getDevice()); }
             finally { Tracy.endZone(); }
         }
     }
@@ -932,6 +933,7 @@ public final class FrameManager {
     }
 
     private final FrameState windowFrame = new FrameState();
+    private final LongArrayFIFOQueue presentFences = new LongArrayFIFOQueue();
 
     public FrameState windowFrame() {
         return windowFrame;
@@ -1008,6 +1010,8 @@ public final class FrameManager {
         final long cb = SDL_AcquireGPUCommandBuffer(device.getDevice());
         if (cb == 0) return false;
 
+        final boolean fenceWorkaround = Submits.fenceWorkaround();
+        final long prevPresentFence = fenceWorkaround && presentFences.size() >= Device.framesInFlight() ? presentFences.dequeueLong() : 0;
         final long t0 = System.nanoTime();
         final long tex;
         final int w;
@@ -1024,7 +1028,8 @@ public final class FrameManager {
         BackendManager.RENDER_BACKEND.recordGpuWait(t1 - t0);
         noteGpuWait(f, t1 - t0);
 
-        if (!swapchainReady) {
+        if (!swapchainReady || (prevPresentFence != 0 && !Submits.flushCompleted(device.getDevice()))) {
+            if (prevPresentFence != 0) presentFences.enqueueFirst(prevPresentFence);
             SDL_CancelGPUCommandBuffer(cb);
             f.swapchainUnavailable = true;
             notePresentSkip(f);
@@ -1040,6 +1045,7 @@ public final class FrameManager {
                 callOk = device.isFenceQueryInverted() ? SDL_WaitAndAcquireGPUSwapchainTexture(cb, window, pTexture, pWidth, pHeight) : SDL_AcquireGPUSwapchainTexture(cb, window, pTexture, pWidth, pHeight);
             } finally {
                 Tracy.endZone();
+                if (prevPresentFence != 0) Submits.releaseFence(device.getDevice(), prevPresentFence);
             }
             tex = pTexture.get(0);
             w = pWidth.get(0);
@@ -1071,7 +1077,15 @@ public final class FrameManager {
             nSDL_BlitGPUTexture(cb, info);
         }
 
-        if (!Submits.submit(cb)) {
+        final boolean submitted;
+        if (fenceWorkaround) {
+            final long fence = Submits.submitAndAcquireFence(cb);
+            submitted = fence != 0;
+            if (submitted) presentFences.enqueue(fence);
+        } else {
+            submitted = Submits.submit(cb);
+        }
+        if (!submitted) {
             device.reportGpuFailure("submit present blit");
             return false;
         }
@@ -1079,6 +1093,10 @@ public final class FrameManager {
         f.presentedThisFrame = true;
         if (afterPresent != null) afterPresent.run();
         return true;
+    }
+
+    public void releasePresentFences() {
+        while (!presentFences.isEmpty()) Submits.releaseFence(device.getDevice(), presentFences.dequeueLong());
     }
 
     private static void writeBlitRegion(long region, long texture, int w, int h) {
