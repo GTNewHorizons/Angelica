@@ -2,6 +2,7 @@ package net.coderbot.iris.shaderpack.preprocessor;
 
 import com.gtnewhorizons.angelica.glsm.shader.ShaderDiskCache;
 import net.coderbot.iris.shaderpack.StringPair;
+import net.coderbot.iris.shaderpack.option.RealtimeSettings;
 import org.jetbrains.annotations.Nullable;
 
 /** Disk cache of preprocessor output, keyed on the input and every macro handed to the preprocessor. */
@@ -14,8 +15,8 @@ final class PreprocessedSourceCache {
     }
 
     @Nullable
-    static ShaderDiskCache.Key key(String kind, byte[] contentHash, Iterable<StringPair> defines) {
-        return ShaderDiskCache.isEnabled() ? withDefines(ShaderDiskCache.key("iris-preprocess").str(kind).bytes(contentHash), defines) : null;
+    static ShaderDiskCache.Key key(String kind, byte[] contentHash, Iterable<StringPair> defines, RealtimeSettings realtime) {
+        return ShaderDiskCache.isEnabled() ? withDefines(ShaderDiskCache.key("iris-preprocess").str(kind).bytes(contentHash), defines).sortedStrs(realtime.signature()) : null;
     }
 
     private static ShaderDiskCache.Key withDefines(ShaderDiskCache.Key key, Iterable<StringPair> defines) {

@@ -15,6 +15,7 @@ import net.coderbot.iris.gui.element.widget.AbstractElementWidget;
 import net.coderbot.iris.gui.element.widget.CommentedElementWidget;
 import net.coderbot.iris.gui.element.widget.IrisButton;
 import net.coderbot.iris.gui.element.widget.IrisImageButton;
+import net.coderbot.iris.gui.element.widget.SliderElementWidget;
 import net.coderbot.iris.shaderpack.ShaderPack;
 import net.irisshaders.iris.api.v0.IrisApi;
 import net.minecraft.client.gui.FontRenderer;
@@ -52,6 +53,9 @@ import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
 public class ShaderPackScreen extends GuiScreen implements HudHideable {
+    @Nullable private SliderElementWidget draggedButton;
+    @Nullable private Runnable mouseReleaseAction;
+
     /**
      * Queue rendering to happen on top of all elements. Useful for tooltips or dialogs.
      */
@@ -130,6 +134,14 @@ public class ShaderPackScreen extends GuiScreen implements HudHideable {
         return this.optionMenuOpen && this.shaderOptionList != null && this.shaderOptionList.isSearchModeActive();
     }
 
+    public void setDraggedButton(@Nullable SliderElementWidget draggedButton) {
+        this.draggedButton = draggedButton;
+    }
+
+    public void runOnNextMouseRelease(Runnable action) {
+        this.mouseReleaseAction = action;
+    }
+
     @Override
     public void drawScreen(int mouseX, int mouseY, float delta) {
         GLSMAttribStack.glPushAttrib(GL11.GL_COLOR_BUFFER_BIT);
@@ -140,6 +152,11 @@ public class ShaderPackScreen extends GuiScreen implements HudHideable {
             }
 
             handleDroppedFiles();
+
+            if (this.draggedButton != null) {
+                this.draggedButton.drawDragged(mouseX, mouseY, delta);
+                return;
+            }
 
             if (this.mc.theWorld == null) {
                 super.drawDefaultBackground();
@@ -369,6 +386,18 @@ public class ShaderPackScreen extends GuiScreen implements HudHideable {
         }
         if(!handled) {
             super.mouseMovedOrUp(mouseX, mouseY, state);
+        }
+        if (state != -1) {
+            finishDrag();
+        }
+    }
+
+    private void finishDrag() {
+        this.draggedButton = null;
+        final Runnable action = this.mouseReleaseAction;
+        this.mouseReleaseAction = null;
+        if (action != null) {
+            action.run();
         }
     }
 
@@ -607,6 +636,8 @@ public class ShaderPackScreen extends GuiScreen implements HudHideable {
     }
 
     public void onClose() {
+        finishDrag();
+
         if (this.shaderOptionList != null) {
             this.shaderOptionList.disableSearchModeAndRebuild();
         }
@@ -622,6 +653,15 @@ public class ShaderPackScreen extends GuiScreen implements HudHideable {
 
     @Override
     public void onGuiClosed() {
+        final SliderElementWidget dragged = this.draggedButton;
+        if (dragged != null) {
+            this.draggedButton = null;
+            this.mouseReleaseAction = null;
+            dragged.commitDragOnClose();
+        } else {
+            finishDrag();
+        }
+
         BackendManager.RENDER_BACKEND.stopFileDrop();
 
         if (this.shaderPackList != null) {

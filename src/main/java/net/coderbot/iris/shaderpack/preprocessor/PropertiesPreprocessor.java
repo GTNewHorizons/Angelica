@@ -3,6 +3,7 @@ package net.coderbot.iris.shaderpack.preprocessor;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderDiskCache;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.shaderpack.StringPair;
+import net.coderbot.iris.shaderpack.option.RealtimeSettings;
 import net.coderbot.iris.shaderpack.option.ShaderPackOptions;
 import org.anarres.cpp.Feature;
 import org.anarres.cpp.LexerException;
@@ -18,16 +19,25 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
 
 public class PropertiesPreprocessor {
 	// Derived from ShaderProcessor.glslPreprocessSource, which is derived from GlShader from Canvas, licenced under LGPL
 	public static String preprocessSource(String source, ShaderPackOptions shaderPackOptions, Iterable<StringPair> environmentDefines) {
+		return preprocessSource(source, shaderPackOptions, environmentDefines, RealtimeSettings.NONE);
+	}
+
+	public static String preprocessSource(String source, ShaderPackOptions shaderPackOptions, Iterable<StringPair> environmentDefines, RealtimeSettings realtime) {
 		if (source.contains(PropertyCollectingListener.PROPERTY_MARKER) || source.contains("IRIS_PASSTHROUGHBACKSLASH")) {
 			throw new RuntimeException("Some shader author is trying to exploit internal Iris implementation details, stop!");
 		}
 
 		final List<String> booleanValues = getBooleanValues(shaderPackOptions);
 		final Map<String, String> stringValues = getStringValues(shaderPackOptions);
+		if (!realtime.isEmpty()) {
+			stringValues.replaceAll((name, value) -> Objects.requireNonNullElse(realtime.sourceValue(name), value));
+		}
 
 		final List<StringPair> macros = new ArrayList<>();
 		for (String value : booleanValues) macros.add(new StringPair(value, ""));
@@ -140,15 +150,20 @@ public class PropertiesPreprocessor {
 		return out.append('\n').toString();
 	}
 
-	private static String cleanLine(String line) {
-		if (line.startsWith("#")) {
-			for (String prefix : DIRECTIVE_PREFIXES) {
-				if (line.startsWith(prefix)) {
-					return line;
-				}
-			}
-			return "";
+	public static String directiveLines(String source) {
+		return source.lines().map(String::trim).map(line -> isDirective(line) ? line : "").collect(Collectors.joining("\n", "", "\n"));
+	}
+
+	private static boolean isDirective(String line) {
+		if (!line.startsWith("#")) return false;
+		for (String prefix : DIRECTIVE_PREFIXES) {
+			if (line.startsWith(prefix)) return true;
 		}
+		return false;
+	}
+
+	private static String cleanLine(String line) {
+		if (line.startsWith("#")) return isDirective(line) ? line : "";
 		// In PropertyCollectingListener we suppress "unknown preprocessor directive errors" and
 		// assume the line to be a comment, since in .properties files `#` also functions as a comment
 		// marker.

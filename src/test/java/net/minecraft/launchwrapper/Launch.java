@@ -11,5 +11,6 @@ public class Launch {
 
     static {
         blackboard.put("lwjgl3ify:rfb-booted", Boolean.FALSE);
+        blackboard.put("fml.deobfuscatedEnvironment", Boolean.FALSE);
     }
 }

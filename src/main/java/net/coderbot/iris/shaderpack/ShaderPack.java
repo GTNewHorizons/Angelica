@@ -22,12 +22,14 @@ import net.coderbot.iris.shaderpack.include.IncludeGraph;
 import net.coderbot.iris.shaderpack.include.IncludeProcessor;
 import net.coderbot.iris.shaderpack.include.ShaderPackSourceNames;
 import net.coderbot.iris.shaderpack.option.ProfileSet;
+import net.coderbot.iris.shaderpack.option.RealtimeSettings;
 import net.coderbot.iris.shaderpack.option.ShaderPackOptions;
 import net.coderbot.iris.shaderpack.option.menu.OptionMenuContainer;
 import net.coderbot.iris.shaderpack.option.values.MutableOptionValues;
 import net.coderbot.iris.shaderpack.option.values.OptionValues;
 import net.coderbot.iris.shaderpack.parsing.BooleanParser;
 import net.coderbot.iris.shaderpack.preprocessor.JcppProcessor;
+import net.coderbot.iris.shaderpack.preprocessor.PropertiesPreprocessor;
 import net.coderbot.iris.shaderpack.texture.CustomTextureData;
 import net.coderbot.iris.shaderpack.texture.TextureFilteringData;
 import net.coderbot.iris.shaderpack.texture.TextureStage;
@@ -229,7 +231,21 @@ public class ShaderPack {
 		}
 
 		// Discover, merge, and apply shader pack options
-		this.shaderPackOptions = new ShaderPackOptions(graph, changedConfigs);
+		final String shadersPropertiesSource = readProperties(root, "shaders.properties");
+		final Properties realtimeProperties = loadPreprocessedPropertiesFile(root, RealtimeSettings.FILE_NAME, environmentDefines).orElseGet(Properties::new);
+		final Map<String, String> propertiesSources = new LinkedHashMap<>();
+		if (shadersPropertiesSource != null) {
+			propertiesSources.put("shaders.properties", shadersPropertiesSource);
+		}
+		if (!realtimeProperties.isEmpty()) {
+			for (String name : List.of("block.properties", "item.properties", "entity.properties")) {
+				final String source = readProperties(root, name);
+				if (source != null) {
+					propertiesSources.put(name, source);
+				}
+			}
+		}
+		this.shaderPackOptions = new ShaderPackOptions(graph, changedConfigs, realtimeProperties, propertiesSources);
 		graph = this.shaderPackOptions.getIncludes();
 
 		final boolean hasLegacyIdSection = IdMap.detectLegacySection(root);
@@ -259,7 +275,7 @@ public class ShaderPack {
 			.map(p -> p.getKey() + "=" + p.getValue())
 			.collect(Collectors.joining(", ")));
 
-		this.shaderProperties = Optional.ofNullable(readProperties(root, "shaders.properties"))
+		this.shaderProperties = Optional.ofNullable(shadersPropertiesSource)
 				.map(source -> new ShaderProperties(source, shaderPackOptions, finalEnvironmentDefines))
 				.orElseGet(ShaderProperties::empty);
 
@@ -312,6 +328,7 @@ public class ShaderPack {
 
 		// Set up our source provider for creating ProgramSets
 		Iterable<StringPair> finalEnvironmentDefines1 = finalEnvironmentDefines;
+		final RealtimeSettings realtimeSettings = options.getRealtimeSettings();
 		this.sourceProvider = (path) -> {
 			String pathString = path.getPathString();
 			// Removes the first "/" in the path if present, and the file
@@ -351,7 +368,7 @@ public class ShaderPack {
 
 				// Apply shader pack workarounds for version compatibility (before preprocessing)
 				return ShaderPackWorkarounds.apply(builder.toString());
-			}, finalEnvironmentDefines1);
+			}, finalEnvironmentDefines1, realtimeSettings);
 		};
 
 		final AbsolutePackPath rootDirectory = AbsolutePackPath.fromAbsolutePath("/");
@@ -433,7 +450,15 @@ public class ShaderPack {
 
     // TODO: Copy-paste from IdMap, find a way to deduplicate this
 	private static Optional<Properties> loadPropertiesFile(Path shaderPath, String name) {
-		String fileContents = readProperties(shaderPath, name);
+		return parseProperties(shaderPath, name, readProperties(shaderPath, name));
+	}
+
+	private static Optional<Properties> loadPreprocessedPropertiesFile(Path shaderPath, String name, Iterable<StringPair> environmentDefines) {
+		final String fileContents = readProperties(shaderPath, name);
+		return parseProperties(shaderPath, name, fileContents == null ? null : PropertiesPreprocessor.preprocessSource(fileContents, environmentDefines));
+	}
+
+	private static Optional<Properties> parseProperties(Path shaderPath, String name, String fileContents) {
 		if (fileContents == null) {
 			return Optional.empty();
 		}

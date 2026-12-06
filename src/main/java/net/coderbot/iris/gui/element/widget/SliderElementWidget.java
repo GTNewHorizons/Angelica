@@ -1,5 +1,6 @@
 package net.coderbot.iris.gui.element.widget;
 
+import net.coderbot.iris.Iris;
 import net.coderbot.iris.gui.GuiUtil;
 import net.coderbot.iris.shaderpack.option.menu.OptionMenuStringOptionElement;
 import net.minecraft.client.Minecraft;
@@ -12,6 +13,7 @@ public class SliderElementWidget extends StringElementWidget {
 	private static final int ACTIVE_SLIDER_WIDTH = 6;
 
 	private boolean mouseDown = false;
+	private int lastX, lastY, lastWidth, lastHeight;
 
 	public SliderElementWidget(OptionMenuStringOptionElement element) {
 		super(element);
@@ -21,7 +23,12 @@ public class SliderElementWidget extends StringElementWidget {
 	public void drawScreen(int x, int y, int width, int height, int mouseX, int mouseY, float tickDelta, boolean hovered) {
 		this.updateRenderParams(width, 35);
 
-		if (!hovered) {
+		this.lastX = x;
+		this.lastY = y;
+		this.lastWidth = width;
+		this.lastHeight = height;
+
+		if (!hovered && !mouseDown) {
 			this.renderOptionWithValue(x, y, width, height, false, (float)valueIndex / (valueCount - 1), PREVIEW_SLIDER_WIDTH);
 		} else {
 			this.renderSlider(x, y, width, height, mouseX, mouseY, tickDelta);
@@ -33,14 +40,13 @@ public class SliderElementWidget extends StringElementWidget {
 			renderTooltip(this.unmodifiedLabel, mouseX, mouseY, hovered);
 		}
 
-		if (this.mouseDown) {
-			// Release if the mouse went off the slider
-			if (!hovered) {
-				this.onReleased();
-			}
-
+		if (mouseDown) {
 			whileDragging(x, width, mouseX);
 		}
+	}
+
+	public void drawDragged(int mouseX, int mouseY, float tickDelta) {
+		this.drawScreen(lastX, lastY, lastWidth, lastHeight, mouseX, mouseY, tickDelta, false);
 	}
 
 	private void renderSlider(int x, int y, int width, int height, int mouseX, int mouseY, float tickDelta) {
@@ -72,6 +78,7 @@ public class SliderElementWidget extends StringElementWidget {
 			this.valueIndex = newValueIndex;
 
 			this.updateLabels();
+			this.applyRealtime(false);
 		}
 	}
 
@@ -82,6 +89,13 @@ public class SliderElementWidget extends StringElementWidget {
 		this.navigation.refresh();
 
 		GuiUtil.playButtonClickSound();
+	}
+
+	public void commitDragOnClose() {
+		mouseDown = false;
+		if (!applyRealtime(true) && isValueModified()) {
+			Iris.getShaderPackOptionQueue().put(this.option.getName(), getValue());
+		}
 	}
 
 	@Override
@@ -97,6 +111,14 @@ public class SliderElementWidget extends StringElementWidget {
 			}
 
 			mouseDown = true;
+			if (isRealtime() && Minecraft.getMinecraft().theWorld != null) {
+				this.screen.setDraggedButton(this);
+			}
+			this.screen.runOnNextMouseRelease(() -> {
+				if (mouseDown) {
+					onReleased();
+				}
+			});
 			GuiUtil.playButtonClickSound();
 
 			return true;
@@ -108,7 +130,7 @@ public class SliderElementWidget extends StringElementWidget {
 
 	@Override
 	public boolean mouseReleased(double mx, double my, int button) {
-		if (button == 0 && this.mouseDown) {
+		if (button == 0 && mouseDown) {
 			this.onReleased();
 
 			return true;
