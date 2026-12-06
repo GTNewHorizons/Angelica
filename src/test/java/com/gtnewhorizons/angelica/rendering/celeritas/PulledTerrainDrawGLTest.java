@@ -64,7 +64,7 @@ class PulledTerrainDrawGLTest {
     private static final int LIGHT_UNIT = 1;
     private static final ChunkVertexType TYPE = ChunkMeshFormats.QUAD_RELATIVE;
     private static final int RECORD_BYTES = TYPE.getLayout().bytesPerPrimitive(QuadPrimitiveType.TRIANGULATED);
-    private static final Material MATERIAL = new Material(new TerrainRenderPass("pulled_draw", null, false, false, false, false, ChunkMeshFormats.VANILLA_LIKE, QuadPrimitiveType.TRIANGULATED, Map.of()), AlphaCutoffParameter.ZERO, true);
+    private static final Material MATERIAL = new Material(new TerrainRenderPass("pulled_draw", null, false, false, false, false, 0, ChunkMeshFormats.VANILLA_LIKE, QuadPrimitiveType.TRIANGULATED, Map.of()), AlphaCutoffParameter.ZERO, true);
     private static final float[] IDENTITY = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
 
     private static final String PACK_VERTEX = """

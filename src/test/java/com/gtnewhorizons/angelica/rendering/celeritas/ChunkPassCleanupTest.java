@@ -55,7 +55,7 @@ class ChunkPassCleanupTest {
         final ChunkShaderInterface shader = mock(ChunkShaderInterface.class);
         final GlProgram<?> program = mock(GlProgram.class);
         final TerrainRenderPass pass = spy(new TerrainRenderPass("cleanup", TerrainRenderPass.PipelineState.DEFAULT,
-            false, false, false, false, ChunkMeshFormats.VANILLA_LIKE, QuadPrimitiveType.TRIANGULATED, Map.of()));
+            false, false, false, false, 0, ChunkMeshFormats.VANILLA_LIKE, QuadPrimitiveType.TRIANGULATED, Map.of()));
         final Material material = new Material(pass, AlphaCutoffParameter.ZERO, false);
         final RenderPassConfiguration<String> config = new RenderPassConfiguration<>(
             Map.of("solid", material), Map.of("solid", List.of(pass)), material, material, material, TerrainSampling.NATIVE);
@@ -109,7 +109,7 @@ class ChunkPassCleanupTest {
         final SectionRenderDataStorage.BatchCacheParams params = new SectionRenderDataStorage.BatchCacheParams(false, null);
         Reflect.set(culler, "computeActiveThisPass", true);
         Reflect.set(culler, "indirectBufferBound", true);
-        when(storage.getCachedMultiDrawBatch(params)).thenReturn(cpuBatch);
+        when(storage.getCachedMultiDrawBatch(null, params)).thenReturn(cpuBatch);
         when(cpuBatch.isValidFor(list.getSectionsWithGeometry(), 0, 0, 0, 0)).thenReturn(true);
         final AngelicaChunkRenderer renderer = Reflect.allocate(AngelicaChunkRenderer.class);
         Reflect.set(renderer, "culler", culler);
