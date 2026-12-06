@@ -330,7 +330,7 @@ public final class ModelPartBatcher {
     }
 
     void queueShadows() {
-        if (active && mode == Mode.BLOCK_ENTITIES && !shadow) shadows.flush(activeSource);
+        if (active && mode == Mode.BLOCK_ENTITIES && !shadow) shadows.flush(activeSource, shaderPipeline != null);
     }
 
     void drawOpaque() {
@@ -377,7 +377,7 @@ public final class ModelPartBatcher {
             if (wrapEntities) GbufferPrograms.beginEntities();
             else if (inEntityLoop) GbufferPrograms.onEntityRenderBoundary();
             try {
-                shadows.flush(activeSource);
+                shadows.flush(activeSource, shaderPipeline != null);
                 drawBatches(hold);
             } finally {
                 if (wrapEntities) GbufferPrograms.endEntities();

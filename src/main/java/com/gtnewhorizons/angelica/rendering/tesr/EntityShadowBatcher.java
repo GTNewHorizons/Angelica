@@ -10,11 +10,14 @@ import com.gtnewhorizons.angelica.glsm.GLSMMatrices;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMConfig;
 import com.gtnewhorizons.angelica.shadercompat.ShaderGlint;
 import net.coderbot.batchedentityrendering.impl.AngelicaBufferSource;
+import net.coderbot.batchedentityrendering.impl.AngelicaBufferSource.GroupIdKind;
 import net.coderbot.batchedentityrendering.impl.SegmentedBufferBuilder;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.layer.PassOverride;
 import net.coderbot.iris.pipeline.PipelineManager;
 import net.coderbot.iris.pipeline.WorldRenderingPipeline;
+import net.coderbot.iris.shaderpack.materialmap.NamespacedId;
+import net.coderbot.iris.uniforms.CapturedRenderingState;
 import net.coderbot.iris.vertices.NormI8;
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
@@ -28,9 +31,10 @@ import org.lwjgl.opengl.GL11;
 
 import java.util.Arrays;
 
-final class EntityShadowBatcher {
+public final class EntityShadowBatcher {
 
     private static final ResourceLocation SHADOW_TEXTURE = new ResourceLocation("textures/misc/shadow.png");
+    public static final NamespacedId ENTITY_SHADOW = new NamespacedId("minecraft", "entity_shadow");
     private static final int PACKED_UP = NormI8.pack(0f, 1f, 0f, 0f);
 
     private static final int INITIAL_QUADS = 256;
@@ -114,15 +118,25 @@ final class EntityShadowBatcher {
         return true;
     }
 
-    void flush(AngelicaBufferSource source) {
+    void flush(AngelicaBufferSource source, boolean piped) {
         if (count == 0) {
             mvCount = 0;
             return;
         }
-        final SegmentedBufferBuilder builder = source.getBuffer(layer(), 0);
-        for (int i = 0; i < count; i++) {
-            ShadowQuadMath.expand(packedScratch, records, i * ShadowQuadMath.RECORD_SIZE, PACKED_UP);
-            builder.addPackedVertices(packedScratch, 4, mvs[recordMv[i]], scratch);
+        final CapturedRenderingState state = CapturedRenderingState.INSTANCE;
+        if (piped) {
+            state.pushCurrentEntityAndItem();
+            state.setCurrentNamedEntity(ENTITY_SHADOW);
+        }
+        try {
+            final int group = piped && source.effectiveIdKind() == GroupIdKind.ENTITY ? state.getCurrentRenderedEntity() : 0;
+            final SegmentedBufferBuilder builder = source.getBuffer(layer(), group);
+            for (int i = 0; i < count; i++) {
+                ShadowQuadMath.expand(packedScratch, records, i * ShadowQuadMath.RECORD_SIZE, PACKED_UP);
+                builder.addPackedVertices(packedScratch, 4, mvs[recordMv[i]], scratch);
+            }
+        } finally {
+            if (piped) state.popCurrentEntityAndItem();
         }
         draws++;
         quads += count;
