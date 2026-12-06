@@ -18,7 +18,7 @@ import com.gtnewhorizons.angelica.glsm.GLSMRasterizer;
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
 import com.gtnewhorizons.angelica.rendering.RenderRegionKeys;
-import com.gtnewhorizons.angelica.rendering.celeritas.IndividualDrawBatch;
+import com.gtnewhorizons.angelica.rendering.celeritas.IndividualDraws;
 import org.embeddedt.embeddium.impl.gl.attribute.GlVertexAttribute;
 import org.embeddedt.embeddium.impl.gl.attribute.GlVertexAttributeBinding;
 import org.embeddedt.embeddium.impl.gl.attribute.GlVertexAttributeFormat;
@@ -33,7 +33,6 @@ import org.embeddedt.embeddium.impl.gl.tessellation.TessellationBinding;
 import org.embeddedt.embeddium.impl.gl.device.DirectMultiDrawBatch;
 import org.embeddedt.embeddium.impl.gl.device.IndirectMultiDrawBatch;
 import org.embeddedt.embeddium.impl.gl.device.MultiDrawBatch;
-import org.embeddedt.embeddium.impl.gl.device.MultiDrawBatchFactory;
 import org.embeddedt.embeddium.impl.render.chunk.region.RenderRegion;
 import org.embeddedt.embeddium.impl.render.viewport.CameraTransform;
 import org.joml.Matrix4f;
@@ -53,6 +52,7 @@ import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.IntFunction;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -421,27 +421,31 @@ class IndirectCullDrawParityTest {
         }
     }
 
-    private static void renderCpuBatches(Scene scene, int fbo, GlVertexArrayTessellation tessNonSorted, GlVertexArrayTessellation tessSorted, MultiDrawBatchFactory factory) {
+    private static void renderCpuBatches(Scene scene, int fbo, GlVertexArrayTessellation tessNonSorted, GlVertexArrayTessellation tessSorted, IntFunction<MultiDrawBatch> factory, boolean individual) {
         beginDrawing(fbo);
 
-        renderCpuPass(factory, tessNonSorted, 0, List.of(
+        renderCpuPass(factory, individual, tessNonSorted, 0, List.of(
                 scene.solid.subList(0, REGION1_SOLID_SECTIONS),
                 scene.solid.subList(REGION1_SOLID_SECTIONS, scene.solid.size())));
-        renderCpuPass(factory, tessNonSorted, 0, List.of(scene.cutout));
-        renderCpuPass(factory, tessSorted, 0xFFFFFFFF, List.of(scene.sorted));
+        renderCpuPass(factory, individual, tessNonSorted, 0, List.of(scene.cutout));
+        renderCpuPass(factory, individual, tessSorted, 0xFFFFFFFF, List.of(scene.sorted));
     }
 
-    private static void renderCpuPass(MultiDrawBatchFactory factory, GlVertexArrayTessellation tessellation, int indexPointerMask, List<List<Section>> regions) {
+    private static void renderCpuPass(IntFunction<MultiDrawBatch> factory, boolean individual, GlVertexArrayTessellation tessellation, int indexPointerMask, List<List<Section>> regions) {
         for (List<Section> region : regions) {
-            final MultiDrawBatch batch = factory.create(MultiDrawBatch.MAX_COMMAND_COUNT);
+            final MultiDrawBatch batch = factory.apply(MultiDrawBatch.MAX_COMMAND_COUNT);
             try {
                 for (Section section : region) {
                     pushSectionCommands(batch, section.srdAddress(), section.sliceMask, indexPointerMask);
                 }
                 batch.upload(commandList);
-                batch.execute(commandList, tessellation, GlPrimitiveType.TRIANGLES);
+                if (individual) {
+                    IndividualDraws.execute(commandList, (DirectMultiDrawBatch) batch, tessellation, GlPrimitiveType.TRIANGLES);
+                } else {
+                    batch.execute(commandList, tessellation, GlPrimitiveType.TRIANGLES);
+                }
             } finally {
-                batch.delete();
+                batch.delete(commandList);
             }
         }
     }
@@ -455,7 +459,7 @@ class IndirectCullDrawParityTest {
             batch.upload(commandList);
             batch.execute(commandList, tessellation, GlPrimitiveType.TRIANGLES);
         } finally {
-            batch.delete();
+            batch.delete(commandList);
         }
     }
 
@@ -575,9 +579,9 @@ class IndirectCullDrawParityTest {
         }
     }
 
-    private static void runCpuFactoryParity(MultiDrawBatchFactory other, String label) {
+    private static void runCpuFactoryParity(IntFunction<MultiDrawBatch> other, boolean individual, String label) {
         final Scene scene = buildScene();
-        final MultiDrawBatchFactory direct = DirectMultiDrawBatch::new;
+        final IntFunction<MultiDrawBatch> direct = DirectMultiDrawBatch::new;
 
         try {
             try (SceneRig rig = new SceneRig(scene);
@@ -585,15 +589,15 @@ class IndirectCullDrawParityTest {
                  Fbo otherFbo = new Fbo()) {
 
                 for (int frame = 1; frame <= 2; frame++) {
-                    renderCpuBatches(scene, directFbo.id, rig.tessNonSorted, rig.tessSorted, direct);
-                    renderCpuBatches(scene, otherFbo.id, rig.tessNonSorted, rig.tessSorted, other);
+                    renderCpuBatches(scene, directFbo.id, rig.tessNonSorted, rig.tessSorted, direct, false);
+                    renderCpuBatches(scene, otherFbo.id, rig.tessNonSorted, rig.tessSorted, other, individual);
                     assertDepthParity(directFbo.id, otherFbo.id, "frame " + frame + " (" + label + ")");
                 }
 
                 mutateFirstSolidSection(scene);
 
-                renderCpuBatches(scene, directFbo.id, rig.tessNonSorted, rig.tessSorted, direct);
-                renderCpuBatches(scene, otherFbo.id, rig.tessNonSorted, rig.tessSorted, other);
+                renderCpuBatches(scene, directFbo.id, rig.tessNonSorted, rig.tessSorted, direct, false);
+                renderCpuBatches(scene, otherFbo.id, rig.tessNonSorted, rig.tessSorted, other, individual);
                 assertDepthParity(directFbo.id, otherFbo.id, "frame 3 (" + label + ")");
             }
         } finally {
@@ -604,12 +608,12 @@ class IndirectCullDrawParityTest {
     @Test
     void cpuIndirectBatchMatchesDirectAcrossFrames() {
         assumeTrue(RenderSystem.supportsMultiDrawIndirect(), "multi-draw-indirect unsupported");
-        runCpuFactoryParity(IndirectMultiDrawBatch::new, "celeritas CPU indirect emitter");
+        runCpuFactoryParity(IndirectMultiDrawBatch::new, false, "celeritas CPU indirect emitter");
     }
 
     @Test
     void individualDrawBatchMatchesDirectAcrossFrames() {
-        runCpuFactoryParity(IndividualDrawBatch::new, "individual draw batch");
+        runCpuFactoryParity(DirectMultiDrawBatch::new, true, "individual draws");
     }
 
     @Test
@@ -634,7 +638,7 @@ class IndirectCullDrawParityTest {
 
             final RenderRegion region1 = RenderRegionKeys.create(0, 0, 0, 0);
             final RenderRegion region2 = RenderRegionKeys.create(0, 0, 0, 1);
-            final MultiDrawBatchFactory direct = DirectMultiDrawBatch::new;
+            final IntFunction<MultiDrawBatch> direct = DirectMultiDrawBatch::new;
 
             try {
                 try (SceneRig rig = new SceneRig(scene);
@@ -649,7 +653,7 @@ class IndirectCullDrawParityTest {
                     for (Section section : scene.sorted) metaUpdate(meta, section, local++);
 
                     for (int frame = 1; frame <= 2; frame++) {
-                        renderCpuBatches(scene, directFbo.id, rig.tessNonSorted, rig.tessSorted, direct);
+                        renderCpuBatches(scene, directFbo.id, rig.tessNonSorted, rig.tessSorted, direct, false);
                         renderGpu(scene, gpuFbo.id, rig.tessNonSorted, rig.tessSorted, gpu, region1, region2, "frame " + frame);
                         assertDepthParity(directFbo.id, gpuFbo.id, "frame " + frame + " (GPU-culled indirect emitter)");
                     }
@@ -657,7 +661,7 @@ class IndirectCullDrawParityTest {
                     mutateFirstSolidSection(scene);
                     metaUpdate(meta, scene.solid.get(0), 0);
 
-                    renderCpuBatches(scene, directFbo.id, rig.tessNonSorted, rig.tessSorted, direct);
+                    renderCpuBatches(scene, directFbo.id, rig.tessNonSorted, rig.tessSorted, direct, false);
                     renderGpu(scene, gpuFbo.id, rig.tessNonSorted, rig.tessSorted, gpu, region1, region2, "frame 3 (after section mesh update)");
                     assertDepthParity(directFbo.id, gpuFbo.id, "frame 3 (GPU-culled indirect emitter)");
                 }

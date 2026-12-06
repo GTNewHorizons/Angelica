@@ -7,6 +7,7 @@ import com.gtnewhorizons.angelica.mixins.interfaces.SectionRenderDataStorageRegi
 import com.gtnewhorizons.angelica.rendering.RenderRegionKeys;
 import com.gtnewhorizons.angelica.rendering.celeritas.AngelicaRenderPassConfiguration;
 import org.embeddedt.embeddium.impl.gl.arena.GlBufferArena;
+import org.embeddedt.embeddium.impl.gl.device.CommandList;
 import org.embeddedt.embeddium.impl.gl.util.VertexRange;
 import org.embeddedt.embeddium.impl.model.quad.properties.ModelQuadFacing;
 import org.embeddedt.embeddium.impl.render.chunk.ChunkRenderMatrices;
@@ -31,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
 
 @GLCoreTest
 class TerrainPassPreparationTest {
@@ -77,7 +79,7 @@ class TerrainPassPreparationTest {
         previous[2] = AngelicaRenderPassConfiguration.TRANSLUCENT_PASS;
         previousMode = GpuCulling.mode();
         for (int i = 0; i < 3; i++) {
-            passes[i] = new TerrainRenderPass("preparation" + i, null, false, i == 2, i == 2, false, ChunkMeshFormats.VANILLA_LIKE, QuadPrimitiveType.TRIANGULATED, Map.of());
+            passes[i] = new TerrainRenderPass("preparation" + i, null, false, i == 2, i == 2, false, 0, ChunkMeshFormats.VANILLA_LIKE, QuadPrimitiveType.TRIANGULATED, Map.of());
         }
         AngelicaRenderPassConfiguration.SOLID_PASS = passes[0];
         AngelicaRenderPassConfiguration.CUTOUT_MIPPED_PASS = passes[1];
@@ -103,7 +105,7 @@ class TerrainPassPreparationTest {
         if (gpu != null) gpu.delete();
         if (meta != null) meta.shutdown();
         if (nativeCuller != null) nativeCuller.shutdown();
-        for (Storage value : storage) if (value != null) value.delete();
+        for (Storage value : storage) if (value != null) value.delete(mock(CommandList.class));
         AngelicaRenderPassConfiguration.SOLID_PASS = previous[0];
         AngelicaRenderPassConfiguration.CUTOUT_MIPPED_PASS = previous[1];
         AngelicaRenderPassConfiguration.TRANSLUCENT_PASS = previous[2];
@@ -147,8 +149,8 @@ class TerrainPassPreparationTest {
 
     @SuppressWarnings("unchecked")
     private void useUnsortedTranslucentPass() {
-        storage[2].delete();
-        final TerrainRenderPass pass = new TerrainRenderPass("preparation2-unsorted", null, false, true, false, false, ChunkMeshFormats.VANILLA_LIKE, QuadPrimitiveType.TRIANGULATED, Map.of());
+        storage[2].delete(mock(CommandList.class));
+        final TerrainRenderPass pass = new TerrainRenderPass("preparation2-unsorted", null, false, true, false, false, 0, ChunkMeshFormats.VANILLA_LIKE, QuadPrimitiveType.TRIANGULATED, Map.of());
         final Storage newStorage = new Storage(false);
         passes[2] = pass;
         storage[2] = newStorage;
