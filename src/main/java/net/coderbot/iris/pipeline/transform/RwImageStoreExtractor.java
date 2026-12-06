@@ -59,9 +59,9 @@ public final class RwImageStoreExtractor {
 
     private RwImageStoreExtractor() {}
 
-    public static final int VG_VBUF_SSBO_BINDING = 9;
-    public static final int VG_RANGES_SSBO_BINDING = 10;
-    public static final int VG_REPLAY_VERTEX_BUFFER_BINDING = 9;
+    public static final int VG_VBUF_SSBO_BINDING = 16;
+    public static final int VG_RANGES_SSBO_BINDING = 17;
+    public static final int VG_REPLAY_VERTEX_BUFFER_BINDING = 16;
     public static final int VG_REPLAY_VERTEX_BUFFER_COUNT = 4;
     public static final int VG_REPLAY_INDEX_BUFFER_BINDING = VG_REPLAY_VERTEX_BUFFER_BINDING + VG_REPLAY_VERTEX_BUFFER_COUNT;
     private static final int STRIDE_BYTES = 48;

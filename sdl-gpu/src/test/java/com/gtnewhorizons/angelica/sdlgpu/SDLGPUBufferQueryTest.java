@@ -73,6 +73,12 @@ class SDLGPUBufferQueryTest {
     }
 
     @Test
+    void shaderStorageBindingsCoverShaderpackSlots() {
+        final SDLGPURenderBackend backend = new SDLGPURenderBackend();
+        assertEquals(13, backend.getInteger(GL43.GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS), "shaderpack bufferObject.0-12 must fit under GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS");
+    }
+
+    @Test
     void nonLimitPnamesAreNotClaimed() {
         final SDLGPURenderBackend backend = new SDLGPURenderBackend();
         assertEquals(-1, backend.deviceLimit(GL11.GL_DRAW_BUFFER));

@@ -28,7 +28,7 @@ public class ShaderStorageBufferHolder {
 					throw new OutOfVideoMemoryError("We only have " + toMib(RenderSystem.getVRAM()) + "MiB of RAM to work with, but the pack is requesting " + bufferInfo.size() + "! Can't continue.");
 				}
 
-				if (index > SamplerLimits.get().getMaxShaderStorageUnits()) {
+				if (index >= SamplerLimits.get().getMaxShaderStorageUnits()) {
 					throw new IllegalStateException("We don't have enough SSBO units??? (index: " + index + ", max: " + SamplerLimits.get().getMaxShaderStorageUnits());
 				}
 

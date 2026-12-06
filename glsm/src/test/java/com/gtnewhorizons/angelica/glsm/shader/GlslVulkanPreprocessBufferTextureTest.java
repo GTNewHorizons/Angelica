@@ -37,8 +37,8 @@ class GlslVulkanPreprocessBufferTextureTest {
                 void main() { color = vec4(texelFetch(a, 0).r + texelFetch(b, 1).r); }
                 """, """
                 #version 330 core
-                layout(std430, binding = 16) readonly buffer _AngelicaTbo_0_a { uint _angelica_tbo_a[]; };
-                layout(std430, binding = 17) readonly buffer _AngelicaTbo_1_b { uint _angelica_tbo_b[]; };
+                layout(std430, binding = 32) readonly buffer _AngelicaTbo_0_a { uint _angelica_tbo_a[]; };
+                layout(std430, binding = 33) readonly buffer _AngelicaTbo_1_b { uint _angelica_tbo_b[]; };
                 out vec4 color;
                 void main() { color = vec4(uvec4(_angelica_tbo_a[0], 0u, 0u, 1u).r + uvec4(_angelica_tbo_b[1], 0u, 0u, 1u).r); }
                 """));
