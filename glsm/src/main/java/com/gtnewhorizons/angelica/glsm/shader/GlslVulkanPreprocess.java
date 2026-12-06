@@ -49,7 +49,7 @@ public final class GlslVulkanPreprocess {
 
     public static final String SAMPLERLESS_EXTENSION = "#extension GL_EXT_samplerless_texture_functions : require";
 
-    public static final int TBO_SLOT_BASE = 16;
+    public static final int TBO_SLOT_BASE = 32;
     public static final String BUFFER_TEXTURE_BLOCK_PREFIX = "_AngelicaTbo_";
     private static final String BUFFER_TEXTURE_ARRAY_PREFIX = "_angelica_tbo_";
     public static final String BUFFER_TEXTURE_TYPE = "usamplerBuffer";

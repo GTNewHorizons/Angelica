@@ -763,8 +763,8 @@ public class ShaderProperties {
 		try {
 			final int index = Integer.parseInt(indexStr);
 
-			if (index > 8) {
-				Iris.logger.error("SSBO index " + index + " exceeds maximum of 8, buffers 9+ are reserved");
+			if (index > 12) {
+				Iris.logger.error("SSBO index " + index + " exceeds maximum of 12, buffers 13+ are reserved");
 				return;
 			}
 

@@ -43,10 +43,11 @@ public final class ContextState {
 
     public final Thread owner = Thread.currentThread();
 
-    public static final int MAX_INDEXED_BUFFERS = 16;
+    public static final int MAX_INDEXED_BUFFERS = 32;
     public static final int MAX_IMAGE_UNITS = 8;
     public static final int MAX_SAMPLERS = 16;
     public static final int MAX_STORAGE_BUFFERS_PER_STAGE = 8;
+    public static final int MAX_COMPUTE_WRITE_BUFFERS = 8;
     public static final int MAX_VERTEX_ATTRIBS = 16;
     public static final int MAX_COLOR_ATTACHMENTS = 8;
 

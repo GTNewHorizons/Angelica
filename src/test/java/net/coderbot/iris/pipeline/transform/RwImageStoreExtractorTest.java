@@ -2,6 +2,7 @@ package net.coderbot.iris.pipeline.transform;
 
 import com.gtnewhorizons.angelica.rendering.celeritas.iris.IrisExtendedChunkVertexType;
 import com.gtnewhorizons.angelica.rendering.celeritas.iris.IrisQuadRelativeChunkVertexType;
+import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager;
 import org.embeddedt.embeddium.impl.render.chunk.vertex.format.ChunkVertexType;
 import org.embeddedt.embeddium.impl.render.chunk.vertex.format.VertexFetchMode;
 import org.junit.jupiter.api.AfterEach;
@@ -111,7 +112,7 @@ class RwImageStoreExtractorTest {
     }
 
     @Test void compute_ssboBindingDoesNotCollideWithShaderpackSlots() {
-        assertTrue(RwImageStoreExtractor.VG_VBUF_SSBO_BINDING >= 9, "VG_VBUF_SSBO_BINDING must be >= 9 to avoid colliding with shaderpack buffer.N slots; got " + RwImageStoreExtractor.VG_VBUF_SSBO_BINDING);
+        assertTrue(RwImageStoreExtractor.VG_VBUF_SSBO_BINDING > ShaderManager.PER_FRAME_BLOCK_BINDING, "VG_VBUF_SSBO_BINDING must sit above shaderpack buffer.N slots 0-12 and the Angelica blocks at 14/15; got " + RwImageStoreExtractor.VG_VBUF_SSBO_BINDING);
     }
 
     @Test void compute_hoistsAttributeDependentGlobalInitializers() {
@@ -445,11 +446,11 @@ class RwImageStoreExtractorTest {
                 has("range count uniform", "uniform int _vg_rangeCount;"),
                 has("vertex total uniform", "uniform int _vg_vertexTotal;"),
                 has("invocation base uniform", "uniform int _vg_invocationBase;"),
-                has("ranges SSBO", "layout(std430, binding = 10) readonly buffer _VgRanges { uvec2 r[]; } _vg_ranges;"),
+                has("ranges SSBO", "layout(std430, binding = " + RwImageStoreExtractor.VG_RANGES_SSBO_BINDING + ") readonly buffer _VgRanges { uvec2 r[]; } _vg_ranges;"),
                 has("vertex id from the range table", "int id = int(_vg_ranges.r[_vg_lo].x + (_vg_g - _vg_ranges.r[_vg_lo].y));"),
                 lacks("no start vertex uniform", "_vg_startVertex"),
                 lacks("no vertex count uniform", "_vg_vertexCount"),
-                has("VBO SSBO binds at the dedicated voxelization slot, not 0..8 which shaderpacks claim via buffer.N",
+                has("VBO SSBO binds at the dedicated voxelization slot, not 0..12 which shaderpacks claim via buffer.N",
                     "layout(std430, binding = " + RwImageStoreExtractor.VG_VBUF_SSBO_BINDING + ") readonly buffer _VgVbuf"),
                 has("original main renamed", "_vg_body"),
                 lacksNorm("user-original main no longer named main", "void main ( ) { _vert_init"),

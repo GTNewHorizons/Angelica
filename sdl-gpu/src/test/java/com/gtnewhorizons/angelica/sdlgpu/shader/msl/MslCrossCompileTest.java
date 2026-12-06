@@ -179,7 +179,7 @@ class MslCrossCompileTest {
 
     // Mimics the shape of RwImageStoreExtractor's chunk-vertex compute output:
     //   - loose uniforms (consolidated by shaderc into a default UBO)
-    //   - readonly SSBO at binding 9 (_VgVbuf)
+    //   - readonly SSBO at binding 16 (_VgVbuf)
     //   - one iimage2D used by imageAtomicAdd (read+write)
     //   - one writeonly uimage3D used by imageStore only
     private static final String CHUNK_COMPUTE_WITH_ATOMIC_IMAGE_GLSL = """
@@ -191,8 +191,8 @@ class MslCrossCompileTest {
         uniform int _vg_rangeCount;
         uniform int _vg_vertexTotal;
         uniform int _vg_invocationBase;
-        layout(std430, binding = 9) readonly buffer _VgVbuf { uint data[]; } _vg_vbuf;
-        layout(std430, binding = 10) readonly buffer _VgRanges { uvec2 r[]; } _vg_ranges;
+        layout(std430, binding = 16) readonly buffer _VgVbuf { uint data[]; } _vg_vbuf;
+        layout(std430, binding = 17) readonly buffer _VgRanges { uvec2 r[]; } _vg_ranges;
         void main() {
             uint _vg_g = uint(_vg_invocationBase) + gl_GlobalInvocationID.x;
             if (_vg_g >= uint(_vg_vertexTotal)) return;
@@ -262,8 +262,8 @@ class MslCrossCompileTest {
         uniform int _vg_rangeCount;
         uniform int _vg_vertexTotal;
         uniform int _vg_invocationBase;
-        layout(std430, binding = 9) readonly buffer _VgVbuf { uint data[]; } _vg_vbuf;
-        layout(std430, binding = 10) readonly buffer _VgRanges { uvec2 r[]; } _vg_ranges;
+        layout(std430, binding = 16) readonly buffer _VgVbuf { uint data[]; } _vg_vbuf;
+        layout(std430, binding = 17) readonly buffer _VgRanges { uvec2 r[]; } _vg_ranges;
         void main() {
             { int _vg_prev = imageLoad(endcrystal_img, ivec2(0, 0)).x;
               imageStore(endcrystal_img, ivec2(0, 0), ivec4(_vg_prev + 1, 0, 0, 0)); }

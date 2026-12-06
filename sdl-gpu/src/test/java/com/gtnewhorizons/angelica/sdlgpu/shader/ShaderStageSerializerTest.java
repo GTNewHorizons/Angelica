@@ -52,7 +52,7 @@ class ShaderStageSerializerTest {
         layout(binding = 2, rgba8) readonly uniform image2D u_Img;
         layout(binding = 3) uniform sampler u_Smp;
         layout(binding = 4) uniform texture2D u_Tex;
-        layout(std430, binding = 17) readonly buffer _AngelicaTbo_1_u_Records { uint _angelica_tbo_u_Records[]; };
+        layout(std430, binding = 33) readonly buffer _AngelicaTbo_1_u_Records { uint _angelica_tbo_u_Records[]; };
         layout(location = 0) in vec2 v_TexCoord;
         layout(location = 1) in vec3 v_Color;
         layout(location = 0) out vec4 fragColor;

@@ -615,9 +615,7 @@ public final class ShaderManager {
         String overBudget = slotBudgetError("vertex", prog.vertexResources, prog.vertexImageIsMovedSampler);
         if (overBudget == null) overBudget = slotBudgetError("fragment", prog.fragmentResources, prog.fragmentImageIsMovedSampler);
         if (overBudget != null) {
-            LOG.error("Program {}: {}. Rejecting link.", program, overBudget);
-            prog.linked = false;
-            prog.infoLog = overBudget;
+            rejectLink(program, prog, overBudget);
             return;
         }
 
@@ -688,7 +686,29 @@ public final class ShaderManager {
             return stage + " shader reads " + counts.numStorageTextures() + " images and textures without a sampler but SDL_GPU binds at most "
                 + SamplerOverflow.TEXTURE_SLOTS + " per stage";
         }
+        if (counts.numStorageBuffers() > ContextState.MAX_STORAGE_BUFFERS_PER_STAGE) {
+            return stage + " shader reads " + counts.numStorageBuffers() + " storage buffers but SDL_GPU binds at most "
+                + ContextState.MAX_STORAGE_BUFFERS_PER_STAGE + " per stage";
+        }
         return null;
+    }
+
+    private static @Nullable String computeSlotBudgetError(StageReflection refl) {
+        if (refl.numReadonlyStorageBuffers() > ContextState.MAX_STORAGE_BUFFERS_PER_STAGE) {
+            return "compute shader reads " + refl.numReadonlyStorageBuffers() + " readonly storage buffers but SDL_GPU binds at most "
+                + ContextState.MAX_STORAGE_BUFFERS_PER_STAGE;
+        }
+        if (refl.numReadwriteStorageBuffers() > ContextState.MAX_COMPUTE_WRITE_BUFFERS) {
+            return "compute shader writes " + refl.numReadwriteStorageBuffers() + " storage buffers but SDL_GPU binds at most "
+                + ContextState.MAX_COMPUTE_WRITE_BUFFERS;
+        }
+        return null;
+    }
+
+    private static void rejectLink(int program, ProgramObject prog, String reason) {
+        LOG.error("Program {}: {}. Rejecting link.", program, reason);
+        prog.linked = false;
+        prog.infoLog = reason;
     }
 
     private void linkComputeProgram(int program, ProgramObject prog) {
@@ -707,6 +727,12 @@ public final class ShaderManager {
         if (!validateComputeBindingMap(prog.computeBindingMap, program, refl.bufferTextureNames())) {
             prog.linked = false;
             prog.infoLog = "Compute shader has out-of-range layout(binding=N); see prior log for details";
+            return;
+        }
+
+        final String computeOverBudget = computeSlotBudgetError(refl);
+        if (computeOverBudget != null) {
+            rejectLink(program, prog, computeOverBudget);
             return;
         }
 
