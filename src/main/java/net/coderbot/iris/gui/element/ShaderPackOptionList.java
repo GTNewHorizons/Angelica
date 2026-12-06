@@ -113,6 +113,7 @@ public class ShaderPackOptionList extends IrisGuiSlot {
 
 	public void rebuild() {
         this.entries.clear();
+		this.elementWidgets.clear();
         this.amountScrolled = 0;
 		OptionMenuConstructor.constructAndApplyToScreen(this.container, this.screen, this, navigation);
 	}

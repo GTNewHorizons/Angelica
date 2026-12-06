@@ -4,6 +4,7 @@ import net.coderbot.iris.Iris;
 import net.coderbot.iris.gui.GuiUtil;
 import net.coderbot.iris.gui.NavigationController;
 import net.coderbot.iris.gui.screen.ShaderPackScreen;
+import net.coderbot.iris.shaderpack.option.RealtimeSettings;
 import net.coderbot.iris.shaderpack.option.StringOption;
 import net.coderbot.iris.shaderpack.option.menu.OptionMenuStringOptionElement;
 
@@ -78,7 +79,40 @@ public class StringElementWidget extends BaseOptionElementWidget<OptionMenuStrin
 	}
 
 	protected void queue() {
+		if (this.applyRealtime(true)) {
+			return;
+		}
+
 		Iris.getShaderPackOptionQueue().put(this.option.getName(), this.getValue());
+
+		if (isRealtime() && isValueModified()) {
+			this.screen.applyChanges();
+		}
+	}
+
+	private RealtimeSettings getRealtimeSettings() {
+		return Iris.getCurrentPack().map(pack -> pack.getShaderPackOptions().getRealtimeSettings()).orElse(RealtimeSettings.NONE);
+	}
+
+	protected boolean isRealtime() {
+		return getRealtimeSettings().isRealtime(this.option.getName());
+	}
+
+	protected boolean applyRealtime(boolean save) {
+		final RealtimeSettings realtime = getRealtimeSettings();
+		if (!realtime.canApplyLive(this.option.getName(), this.getValue())) {
+			return false;
+		}
+
+		if (realtime.set(this.option.getName(), this.getValue())) {
+			this.appliedValue = this.getValue();
+
+			if (save) {
+				Iris.saveShaderPackConfig();
+			}
+		}
+
+		return true;
 	}
 
 	@Override

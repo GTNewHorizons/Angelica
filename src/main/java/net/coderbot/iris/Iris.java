@@ -527,15 +527,8 @@ public class Iris {
             RetainedPrograms.useConfiguration(packState);
             currentPack.activate();
 
-            final MutableOptionValues changedConfigsValues = currentPack.getShaderPackOptions().getOptionValues().mutableCopy();
-
-            // Store changed values from those currently in use by the shader pack
-            final Properties configsToSave = new Properties();
-            changedConfigsValues.getBooleanValues().forEach((k, v) -> configsToSave.setProperty(k, Boolean.toString(v)));
-            changedConfigsValues.getStringValues().forEach(configsToSave::setProperty);
-
-            tryUpdateConfigPropertiesFile(shaderPackConfigTxt, configsToSave);
-            currentPackSettings = irisConfig.shouldSaveCompiledShaders() ? describeSettings(name, shaderPackRoot, configsToSave, environmentDefines, true) : null;
+            final Properties configsToSave = saveShaderPackConfig(currentPack, shaderPackConfigTxt);
+            currentPackSettings = irisConfig.shouldSaveCompiledShaders() ? describeSettings(name, shaderPackRoot, currentPack.getShaderPackOptions().getRealtimeSettings().withSourceValues(configsToSave), environmentDefines, true) : null;
         } catch (Exception e) {
             logger.error("Failed to load the shaderpack \"{}\"!", name);
             logger.error("", e);
@@ -550,6 +543,23 @@ public class Iris {
         logger.info("Using shaderpack: " + name);
 
         return true;
+    }
+
+    public static void saveShaderPackConfig() {
+        if (currentPack != null) {
+            saveShaderPackConfig(currentPack, getShaderpacksDirectory().resolve(currentPackName + ".txt"));
+        }
+    }
+
+    private static Properties saveShaderPackConfig(ShaderPack pack, Path configTxt) {
+        final MutableOptionValues changedConfigsValues = pack.getShaderPackOptions().getOptionValues().mutableCopy();
+
+        final Properties configsToSave = new Properties();
+        changedConfigsValues.getBooleanValues().forEach((k, v) -> configsToSave.setProperty(k, Boolean.toString(v)));
+        changedConfigsValues.getStringValues().forEach(configsToSave::setProperty);
+
+        tryUpdateConfigPropertiesFile(configTxt, configsToSave);
+        return configsToSave;
     }
 
     private record PreparedPack(String settings, ShaderPack pack) {}

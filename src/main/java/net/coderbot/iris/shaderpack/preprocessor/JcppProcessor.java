@@ -2,26 +2,33 @@ package net.coderbot.iris.shaderpack.preprocessor;
 
 import com.gtnewhorizons.angelica.glsm.shader.ShaderDiskCache;
 import net.coderbot.iris.shaderpack.StringPair;
+import net.coderbot.iris.shaderpack.option.RealtimeSettings;
 import org.anarres.cpp.Feature;
 import org.anarres.cpp.LexerException;
 import org.anarres.cpp.Preprocessor;
 import org.anarres.cpp.StringLexerSource;
 import org.anarres.cpp.Token;
 
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.function.Supplier;
 
 public class JcppProcessor {
-	public static String glslPreprocessSource(byte[] contentHash, Supplier<String> source, Iterable<StringPair> environmentDefines) {
-		final ShaderDiskCache.Key cacheKey = PreprocessedSourceCache.key("glsl", contentHash, environmentDefines);
+	public static String glslPreprocessSource(byte[] contentHash, Supplier<String> source, Iterable<StringPair> environmentDefines, RealtimeSettings realtime) {
+		final ShaderDiskCache.Key cacheKey = PreprocessedSourceCache.key("glsl", contentHash, environmentDefines, realtime);
 		final String cached = PreprocessedSourceCache.get(cacheKey);
 		if (cached != null) return cached;
-		final String preprocessed = glslPreprocessSource(source.get(), environmentDefines);
+		final String preprocessed = glslPreprocessSource(source.get(), environmentDefines, realtime);
 		PreprocessedSourceCache.put(cacheKey, preprocessed);
 		return preprocessed;
 	}
 
 	// Derived from GlShader from Canvas, licenced under LGPL
 	public static String glslPreprocessSource(String source, Iterable<StringPair> environmentDefines) {
+		return glslPreprocessSource(source, environmentDefines, RealtimeSettings.NONE);
+	}
+
+	public static String glslPreprocessSource(String source, Iterable<StringPair> environmentDefines, RealtimeSettings realtime) {
 		if (source.contains(GlslCollectingListener.VERSION_MARKER)
 				|| source.contains(GlslCollectingListener.EXTENSION_MARKER)) {
 			throw new RuntimeException("Some shader author is trying to exploit internal Iris implementation details, stop!");
@@ -61,12 +68,16 @@ public class JcppProcessor {
 		pp.addFeature(Feature.KEEPCOMMENTS);
 
 		final StringBuilder builder = new StringBuilder();
+		final Set<String> realtimeUniforms = realtime.isEmpty() ? null : new LinkedHashSet<>();
 
 		try {
 			for (;;) {
 				final Token tok = pp.token();
 				if (tok == null) break;
 				if (tok.getType() == Token.EOF) break;
+				if (realtimeUniforms != null && tok.getType() == Token.IDENTIFIER && tok.getText().startsWith(RealtimeSettings.UNIFORM_PREFIX)) {
+					realtimeUniforms.add(tok.getText());
+				}
 				builder.append(tok.getText());
 			}
 		} catch (final Exception e) {
@@ -75,7 +86,7 @@ public class JcppProcessor {
 
 		builder.append("\n");
 
-		source = listener.collectLines() + builder;
+		source = listener.collectLines() + (realtimeUniforms == null ? "" : realtime.declarationsFor(realtimeUniforms)) + builder;
 
 		return source;
 	}

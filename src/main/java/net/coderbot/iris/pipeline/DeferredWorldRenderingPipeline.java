@@ -386,9 +386,10 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 				forcedShadowRenderDistanceChunks = OptionalInt.empty();
 			}
 
-	        this.customUniforms = programs.getPack().customUniforms.build(
-	            holder -> CommonUniforms.addNonDynamicUniforms(holder, programs.getPack().getIdMap(), programs.getPackDirectives(), this.updateNotifier)
-	        );
+	        this.customUniforms = programs.getPack().customUniforms.build(holder -> {
+	            CommonUniforms.addNonDynamicUniforms(holder, programs.getPack().getIdMap(), programs.getPackDirectives(), this.updateNotifier);
+	            programs.getPack().getShaderPackOptions().getRealtimeSettings().registerUniforms(holder);
+	        });
 
 			final var blockIdMaps = BlockMaterialMapping.createBlockIdMaps(
 				programs.getPack().getIdMap().getBlockProperties(),
