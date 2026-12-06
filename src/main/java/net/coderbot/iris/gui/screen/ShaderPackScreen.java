@@ -156,12 +156,6 @@ public class ShaderPackScreen extends GuiScreen implements HudHideable {
                 }
             }
 
-            if (hoveredElement != null) {
-                hoveredElementCommentTimer++;
-            } else {
-                hoveredElementCommentTimer = 0;
-            }
-
             super.drawScreen(mouseX, mouseY, delta);
 
             if (!this.guiHidden) {
@@ -328,6 +322,12 @@ public class ShaderPackScreen extends GuiScreen implements HudHideable {
     public void updateScreen() {
         super.updateScreen();
 
+        if (hoveredElement != null) {
+            hoveredElementCommentTimer++;
+        } else {
+            hoveredElementCommentTimer = 0;
+        }
+
         if (this.notificationDialogTimer > 0) {
             this.notificationDialogTimer--;
         } else if (this.notificationDialog != null) {
@@ -428,7 +428,9 @@ public class ShaderPackScreen extends GuiScreen implements HudHideable {
                 this.packOptionAvailability.put(Iris.getCurrentPackName(), currentPack.getMenuContainer().hasMenuElements());
             }
 
-            this.navigation = new NavigationController();
+            if (this.navigation == null) {
+                this.navigation = new NavigationController();
+            }
 
             if (this.shaderOptionList != null) {
                 this.shaderOptionList.applyShaderPack(currentPack);
@@ -497,7 +499,7 @@ public class ShaderPackScreen extends GuiScreen implements HudHideable {
                 this.guiHidden = false;
                 this.initGui();
                 return;
-            } else if (this.navigation != null && this.navigation.hasHistory()) {
+            } else if (this.optionMenuOpen && this.navigation != null && this.navigation.hasHistory()) {
                 this.navigation.back();
                 return;
             } else if (this.optionMenuOpen) {
@@ -505,6 +507,8 @@ public class ShaderPackScreen extends GuiScreen implements HudHideable {
                 this.initGui();
                 return;
             }
+            this.onClose();
+            return;
         }
         if (keyCode == Keyboard.KEY_F1 && this.mc.theWorld != null) {
             this.guiHidden = !this.guiHidden;
@@ -517,7 +521,6 @@ public class ShaderPackScreen extends GuiScreen implements HudHideable {
             }
             return;
         }
-        super.keyTyped(typedChar, keyCode);
     }
 
     public void displayNotification(String String) {
@@ -648,6 +651,7 @@ public class ShaderPackScreen extends GuiScreen implements HudHideable {
         // avoid possible undefined behavior from applying one pack's options to another pack
         if (!name.equals(Iris.getCurrentPackName())) {
             Iris.clearShaderPackOptionQueue();
+            this.navigation = null;
         }
 
         final boolean enabled = this.shaderPackList.getTopButtonRow().shadersEnabled;
