@@ -23,7 +23,12 @@ public final class VideoSettings {
         return Collections.unmodifiableList(BOOLEAN_OPTIONS);
     }
 
-    static void register(BooleanOption option) {
+    static synchronized void register(BooleanOption option) {
+        for (BooleanOption existing : BOOLEAN_OPTIONS) {
+            if (existing.getModId().equals(option.getModId()) && existing.getNameKey().equals(option.getNameKey())) {
+                throw new IllegalStateException("Video setting '" + option.getModId() + ":" + option.getNameKey() + "' already registered");
+            }
+        }
         BOOLEAN_OPTIONS.add(option);
     }
 }

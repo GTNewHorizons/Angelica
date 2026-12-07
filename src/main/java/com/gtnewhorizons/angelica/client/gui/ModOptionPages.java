@@ -30,9 +30,6 @@ public class ModOptionPages {
         ImmutableList.Builder<OptionGroup> groups = ImmutableList.builder();
         for (List<BooleanOption> options : byMod.values()) {
             Set<Runnable> saves = new LinkedHashSet<>();
-            for (BooleanOption option : options) {
-                saves.add(option.getSave());
-            }
             OptionStorage<Void> storage = new OptionStorage<Void>() {
                 @Override
                 public Void getData() {
@@ -46,6 +43,7 @@ public class ModOptionPages {
             };
             OptionGroup.Builder group = OptionGroup.createBuilder();
             for (BooleanOption option : options) {
+                saves.add(option.getSave());
                 group.add(OptionImpl.createBuilder(boolean.class, storage)
                     .setName(I18n.format(option.getNameKey()))
                     .setTooltip(I18n.format(option.getTooltipKey()))

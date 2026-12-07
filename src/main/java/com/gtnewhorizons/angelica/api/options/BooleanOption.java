@@ -50,7 +50,7 @@ public final class BooleanOption {
 
         private final String modId;
         private final String nameKey;
-        private String tooltipKey = "";
+        private String tooltipKey;
         private BooleanSupplier getter;
         private Consumer<Boolean> setter;
         private Runnable save = () -> {};
@@ -78,6 +78,7 @@ public final class BooleanOption {
 
         public BooleanOption register() {
             Objects.requireNonNull(this.getter, "binding must be set before register()");
+            Objects.requireNonNull(this.tooltipKey, "tooltip must be set before register()");
             BooleanOption option = new BooleanOption(this);
             VideoSettings.register(option);
             return option;
