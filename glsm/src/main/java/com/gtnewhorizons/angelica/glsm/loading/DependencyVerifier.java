@@ -1,6 +1,5 @@
 package com.gtnewhorizons.angelica.glsm.loading;
 
-import net.minecraft.launchwrapper.Launch;
 import org.apache.logging.log4j.Logger;
 
 import javax.swing.JOptionPane;
@@ -68,9 +67,8 @@ public final class DependencyVerifier {
             logger.fatal(message);
         } catch (Throwable ignored) {}
 
-        final int lwjgl3ifyMajor = ((Integer) Launch.blackboard.getOrDefault("lwjgl3ify:major-version", Integer.MIN_VALUE));
         try {
-            if (lwjgl3ifyMajor >= 3) {
+            if (Lwjgl3ifyVersion.hasSdlWindow()) {
                 sdlDialog.show(title, message);
             } else if (!GraphicsEnvironment.isHeadless()) {
                 JOptionPane.showMessageDialog(null, message, title, JOptionPane.ERROR_MESSAGE);

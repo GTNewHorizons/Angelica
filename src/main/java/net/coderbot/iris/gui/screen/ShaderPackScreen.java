@@ -3,8 +3,9 @@ package net.coderbot.iris.gui.screen;
 import com.gtnewhorizons.angelica.AngelicaMod;
 import com.gtnewhorizons.angelica.glsm.GLSMAttribStack;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
-import com.gtnewhorizons.angelica.glsm.backend.BackendManager;
+import com.gtnewhorizons.angelica.glsm.loading.Lwjgl3ifyVersion;
 import com.gtnewhorizons.angelica.glsm.shader.ProgramBinaryCache;
+import com.gtnewhorizons.angelica.lwjgl3.SdlFileDrop;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.gui.GuiUtil;
 import net.coderbot.iris.gui.NavigationController;
@@ -58,6 +59,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
 public class ShaderPackScreen extends GuiScreen implements HudHideable {
+    public static final boolean FILE_DROP = Lwjgl3ifyVersion.hasSdlWindow();
+
     @Nullable private SliderElementWidget draggedButton;
     @Nullable private Runnable mouseReleaseAction;
 
@@ -253,7 +256,9 @@ public class ShaderPackScreen extends GuiScreen implements HudHideable {
     public void initGui() {
         super.initGui();
 
-        BackendManager.RENDER_BACKEND.startFileDrop();
+        if (FILE_DROP) {
+            SdlFileDrop.start();
+        }
 
         final int bottomCenter = this.width / 2 - 50;
         final int topCenter = this.width / 2 - 76;
@@ -589,7 +594,10 @@ public class ShaderPackScreen extends GuiScreen implements HudHideable {
     }
 
     private void handleDroppedFiles() {
-        final List<String> dropped = BackendManager.RENDER_BACKEND.pollDroppedFiles();
+        if (!FILE_DROP) {
+            return;
+        }
+        final List<String> dropped = SdlFileDrop.poll();
         if (dropped.isEmpty()) {
             return;
         }
@@ -742,7 +750,9 @@ public class ShaderPackScreen extends GuiScreen implements HudHideable {
             finishDrag();
         }
 
-        BackendManager.RENDER_BACKEND.stopFileDrop();
+        if (FILE_DROP) {
+            SdlFileDrop.stop();
+        }
 
         if (this.shaderPackList != null) {
             try {

@@ -9,7 +9,6 @@ import net.coderbot.iris.gui.element.shaderselection.LabelEntry;
 import net.coderbot.iris.gui.element.shaderselection.ShaderPackEntry;
 import net.coderbot.iris.gui.element.shaderselection.TopButtonRowEntry;
 import net.coderbot.iris.gui.screen.ShaderPackScreen;
-import com.gtnewhorizons.angelica.glsm.backend.BackendManager;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.resources.I18n;
@@ -154,7 +153,7 @@ public class ShaderPackSelectionList extends IrisGuiSlot {
         }
 
         // Try not to gaslight users in case they swap back and forth from lwjgl2 and lwjgl3
-        final String footerKey = BackendManager.RENDER_BACKEND.supportsFileDrop()
+        final String footerKey = ShaderPackScreen.FILE_DROP
             ? "pack.iris.list.label"
             : "pack.iris.list.label.lwjgl2";
         addLabelEntries(EnumChatFormatting.GRAY.toString() + EnumChatFormatting.ITALIC + I18n.format(footerKey));
