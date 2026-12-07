@@ -581,6 +581,7 @@ public enum Mixins implements IMixins {
             , "shaders.MixinRenderItem"
             , "shaders.MixinRenderNameTag"
             , "shaders.MixinRenderPlayerArmor"
+            , "shaders.MixinScreenShotHelper"
             , "shaders.MixinTileEntityBeaconRenderer"
             , "shaders.MixinWorldNbtCache"
             , "shaders.MixinNetHandlerPlayClient_NbtRemesh"
