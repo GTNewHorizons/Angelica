@@ -5,11 +5,11 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonSyntaxException;
 import com.gtnewhorizons.angelica.AngelicaMod;
-import com.gtnewhorizons.angelica.glsm.GLSMQueries;
 import com.gtnewhorizons.angelica.glsm.GLStateManager;
 import com.gtnewhorizons.angelica.glsm.backend.VSyncMode;
 import com.gtnewhorizons.angelica.glsm.streaming.StreamingUploader;
 import com.gtnewhorizons.angelica.proxy.ClientProxy;
+import com.gtnewhorizons.angelica.rendering.celeritas.MultiDrawModeResolver;
 import me.jellysquid.mods.sodium.client.gui.options.named.BiomeBlendMode;
 import me.jellysquid.mods.sodium.client.gui.options.named.GraphicsQuality;
 import me.jellysquid.mods.sodium.client.gui.options.named.MipmapGeneration;
@@ -23,7 +23,6 @@ import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.client.renderer.texture.TextureMap;
 import net.minecraft.util.MathHelper;
 import org.embeddedt.embeddium.impl.render.chunk.occlusion.AsyncOcclusionMode;
-import org.lwjgl.opengl.GL11;
 
 import java.io.FileReader;
 import java.io.IOException;
@@ -31,10 +30,9 @@ import java.io.Reader;
 import java.lang.reflect.Modifier;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.regex.Pattern;
 
 public class SodiumGameOptions {
-    private static final Pattern MESA_VERSION = Pattern.compile("\\bMesa \\d");
+    private static final int CONFIG_VERSION = 1;
     private static final int MIN_ANISOTROPY = 2;
     private static final int MIN_ANISOTROPY_LEVEL = 1;
     private static final int MAX_ANISOTROPY_LEVEL = 4;
@@ -45,12 +43,12 @@ public class SodiumGameOptions {
         .create();
     private static int resourcePackMipmapCeiling = Integer.MAX_VALUE;
     private static int atlasMipmapLevels = -1;
+    public int configVersion;
     public final QualitySettings quality = new QualitySettings();
     public final AdvancedSettings advanced = new AdvancedSettings();
     public final PerformanceSettings performance = new PerformanceSettings();
     public final ReducerSettings reducer = new ReducerSettings();
     private Path configPath;
-    private boolean fresh;
 
     public static void recordAtlasMipmapClamp(int requestedMipmapLevels, int actualMipmapLevels) {
         resourcePackMipmapCeiling = actualMipmapLevels < requestedMipmapLevels ? actualMipmapLevels : Integer.MAX_VALUE;
@@ -126,7 +124,6 @@ public class SodiumGameOptions {
     }
 
     public static SodiumGameOptions load(Path path) {
-        final boolean fresh = !Files.exists(path);
         SodiumGameOptions config;
         boolean resaveConfig = true;
 
@@ -138,18 +135,15 @@ public class SodiumGameOptions {
             } catch (JsonSyntaxException e) {
                 AngelicaMod.LOGGER.error("Could not parse config, will fallback to default settings", e);
                 config = new SodiumGameOptions();
+                config.configVersion = CONFIG_VERSION;
                 resaveConfig = false;
             }
         } else {
             config = new SodiumGameOptions();
-            // Lwjgl2 doesn't expose multidraw and actually does individual, so try indirect if available
-            if (isLwjgl2() && !isMacOS()) {
-                config.advanced.multiDrawMode = MultiDrawMode.INDIRECT;
-            }
+            config.configVersion = CONFIG_VERSION;
         }
 
         config.configPath = path;
-        config.fresh = fresh;
 
         try {
             if (resaveConfig)
@@ -168,15 +162,8 @@ public class SodiumGameOptions {
         if (!GLStateManager.capabilities.OpenGL32) {
             this.performance.cpuRenderAheadLimit = 0;
         }
-        if (this.fresh && GLStateManager.vendorIsAMD()) {
-            final String version = GLSMQueries.glGetString(GL11.GL_VERSION);
-            if (version != null && MESA_VERSION.matcher(version).find()) {
-                this.advanced.multiDrawMode = MultiDrawMode.INDIRECT;
-            }
-        }
-        if (this.advanced.multiDrawMode == MultiDrawMode.INDIRECT
-            && !GLStateManager.capabilities.OpenGL43 && !GLStateManager.capabilities.GL_ARB_multi_draw_indirect) {
-            this.advanced.multiDrawMode = MultiDrawMode.DIRECT;
+        if (this.advanced.multiDrawMode == MultiDrawMode.INDIRECT && !MultiDrawModeResolver.indirectSupported()) {
+            this.advanced.multiDrawMode = MultiDrawMode.AUTO;
         }
 
         if (this.performance.cpuRenderAheadLimit != cpuRenderAheadLimit || this.advanced.multiDrawMode != multiDrawMode) {
@@ -219,10 +206,24 @@ public class SodiumGameOptions {
         if (this.performance.translucencyMode == null) {
             this.performance.translucencyMode = TranslucencyMode.FAST;
         }
+
+        if (this.configVersion < 1 && this.advanced.multiDrawMode == legacyMultiDrawDefault()) {
+            this.advanced.multiDrawMode = MultiDrawMode.AUTO;
+        }
+        if (this.advanced.multiDrawMode == null) {
+            this.advanced.multiDrawMode = MultiDrawMode.AUTO;
+        }
+
+        this.configVersion = CONFIG_VERSION;
     }
 
     String toJson() {
         return GSON.toJson(this);
+    }
+
+    // Pre AUTO defaults that we should treat as AUTO in unversioned configs
+    static MultiDrawMode legacyMultiDrawDefault() {
+        return isLwjgl2() && !isMacOS() ? MultiDrawMode.INDIRECT : MultiDrawMode.DIRECT;
     }
 
     private static boolean isLwjgl2() {
@@ -257,7 +258,7 @@ public class SodiumGameOptions {
     public static class AdvancedSettings {
         public VSyncMode vsyncMode;
         public boolean useVertexArrayObjects = true;
-        public MultiDrawMode multiDrawMode = MultiDrawMode.DIRECT;
+        public MultiDrawMode multiDrawMode = MultiDrawMode.AUTO;
 
         public boolean useParticleCulling = true;
         public boolean allowDirectMemoryAccess = true;
