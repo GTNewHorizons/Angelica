@@ -250,6 +250,7 @@ options.dynamiclights.entities.disableall=Disable All
 options.dynamiclights.entities.enableshown=Enable Shown
 options.dynamiclights.entities.disableshown=Disable Shown
 
+options.angelica.mods.page=Mods
 options.angelica.search.no_results=No matching options
 options.angelica.fontconfig=Font Configuration...
 options.angelica.fontconfig.title=Font Configuration
