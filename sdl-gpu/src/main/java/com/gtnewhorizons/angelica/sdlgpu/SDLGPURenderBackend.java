@@ -26,6 +26,7 @@ import com.gtnewhorizons.angelica.glsm.texture.TextureStaging;
 import com.gtnewhorizons.angelica.sdlgpu.compute.ComputeBinder;
 import com.gtnewhorizons.angelica.sdlgpu.device.Device;
 import com.gtnewhorizons.angelica.sdlgpu.device.SDLDrawable;
+import com.gtnewhorizons.angelica.sdlgpu.device.Submits;
 import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
 import com.gtnewhorizons.angelica.sdlgpu.frame.FenceTracker;
 import com.gtnewhorizons.angelica.sdlgpu.frame.FrameManager;
@@ -516,7 +517,8 @@ public class SDLGPURenderBackend extends RenderBackend {
             transferThread = null;
             resourceManager.setTransferThread(null);
         }
-        SDL_WaitForGPUIdle(dev);
+        Submits.waitIdle(dev);
+        frameManager.releasePresentFences();
         frameManager.endFrame();
         readbackShadows.dispose();
         frameSyncs.clear();
@@ -818,7 +820,7 @@ public class SDLGPURenderBackend extends RenderBackend {
         if (frameManager.isFrameActive()) {
             frameManager.endFrame();
         }
-        SDL_WaitForGPUIdle(device.getDevice());
+        Submits.waitIdle(device.getDevice());
     }
 
 
@@ -1257,7 +1259,7 @@ public class SDLGPURenderBackend extends RenderBackend {
     @Override public void flush() { /* no-op */ }
     @Override public void finish() {
         if (device.getDevice() != 0) {
-            SDL_WaitForGPUIdle(device.getDevice());
+            Submits.waitIdle(device.getDevice());
         }
     }
 

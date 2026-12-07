@@ -76,7 +76,7 @@ class ShadowVoxelizerTest {
     }
 
     private static TerrainRenderPass pass(String name, boolean sorted) {
-        return new TerrainRenderPass(name, null, false, false, sorted, false, VERTEX_TYPE, PRIMITIVE, Map.of());
+        return new TerrainRenderPass(name, null, false, false, sorted, false, 0, VERTEX_TYPE, PRIMITIVE, Map.of());
     }
 
     private static RenderRegion region(int x, int y, int z) {

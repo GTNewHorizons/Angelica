@@ -12,8 +12,8 @@ in vec4 v_RdhFactor;
 in vec2 v_QuadCoord;
 in vec2 v_TexCoord;
 
-#if defined(USE_FOG) && defined(CHUNK_FADE_IN_DURATION_MS) && CHUNK_FADE_IN_DURATION_MS > 0
-in float v_ChunkAgeMs;
+#if defined(USE_FOG) && defined(USE_CHUNK_FADE_IN)
+in float v_ChunkFade;
 #endif
 
 in float v_MaterialMipBias;
@@ -197,18 +197,22 @@ void main() {
 
 #ifdef USE_FOG
 
-#if defined(CHUNK_FADE_IN_DURATION_MS) && CHUNK_FADE_IN_DURATION_MS > 0
+#if defined(USE_CHUNK_FADE_IN)
     // Make chunk fade in over a short duration
-    if (v_ChunkAgeMs < CHUNK_FADE_IN_DURATION_MS) {
-        diffuseColor = vec4(mix(_fogBackground(u_FogColor), diffuseColor.rgb, (clamp(v_ChunkAgeMs, 0, CHUNK_FADE_IN_DURATION_MS) / CHUNK_FADE_IN_DURATION_MS)), diffuseColor.a);
+    if (v_ChunkFade < 1.0) {
+        diffuseColor = vec4(mix(_fogBackground(u_FogColor), diffuseColor.rgb, v_ChunkFade), diffuseColor.a);
     }
 #endif
 
 #if defined(USE_FOG_POSTMODERN)
-    fragColor = _blendFog(diffuseColor,
-                          _linearFogValue(v_SphericalFragDistance, u_EnvFogStart, u_EnvFogEnd),
-                          _linearFogValue(v_CylindricalFragDistance, u_RenderDistFogStart, u_RenderDistFogEnd),
-                          u_FogColor);
+    if (v_SphericalFragDistance <= u_EnvFogStart && v_CylindricalFragDistance <= u_RenderDistFogStart) {
+        fragColor = diffuseColor;
+    } else {
+        fragColor = _blendFog(diffuseColor,
+                              _linearFogValue(v_SphericalFragDistance, u_EnvFogStart, u_EnvFogEnd),
+                              _linearFogValue(v_CylindricalFragDistance, u_RenderDistFogStart, u_RenderDistFogEnd),
+                              u_FogColor);
+    }
 #else // Legacy fog
     float fragDistance;
     if (u_FogShape == FOG_SHAPE_PLANAR) {

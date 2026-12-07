@@ -10,22 +10,18 @@ import org.embeddedt.embeddium.impl.gl.tessellation.GlIndexType;
 import org.embeddedt.embeddium.impl.gl.tessellation.GlPrimitiveType;
 import org.embeddedt.embeddium.impl.gl.tessellation.GlTessellation;
 
-public class IndividualDrawBatch extends DirectMultiDrawBatch {
+public final class IndividualDraws {
+    private IndividualDraws() {}
 
-    public IndividualDrawBatch(int capacity) {
-        super(capacity);
-    }
-
-    @Override
-    public void execute(CommandList commandList, GlTessellation tessellation, GlPrimitiveType primitiveType) {
+    public static void execute(CommandList commandList, DirectMultiDrawBatch direct, GlTessellation tessellation, GlPrimitiveType primitiveType) {
         try (DrawCommandList ignored = commandList.beginTessellating(tessellation)) {
             final int mode = primitiveType.getId();
             final int type = GlIndexType.UNSIGNED_INT.getFormatId();
-            final int commands = this.size();
+            final int commands = direct.size();
 
             for (int i = 0; i < commands; i++) {
-                final int count = LWJGL.memGetInt(this.pElementCount + (long) i * Integer.BYTES);
-                LWJGL.glDrawElementsBaseVertex(mode, count, type, LWJGL.memGetAddress(this.pElementPointer + (long) i * POINTER_SIZE), LWJGL.memGetInt(this.pBaseVertex + (long) i * Integer.BYTES));
+                final int count = LWJGL.memGetInt(direct.pElementCount + (long) i * Integer.BYTES);
+                LWJGL.glDrawElementsBaseVertex(mode, count, type, LWJGL.memGetAddress(direct.pElementPointer + (long) i * POINTER_SIZE), LWJGL.memGetInt(direct.pBaseVertex + (long) i * Integer.BYTES));
             }
         }
     }

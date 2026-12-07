@@ -99,8 +99,8 @@ class TreeSortCameraBookkeepingGLTest {
 
     @BeforeEach
     void setUp() throws ReflectiveOperationException {
-        final TerrainRenderPass solid = new TerrainRenderPass("tree_sort_solid", TerrainRenderPass.PipelineState.DEFAULT, false, false, false, false, ChunkMeshFormats.VANILLA_LIKE, QuadPrimitiveType.TRIANGULATED, Map.of());
-        final TerrainRenderPass translucent = new TerrainRenderPass("tree_sort_translucent", TerrainRenderPass.PipelineState.DEFAULT, true, false, true, false, ChunkMeshFormats.VANILLA_LIKE, QuadPrimitiveType.TRIANGULATED, Map.of());
+        final TerrainRenderPass solid = new TerrainRenderPass("tree_sort_solid", TerrainRenderPass.PipelineState.DEFAULT, false, false, false, false, 0, ChunkMeshFormats.VANILLA_LIKE, QuadPrimitiveType.TRIANGULATED, Map.of());
+        final TerrainRenderPass translucent = new TerrainRenderPass("tree_sort_translucent", TerrainRenderPass.PipelineState.DEFAULT, true, false, true, false, 0, ChunkMeshFormats.VANILLA_LIKE, QuadPrimitiveType.TRIANGULATED, Map.of());
         final Material solidMaterial = new Material(solid, AlphaCutoffParameter.ZERO, false);
         final Material translucentMaterial = new Material(translucent, AlphaCutoffParameter.ZERO, true);
         final RenderPassConfiguration<Object> config = new RenderPassConfiguration<>(Map.of(), Map.of("solid", List.of(solid), "translucent", List.of(translucent)), solidMaterial, solidMaterial, translucentMaterial, TerrainSampling.NATIVE);

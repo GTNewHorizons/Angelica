@@ -30,7 +30,7 @@ public final class IrisQuadRelativeChunkVertexEncoder extends IrisChunkVertexEnc
 
     private static final float MID_TEX_MAX = 0xFFFF;
 
-    private final QuadRelativeChunkVertex.Encoder baseEncoder = BASE_TYPE.createEncoder();
+    private final QuadRelativeChunkVertex.Encoder baseEncoder = BASE_TYPE.createEncoder(HEADER_STRIDE);
 
     @Override
     public long writePrimitive(long ptr, Material material, Vertex[] vertices, int sectionIndex) {
@@ -45,7 +45,7 @@ public final class IrisQuadRelativeChunkVertexEncoder extends IrisChunkVertexEnc
             | ((ctx.renderType & RENDER_TYPE_MASK) << RENDER_TYPE_SHIFT)
             | ((ctx.blockId & BLOCK_ID_MASK) << BLOCK_ID_SHIFT);
 
-        final long end = base.writeQuad(ptr, material, vertices, sectionIndex, extension, HEADER_STRIDE);
+        final long end = base.writeQuad(ptr, material, vertices, sectionIndex, extension);
 
         quad.vertices = vertices;
         NormalHelper.computeFaceNormal(normal, quad);
