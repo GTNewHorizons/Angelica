@@ -1,6 +1,7 @@
 package com.gtnewhorizons.angelica.sdlgpu.compute;
 
 import com.gtnewhorizons.angelica.glsm.shader.SpirvCompiler;
+import com.gtnewhorizons.angelica.sdlgpu.device.Submits;
 import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager;
 import com.gtnewhorizons.angelica.sdlgpu.shader.cross.CrossCompileCache;
 import com.gtnewhorizons.angelica.sdlgpu.shader.msl.MslCrossCompile;
@@ -113,10 +114,10 @@ public final class ImageAtomicsProbe {
             copy = SDL_BeginGPUCopyPass(cb);
             SDL_DownloadFromGPUTexture(copy, region, SDL_GPUTextureTransferInfo.calloc(stack).transfer_buffer(download));
             SDL_EndGPUCopyPass(copy);
-            final boolean submitted = SDL_SubmitGPUCommandBuffer(cb);
+            final boolean submitted = Submits.submit(cb);
             cb = 0;
             if (!submitted) return failSdl(width, height, "submit");
-            SDL_WaitForGPUIdle(device);
+            Submits.waitIdle(device);
 
             final long result = nSDL_MapGPUTransferBuffer(device, download, false);
             if (result == 0) return failSdl(width, height, "map");

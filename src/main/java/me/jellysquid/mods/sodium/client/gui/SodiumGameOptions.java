@@ -5,6 +5,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonSyntaxException;
 import com.gtnewhorizons.angelica.AngelicaMod;
+import com.gtnewhorizons.angelica.glsm.GLSMQueries;
 import com.gtnewhorizons.angelica.glsm.GLStateManager;
 import com.gtnewhorizons.angelica.glsm.backend.VSyncMode;
 import com.gtnewhorizons.angelica.glsm.streaming.StreamingUploader;
@@ -22,6 +23,7 @@ import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.client.renderer.texture.TextureMap;
 import net.minecraft.util.MathHelper;
 import org.embeddedt.embeddium.impl.render.chunk.occlusion.AsyncOcclusionMode;
+import org.lwjgl.opengl.GL11;
 
 import java.io.FileReader;
 import java.io.IOException;
@@ -29,8 +31,10 @@ import java.io.Reader;
 import java.lang.reflect.Modifier;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.regex.Pattern;
 
 public class SodiumGameOptions {
+    private static final Pattern MESA_VERSION = Pattern.compile("\\bMesa \\d");
     private static final int MIN_ANISOTROPY = 2;
     private static final int MIN_ANISOTROPY_LEVEL = 1;
     private static final int MAX_ANISOTROPY_LEVEL = 4;
@@ -46,6 +50,7 @@ public class SodiumGameOptions {
     public final PerformanceSettings performance = new PerformanceSettings();
     public final ReducerSettings reducer = new ReducerSettings();
     private Path configPath;
+    private boolean fresh;
 
     public static void recordAtlasMipmapClamp(int requestedMipmapLevels, int actualMipmapLevels) {
         resourcePackMipmapCeiling = actualMipmapLevels < requestedMipmapLevels ? actualMipmapLevels : Integer.MAX_VALUE;
@@ -121,6 +126,7 @@ public class SodiumGameOptions {
     }
 
     public static SodiumGameOptions load(Path path) {
+        final boolean fresh = !Files.exists(path);
         SodiumGameOptions config;
         boolean resaveConfig = true;
 
@@ -143,16 +149,7 @@ public class SodiumGameOptions {
         }
 
         config.configPath = path;
-
-        if (GLStateManager.capabilities != null) {
-            if (!GLStateManager.capabilities.OpenGL32) {
-                config.performance.cpuRenderAheadLimit = 0;
-            }
-            if (config.advanced.multiDrawMode == MultiDrawMode.INDIRECT
-                && !GLStateManager.capabilities.OpenGL43 && !GLStateManager.capabilities.GL_ARB_multi_draw_indirect) {
-                config.advanced.multiDrawMode = MultiDrawMode.DIRECT;
-            }
-        }
+        config.fresh = fresh;
 
         try {
             if (resaveConfig)
@@ -162,6 +159,33 @@ public class SodiumGameOptions {
         }
 
         return config;
+    }
+
+    public void applyDriverDefaults() {
+        final int cpuRenderAheadLimit = this.performance.cpuRenderAheadLimit;
+        final MultiDrawMode multiDrawMode = this.advanced.multiDrawMode;
+
+        if (!GLStateManager.capabilities.OpenGL32) {
+            this.performance.cpuRenderAheadLimit = 0;
+        }
+        if (this.fresh && GLStateManager.vendorIsAMD()) {
+            final String version = GLSMQueries.glGetString(GL11.GL_VERSION);
+            if (version != null && MESA_VERSION.matcher(version).find()) {
+                this.advanced.multiDrawMode = MultiDrawMode.INDIRECT;
+            }
+        }
+        if (this.advanced.multiDrawMode == MultiDrawMode.INDIRECT
+            && !GLStateManager.capabilities.OpenGL43 && !GLStateManager.capabilities.GL_ARB_multi_draw_indirect) {
+            this.advanced.multiDrawMode = MultiDrawMode.DIRECT;
+        }
+
+        if (this.performance.cpuRenderAheadLimit != cpuRenderAheadLimit || this.advanced.multiDrawMode != multiDrawMode) {
+            try {
+                this.writeChanges();
+            } catch (IOException e) {
+                throw new RuntimeException("Couldn't update config file", e);
+            }
+        }
     }
 
     static SodiumGameOptions read(Reader reader) {
