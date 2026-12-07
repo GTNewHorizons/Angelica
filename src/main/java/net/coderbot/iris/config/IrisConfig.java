@@ -43,6 +43,8 @@ public class IrisConfig {
 
 	private boolean saveCompiledShaders;
 
+	private boolean shaderSettingsInScreenshots;
+
 	private final Path propertiesPath;
 
 	public IrisConfig(Path propertiesPath) {
@@ -52,6 +54,7 @@ public class IrisConfig {
 		enableDebugOptions = false;
 		allowUnknownShaders = false;
 		saveCompiledShaders = false;
+		shaderSettingsInScreenshots = true;
 		this.propertiesPath = propertiesPath;
 	}
 
@@ -143,6 +146,15 @@ public class IrisConfig {
 		return saveCompiledShaders;
 	}
 
+	public boolean shouldEmbedShaderSettingsInScreenshots() {
+		return shaderSettingsInScreenshots;
+	}
+
+	public void setShaderSettingsInScreenshots(boolean embed) throws IOException {
+		this.shaderSettingsInScreenshots = embed;
+		save();
+	}
+
 	public void setSaveCompiledShaders(boolean save) throws IOException {
 		this.saveCompiledShaders = save;
 		ProgramBinaryCache.setEnabled(save);
@@ -172,6 +184,7 @@ public class IrisConfig {
 		disableUpdateMessage = "true".equals(properties.getProperty("disableUpdateMessage"));
 		saveCompiledShaders = "true".equals(properties.getProperty("saveCompiledShaders"));
 		ProgramBinaryCache.setEnabled(saveCompiledShaders);
+		shaderSettingsInScreenshots = !"false".equals(properties.getProperty("shaderSettingsInScreenshots"));
         // TODO: GUI
         try {
             IrisVideoSettings.shadowDistance = Integer.parseInt(properties.getProperty("maxShadowRenderDistance", "32"));
@@ -201,6 +214,7 @@ public class IrisConfig {
 		properties.setProperty("allowUnknownShaders", allowUnknownShaders ? "true" : "false");
 		properties.setProperty("disableUpdateMessage", disableUpdateMessage ? "true" : "false");
 		properties.setProperty("saveCompiledShaders", saveCompiledShaders ? "true" : "false");
+		properties.setProperty("shaderSettingsInScreenshots", shaderSettingsInScreenshots ? "true" : "false");
 		properties.setProperty("maxShadowRenderDistance", String.valueOf(IrisVideoSettings.shadowDistance));
 		// NB: This uses ISO-8859-1 with unicode escapes as the encoding
 		try (OutputStream os = Files.newOutputStream(propertiesPath)) {
