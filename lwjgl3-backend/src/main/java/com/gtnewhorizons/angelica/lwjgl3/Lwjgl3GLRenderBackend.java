@@ -47,10 +47,7 @@ import org.lwjgl.opengl.GLCapabilities;
 import org.lwjgl.opengl.GLDebugMessageCallback;
 import org.lwjgl.opengl.NVXGPUMemoryInfo;
 import org.lwjgl.sdl.SDL_DisplayMode;
-import org.lwjgl.sdl.SDL_DropEvent;
-import org.lwjgl.sdl.SDL_EventFilter;
 import org.lwjgl.sdl.SDLError;
-import org.lwjgl.sdl.SDLEvents;
 import org.lwjgl.sdl.SDLTimer;
 import org.lwjgl.sdl.SDLVideo;
 import org.lwjgl.system.FunctionProvider;
@@ -66,11 +63,7 @@ import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.ShortBuffer;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.ConcurrentLinkedQueue;
 
 /**
  * LWJGL3 GL implementation of {@link RenderBackend}.
@@ -86,9 +79,6 @@ public final class Lwjgl3GLRenderBackend extends RenderBackend {
     private boolean debugOutputActive;
     private boolean amdShaderSourceWorkaround;
 
-    private SDL_EventFilter dropEventFilter;
-    private final ConcurrentLinkedQueue<String> droppedFiles = new ConcurrentLinkedQueue<>();
-    private volatile boolean watchingDrops;
     private boolean swapIntervalHonored = true;
 
     @Override
@@ -145,49 +135,7 @@ public final class Lwjgl3GLRenderBackend extends RenderBackend {
 
     @Override
     public void shutdown() {
-        stopFileDrop();
-    }
-
-    @Override
-    public boolean supportsFileDrop() {
-        return true;
-    }
-
-    @Override
-    public void startFileDrop() {
-        if (watchingDrops) return;
-        dropEventFilter = SDL_EventFilter.create((userData, eventPtr) -> {
-            if (SDL_DropEvent.ntype(eventPtr) == SDLEvents.SDL_EVENT_DROP_FILE) {
-                final String path = SDL_DropEvent.ndataString(eventPtr);
-                if (path != null && !path.isEmpty()) {
-                    droppedFiles.add(path);
-                }
-            }
-            return true;
-        });
-        SDLEvents.SDL_AddEventWatch(dropEventFilter, 0L);
-        watchingDrops = true;
-    }
-
-    @Override
-    public void stopFileDrop() {
-        if (!watchingDrops) return;
-        SDLEvents.SDL_RemoveEventWatch(dropEventFilter, 0L);
-        dropEventFilter.free();
-        dropEventFilter = null;
-        droppedFiles.clear();
-        watchingDrops = false;
-    }
-
-    @Override
-    public List<String> pollDroppedFiles() {
-        if (droppedFiles.isEmpty()) return Collections.emptyList();
-        final List<String> out = new ArrayList<>();
-        String p;
-        while ((p = droppedFiles.poll()) != null) {
-            out.add(p);
-        }
-        return out;
+        // Legitimate no-op: lwjgl3ify owns the GL context and window
     }
 
     @Override
