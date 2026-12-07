@@ -546,7 +546,8 @@ options.angelica.texteffects.ampersand_conversion=Ampersand Conversion
 options.angelica.texteffects.ampersand_conversion.tooltip=Convert %s prefix codes to formatting codes at render time
 
 sodium.options.multidraw_mode.name=Multi-Draw Mode
-sodium.options.multidraw_mode.tooltip=Controls how draw commands are dispatched for terrain rendering. §lDirect§r uses glMultiDrawElementsBaseVertex (default, GL 3.2+). §lIndirect§r uses GPU indirect rendering (GL 4.3+), may reduce CPU overhead on some hardware, and is required for GPU / Hi-Z culling. §lIndividual§r issues individual draw calls.
+sodium.options.multidraw_mode.tooltip=Controls how draw commands are dispatched for terrain rendering. §lAuto§r (default) picks the mode that works best on your driver. §lDirect§r uses glMultiDrawElementsBaseVertex (GL 3.2+). §lIndirect§r uses GPU indirect rendering (GL 4.3+), may reduce CPU overhead on some hardware, and is required for GPU / Hi-Z culling. §lIndividual§r issues individual draw calls.
+sodium.options.multidraw_mode.auto=Auto (%s)
 sodium.options.multidraw_mode.direct=Direct
 sodium.options.multidraw_mode.indirect=Indirect
 sodium.options.multidraw_mode.individual=Individual

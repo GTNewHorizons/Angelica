@@ -105,7 +105,9 @@ class AngelicaChunkRenderer extends DefaultChunkRenderer {
                 "Indirect multi-draw was required by the backend but resolved mode is " + mode);
         }
 
-        if (mode != configured) {
+        if (configured == MultiDrawMode.AUTO) {
+            AngelicaMod.LOGGER.info("Multi-draw mode AUTO -> {}", mode);
+        } else if (mode != configured) {
             if (mode == MultiDrawMode.INDIRECT) {
                 AngelicaMod.LOGGER.info("Backend requires indirect draw; {} -> INDIRECT", configured);
             } else {
