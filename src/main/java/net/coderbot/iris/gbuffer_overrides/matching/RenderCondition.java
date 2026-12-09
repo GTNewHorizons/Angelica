@@ -22,7 +22,22 @@ public enum RenderCondition {
 	WORLD_BORDER,
 	LIGHTNING,
 	LINES,
-	SHADOW_TRANSLUCENT,
-	// NB: Must be last due to implementation details of DeferredWorldRenderingPipeline
-	SHADOW
+	SHADOW_ENTITIES(true),
+	SHADOW_BLOCK(true),
+	SHADOW_TRANSLUCENT(true),
+	SHADOW(true);
+
+	private final boolean shadow;
+
+	RenderCondition() {
+		this(false);
+	}
+
+	RenderCondition(boolean shadow) {
+		this.shadow = shadow;
+	}
+
+	public boolean isShadow() {
+		return shadow;
+	}
 }
