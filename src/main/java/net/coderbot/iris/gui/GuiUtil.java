@@ -10,7 +10,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.audio.PositionedSoundRecord;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.Gui;
-import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.util.ResourceLocation;
 import org.lwjgl.opengl.GL11;
@@ -130,7 +129,7 @@ public final class GuiUtil {
 		}
 	}
 
-	public static void drawScrollingText(FontRenderer font, String text, int centerX, int minX, int maxX, int minY, int maxY, int color) {
+	public static void drawScrollingText(FontRenderer font, String text, int centerX, int minX, int maxX, int minY, int maxY, int color, int scale) {
 		final int textWidth = font.getStringWidth(text);
 		final int boxWidth = maxX - minX;
 		final int textY = ((minY + maxY) - font.FONT_HEIGHT) / 2 + 1;
@@ -143,7 +142,6 @@ public final class GuiUtil {
 			final int scroll = (int) (t * overflow);
 
 			final Minecraft mc = client();
-			final int scale = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight).getScaleFactor();
 			GLSMEnable.glEnable(GL11.GL_SCISSOR_TEST);
 			GLSMRasterizer.glScissor(minX * scale, mc.displayHeight - (maxY * scale), boxWidth * scale, (maxY - minY) * scale);
 			font.drawStringWithShadow(text, minX - scroll, textY, color);
