@@ -15,6 +15,8 @@ public enum ProgramId {
 	ShadowSolid(ProgramGroup.Shadow, "solid", Shadow),
 	ShadowCutout(ProgramGroup.Shadow, "cutout", Shadow),
 	ShadowWater(ProgramGroup.Shadow, "water", Shadow, BlendModeOverride.OFF),
+	ShadowEntities(ProgramGroup.Shadow, "entities", Shadow, BlendModeOverride.OFF),
+	ShadowBlock(ProgramGroup.Shadow, "block", Shadow, BlendModeOverride.OFF),
 
 	Basic(ProgramGroup.Gbuffers, "basic"),
 	Line(ProgramGroup.Gbuffers, "line", Basic),

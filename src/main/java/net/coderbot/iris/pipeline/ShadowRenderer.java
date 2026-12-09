@@ -705,9 +705,13 @@ public class ShadowRenderer {
         MODELVIEW_BUFFER.clear().rewind();
         modelView.peek().getModel().get(MODELVIEW_BUFFER);
         GLSMMatrices.glLoadMatrix(MODELVIEW_BUFFER);
+
+        GbufferPrograms.beginEntities();
     }
 
     private void teardownEntityShadowState() {
+        GbufferPrograms.endEntities();
+
         GLSMMatrices.glPopMatrix();
 
         GLSMEnable.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
