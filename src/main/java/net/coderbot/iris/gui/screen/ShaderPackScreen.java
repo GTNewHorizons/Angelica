@@ -26,6 +26,7 @@ import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiConfirmOpenLink;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.GuiYesNo;
+import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.Util;
@@ -93,6 +94,12 @@ public class ShaderPackScreen extends GuiScreen implements HudHideable {
             lines.addAll(this.fontRendererObj.listFormattedStringToWidth(I18n.format("options.iris.saveCompiledShaders.unsupported"), TOOLTIP_WIDTH));
         }
         return lines;
+    }
+
+    private int guiScaleFactor;
+
+    public int getGuiScaleFactor() {
+        return this.guiScaleFactor;
     }
 
     private final GuiScreen parent;
@@ -254,6 +261,7 @@ public class ShaderPackScreen extends GuiScreen implements HudHideable {
 
     @Override
     public void initGui() {
+        this.guiScaleFactor = new ScaledResolution(this.mc, this.mc.displayWidth, this.mc.displayHeight).getScaleFactor();
         super.initGui();
 
         if (FILE_DROP) {

@@ -10,11 +10,13 @@ import net.minecraft.util.EnumChatFormatting;
 
 public class ShaderPackEntry extends BaseEntry {
     @Getter private final String packName;
+    private final String boldName;
     private final ShaderPackSelectionList shaderPackSelectionList;
 
     public ShaderPackEntry(ShaderPackSelectionList list, String packName) {
         super(list);
         this.packName = packName;
+        this.boldName = EnumChatFormatting.BOLD + packName;
         this.shaderPackSelectionList = list;
     }
 
@@ -32,15 +34,9 @@ public class ShaderPackEntry extends BaseEntry {
         final boolean shadersEnabled = shaderPackSelectionList.getTopButtonRow().shadersEnabled;
 
         int color = 0xFFFFFF;
-        String name = packName;
-        if (font.getStringWidth(name) > this.list.getListWidth() - 3) {
-            name = font.trimStringToWidth(name, this.list.getListWidth() - 8) + "...";
-        }
-
         if(isMouseOver) {
             GuiUtil.bindIrisWidgetsTexture();
             GuiUtil.drawButton(x - 2, y - 6, listWidth, 20, true, false);
-            name = EnumChatFormatting.BOLD + name;
         }
 
         if(this.isApplied()) {
@@ -51,8 +47,6 @@ public class ShaderPackEntry extends BaseEntry {
             color = 0xA2A2A2;
         }
 
-
-
-        screen.drawCenteredString(name, (x + listWidth / 2) - 2, y, color);
+        GuiUtil.drawScrollingText(font, isMouseOver ? boldName : packName, (x + listWidth / 2) - 2, x + 2, x + listWidth - 6, y - 2, y + 9, color, screen.getGuiScaleFactor());
     }
 }

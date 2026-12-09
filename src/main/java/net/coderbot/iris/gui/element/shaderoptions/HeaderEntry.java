@@ -112,7 +112,7 @@ public class HeaderEntry extends BaseEntry {
         GuiUtil.drawScrollingText(font, text, x + (int) (slotWidth * 0.5),
             x + leftButtonWidth + 5,
             ((x + slotWidth) - 10) - this.utilityButtons.getWidth(),
-            y + 5, y + 15, 0xFFFFFF);
+            y + 5, y + 15, 0xFFFFFF, screen.getGuiScaleFactor());
 
         final boolean shiftDown = GuiScreen.isShiftKeyDown();
 
