@@ -4,11 +4,14 @@ import java.util.function.Function;
 
 import com.gtnewhorizon.gtnhlib.util.font.FontRendering;
 import com.gtnewhorizons.angelica.client.font.ColorCodeUtils;
+import com.gtnewhorizons.angelica.client.font.FontEffectRegistry;
 import com.gtnewhorizons.angelica.config.AngelicaConfig;
 
 public class GTNHLibCompat {
 
     public static final boolean HAS_TEXT_PREPROCESSOR;
+
+    private static final String VANILLA_FORMAT_CODES = "0123456789abcdefklmnor";
 
     static {
         boolean found = false;
@@ -33,6 +36,20 @@ public class GTNHLibCompat {
             @Override
             public boolean handlesAmpCodes() {
                 return AngelicaConfig.enableAmpersandConversion && !ColorCodeUtils.isConversionSuppressed();
+            }
+
+            //Only newer GTNHLib has this method, older versions never call it
+            public boolean supportsFormatCode(char code) {
+                final char lower = Character.toLowerCase(code);
+                return switch (lower) {
+                    case 'x' -> AngelicaConfig.enableRGBColors;
+                    case 'g' -> AngelicaConfig.enableGradients;
+                    case 'q' -> AngelicaConfig.enableRainbow;
+                    case 'z' -> AngelicaConfig.enableWaveText;
+                    case 'v' -> AngelicaConfig.enableDinnerboneText;
+                    case 'u' -> AngelicaConfig.enableDropShadow;
+                    default -> VANILLA_FORMAT_CODES.indexOf(lower) != -1 || FontEffectRegistry.isRegistered(lower);
+                };
             }
         });
     }
