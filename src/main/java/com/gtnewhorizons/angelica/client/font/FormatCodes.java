@@ -32,8 +32,31 @@ public final class FormatCodes {
 
     private FormatCodes() {}
 
+    /** Whether vanilla's font renderer draws the code. */
+    public static boolean isVanilla(char code) {
+        final char lower = Character.toLowerCase(code);
+        return (lower >= '0' && lower <= '9') || (lower >= 'a' && lower <= 'f') || (lower >= 'k' && lower <= 'o')
+            || lower == 'r';
+    }
+
+    /** Whether the code is drawn right now. */
+    public static boolean isEnabled(char code) {
+        final char lower = Character.toLowerCase(code);
+        if (isVanilla(lower)) return true;
+        return switch (lower) {
+            case 'q' -> AngelicaConfig.enableRainbow;
+            case 'z' -> AngelicaConfig.enableWaveText;
+            case 'v' -> AngelicaConfig.enableDinnerboneText;
+            case 'x' -> AngelicaConfig.enableRGBColors;
+            case 'u' -> AngelicaConfig.enableDropShadow;
+            case 'g' -> AngelicaConfig.enableGradients;
+            default -> FontEffectRegistry.isRegistered(lower);
+        };
+    }
+
     public static long parse(CharSequence s, int codeIndex, int end) {
         final char code = Character.toLowerCase(s.charAt(codeIndex));
+        if (!isEnabled(code)) return NONE;
         return switch (code) {
             case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9' -> pack(COLOR, 0, code - '0');
             case 'a', 'b', 'c', 'd', 'e', 'f' -> pack(COLOR, 0, code - 'a' + 10);
@@ -43,26 +66,25 @@ public final class FormatCodes {
             case 'n' -> UNDERLINE;
             case 'o' -> ITALIC;
             case 'r' -> RESET;
-            case 'q' -> AngelicaConfig.enableRainbow ? RAINBOW : NONE;
-            case 'z' -> AngelicaConfig.enableWaveText ? WAVE : NONE;
-            case 'v' -> AngelicaConfig.enableDinnerboneText ? DINNERBONE : NONE;
+            case 'q' -> RAINBOW;
+            case 'z' -> WAVE;
+            case 'v' -> DINNERBONE;
             case 'x' -> {
-                if (!AngelicaConfig.enableRGBColors || codeIndex + SECTION_X_PAYLOAD >= end) yield NONE;
+                if (codeIndex + SECTION_X_PAYLOAD >= end) yield NONE;
                 final int rgb = ColorCodeUtils.parseHexPairs(s, codeIndex + 1, 6);
                 yield rgb == -1 ? NONE : pack(HEX, SECTION_X_PAYLOAD, rgb);
             }
             case 'u' -> {
-                if (!AngelicaConfig.enableDropShadow) yield NONE;
                 final int rgb = codeIndex + SECTION_X_LENGTH < end ? ColorCodeUtils.parseSectionXAt(s, codeIndex + 1) : -1;
                 yield rgb == -1 ? SHADOW_TOGGLE : pack(SHADOW_COLOR, SECTION_X_LENGTH, rgb);
             }
             case 'g' -> {
-                if (!AngelicaConfig.enableGradients || codeIndex + GRADIENT_PAYLOAD >= end) yield NONE;
+                if (codeIndex + GRADIENT_PAYLOAD >= end) yield NONE;
                 final int from = ColorCodeUtils.parseSectionXAt(s, codeIndex + 1);
                 final int to = ColorCodeUtils.parseSectionXAt(s, codeIndex + 1 + SECTION_X_LENGTH);
                 yield from == -1 || to == -1 ? NONE : pack(GRADIENT, GRADIENT_PAYLOAD, ((long) from << 24) | to);
             }
-            default -> FontEffectRegistry.isRegistered(code) ? pack(CUSTOM, 0, code - 'a') : NONE;
+            default -> pack(CUSTOM, 0, code - 'a');
         };
     }
 

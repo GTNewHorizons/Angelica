@@ -1,6 +1,6 @@
 package com.gtnewhorizons.angelica.api.font;
 
-import com.gtnewhorizons.angelica.client.font.FontEffectRegistry;
+import com.gtnewhorizons.angelica.client.font.FormatCodes;
 import com.gtnewhorizons.angelica.config.AngelicaConfig;
 
 import static com.gtnewhorizons.angelica.client.font.ColorCodeUtils.FORMATTING_CHAR;
@@ -11,8 +11,6 @@ import static com.gtnewhorizons.angelica.client.font.ColorCodeUtils.SECTION_X_LE
  */
 public final class FontFormatting {
 
-    private static final String VANILLA_CODES = "0123456789abcdefklmnor";
-
     private FontFormatting() {}
 
     /**
@@ -20,18 +18,7 @@ public final class FontFormatting {
      * instead of keeping the answer.
      */
     public static boolean isSupported(char code) {
-        final char lower = Character.toLowerCase(code);
-        if (VANILLA_CODES.indexOf(lower) != -1) return true;
-        if (!AngelicaConfig.enableFontRenderer) return false;
-        return switch (lower) {
-            case 'x' -> AngelicaConfig.enableRGBColors;
-            case 'g' -> AngelicaConfig.enableGradients;
-            case 'q' -> AngelicaConfig.enableRainbow;
-            case 'z' -> AngelicaConfig.enableWaveText;
-            case 'v' -> AngelicaConfig.enableDinnerboneText;
-            case 'u' -> AngelicaConfig.enableDropShadow;
-            default -> FontEffectRegistry.isRegistered(lower);
-        };
+        return AngelicaConfig.enableFontRenderer ? FormatCodes.isEnabled(code) : FormatCodes.isVanilla(code);
     }
 
     /** An RGB color, like {@code §x§f§f§8§8§0§0} for 0xFF8800. Drawn while {@code isSupported('x')}. */
