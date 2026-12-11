@@ -27,7 +27,6 @@ import net.coderbot.iris.samplers.IrisSamplers;
 import net.coderbot.iris.shadows.ShadowRenderingState;
 import org.embeddedt.embeddium.impl.gl.device.CommandList;
 import org.embeddedt.embeddium.impl.gl.device.DirectMultiDrawBatch;
-import org.embeddedt.embeddium.impl.gl.device.IndirectMultiDrawBatch;
 import org.embeddedt.embeddium.impl.gl.device.MultiDrawBatch;
 import org.embeddedt.embeddium.impl.gl.device.RenderDevice;
 import org.embeddedt.embeddium.impl.gl.shader.GlProgram;
@@ -79,12 +78,16 @@ class AngelicaChunkRenderer extends DefaultChunkRenderer {
     private static final ShadowVoxelizer shadowVoxelizer = new ShadowVoxelizer();
     private static final Object SHADOW_VIEW = new Object();
     private static int loggedVoxelizationSkips;
-    private static MultiDrawMode installedBatchMode;
+
+    private final boolean individualDraws;
 
     public AngelicaChunkRenderer(RenderDevice device, RenderPassConfiguration<?> renderPassConfiguration) {
-        super(device, renderPassConfiguration, AngelicaFogService.INSTANCE, GLSMGlStateService.INSTANCE);
+        this(device, renderPassConfiguration, resolveBatchMode());
+    }
 
-        installBatchFactory();
+    private AngelicaChunkRenderer(RenderDevice device, RenderPassConfiguration<?> renderPassConfiguration, MultiDrawMode mode) {
+        super(device, renderPassConfiguration, AngelicaFogService.INSTANCE, GLSMGlStateService.INSTANCE, new BatchAssembler(mode == MultiDrawMode.INDIRECT));
+        this.individualDraws = mode == MultiDrawMode.INDIVIDUAL;
         this.culler = createCuller();
 
         final IrisShaderProvider provider = IrisShaderProviderHolder.getProvider();
@@ -93,7 +96,7 @@ class AngelicaChunkRenderer extends DefaultChunkRenderer {
         }
     }
 
-    private static void installBatchFactory() {
+    private static MultiDrawMode resolveBatchMode() {
         final MultiDrawMode configured = ClientProxy.options().advanced.multiDrawMode;
         final MultiDrawMode mode = MultiDrawModeResolver.resolve();
 
@@ -102,10 +105,9 @@ class AngelicaChunkRenderer extends DefaultChunkRenderer {
                 "Indirect multi-draw was required by the backend but resolved mode is " + mode);
         }
 
-        if (mode == installedBatchMode) return;
-        installedBatchMode = mode;
-
-        if (mode != configured) {
+        if (configured == MultiDrawMode.AUTO) {
+            AngelicaMod.LOGGER.info("Multi-draw mode AUTO -> {}", mode);
+        } else if (mode != configured) {
             if (mode == MultiDrawMode.INDIRECT) {
                 AngelicaMod.LOGGER.info("Backend requires indirect draw; {} -> INDIRECT", configured);
             } else {
@@ -113,11 +115,7 @@ class AngelicaChunkRenderer extends DefaultChunkRenderer {
             }
         }
 
-        BatchAssembler.setBatchFactory(switch (mode) {
-            case DIRECT -> DirectMultiDrawBatch::new;
-            case INDIRECT -> IndirectMultiDrawBatch::new;
-            case INDIVIDUAL -> IndividualDrawBatch::new;
-        });
+        return mode;
     }
 
     private enum VoxelizationSkip {
@@ -338,7 +336,7 @@ class AngelicaChunkRenderer extends DefaultChunkRenderer {
                 useBlockFaceCulling, cacheParams);
         }
 
-        final CachedBatch before = storage.getCachedMultiDrawBatch(cacheParams);
+        final CachedBatch before = storage.getCachedMultiDrawBatch(commandList, cacheParams);
         Tracy.beginZone(Z_CHUNK_ASSEMBLE_REGION);
         try {
             final CachedBatch cached = super.getRegionBatch(commandList, region, storage, renderList, occlusionCamera,
@@ -358,7 +356,11 @@ class AngelicaChunkRenderer extends DefaultChunkRenderer {
     protected void executeBatch(CommandList commandList, MultiDrawBatch batch, GlTessellation tessellation, GlPrimitiveType primitiveType) {
         TerrainDrawStats.beginExecuteZone();
         try {
-            super.executeBatch(commandList, batch, tessellation, primitiveType);
+            if (individualDraws && batch instanceof DirectMultiDrawBatch direct) {
+                IndividualDraws.execute(commandList, direct, tessellation, primitiveType);
+            } else {
+                super.executeBatch(commandList, batch, tessellation, primitiveType);
+            }
         } finally {
             TerrainDrawStats.endExecuteZone();
         }

@@ -3,6 +3,7 @@ package com.gtnewhorizons.angelica.mixins.early.celeritas.terrain;
 import com.gtnewhorizons.angelica.rendering.culling.GpuCulling;
 import com.gtnewhorizons.angelica.mixins.interfaces.SectionRenderDataStorageRegionAccessor;
 import org.embeddedt.embeddium.impl.gl.arena.GlBufferSegment;
+import org.embeddedt.embeddium.impl.gl.device.CommandList;
 import org.embeddedt.embeddium.impl.gl.util.VertexRange;
 import org.embeddedt.embeddium.impl.model.quad.properties.ModelQuadFacing;
 import org.embeddedt.embeddium.impl.render.chunk.compile.sorting.ChunkPrimitiveType;
@@ -65,7 +66,7 @@ public abstract class MixinSectionRenderDataStorage implements SectionRenderData
     }
 
     @Inject(method = "delete", at = @At("HEAD"))
-    private void angelica$onDelete(CallbackInfo ci) {
+    private void angelica$onDelete(CommandList commandList, CallbackInfo ci) {
         final int[] cache = angelica$slotCache;
         final RenderRegion r = angelica$region;
         if (cache == null || r == null) return;

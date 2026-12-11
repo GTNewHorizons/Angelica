@@ -2,7 +2,6 @@ package com.gtnewhorizons.angelica.utils;
 
 import it.unimi.dsi.fastutil.ints.IntArrayFIFOQueue;
 import org.embeddedt.embeddium.api.util.ColorARGB;
-import org.embeddedt.embeddium.impl.texture.MipmapHelper;
 
 import static com.gtnewhorizons.angelica.utils.MipmapGenerator.ALPHA_BIAS;
 import static org.joml.Math.clamp;
@@ -48,9 +47,8 @@ final class CeleritasMipmapGenerator {
                 for (int y = 0; y < levelHeight; y++) {
                     for (int x = 0; x < levelWidth; x++) {
                         final int i = x * 2 + y * 2 * prevWidth;
-                        output[x + y * levelWidth] = MipmapHelper.weightedAverageColor(
-                            MipmapHelper.weightedAverageColor(input[i], input[i + 1]),
-                            MipmapHelper.weightedAverageColor(input[i + prevWidth], input[i + prevWidth + 1]));
+                        output[x + y * levelWidth] = org.embeddedt.embeddium.impl.texture.MipmapStrategy.blend(
+                            input[i], input[i + 1], input[i + prevWidth], input[i + prevWidth + 1]);
                     }
                 }
                 result[level] = output;

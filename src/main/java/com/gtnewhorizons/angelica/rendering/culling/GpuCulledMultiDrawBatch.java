@@ -36,7 +36,7 @@ public final class GpuCulledMultiDrawBatch extends MultiDrawBatch {
     }
 
     @Override
-    public void delete() {
+    public void delete(CommandList commandList) {
     }
 
     @Override

@@ -349,8 +349,15 @@ public class SodiumGameOptionPages {
                         .setName(I18n.format("sodium.options.multidraw_mode.name"))
                         .setTooltip(I18n.format("sodium.options.multidraw_mode.tooltip"))
                         .setControl(o -> {
-                            MultiDrawMode[] allowed = MultiDrawModeResolver.indirectSupported() ? MultiDrawMode.values() : new MultiDrawMode[]{MultiDrawMode.DIRECT, MultiDrawMode.INDIVIDUAL};
-                            return new CyclingControl<>(o, MultiDrawMode.class, allowed);
+                            final MultiDrawMode[] allowed = MultiDrawModeResolver.indirectSupported() ? MultiDrawMode.values() : new MultiDrawMode[]{MultiDrawMode.AUTO, MultiDrawMode.DIRECT, MultiDrawMode.INDIVIDUAL};
+                            final MultiDrawMode[] universe = MultiDrawMode.values();
+                            final String[] names = new String[universe.length];
+                            for (int i = 0; i < universe.length; i++) {
+                                names[i] = universe[i] == MultiDrawMode.AUTO
+                                    ? I18n.format(MultiDrawMode.AUTO.getKey(), I18n.format(MultiDrawModeResolver.resolve(MultiDrawMode.AUTO).getKey()))
+                                    : I18n.format(universe[i].getKey());
+                            }
+                            return new CyclingControl<>(o, MultiDrawMode.class, allowed, names);
                         })
                         .setBinding((opts, value) -> opts.advanced.multiDrawMode = value, opts -> opts.advanced.multiDrawMode)
                         .setFlags(OptionFlag.REQUIRES_RENDERER_RELOAD)

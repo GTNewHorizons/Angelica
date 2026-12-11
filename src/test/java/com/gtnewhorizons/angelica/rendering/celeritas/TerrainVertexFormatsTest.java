@@ -88,7 +88,7 @@ class TerrainVertexFormatsTest {
     }
 
     private static void assertGeometryLayout(long maximumBytes, GlBufferTarget target, ChunkVertexType... types) {
-        final List<TerrainRenderPass> passes = Arrays.stream(types).map(type -> new TerrainRenderPass("layout", null, false, false, false, false, type, QuadPrimitiveType.TRIANGULATED, Map.of())).toList();
+        final List<TerrainRenderPass> passes = Arrays.stream(types).map(type -> new TerrainRenderPass("layout", null, false, false, false, false, 0, type, QuadPrimitiveType.TRIANGULATED, Map.of())).toList();
         final Material material = new Material(passes.get(0), AlphaCutoffParameter.ZERO, false);
         final RenderPassConfiguration<String> config = new RenderPassConfiguration<>(Map.of("layout", material), Map.of("layout", passes), material, material, material, TerrainSampling.NATIVE);
         RenderDevice.enterManagedCode();
