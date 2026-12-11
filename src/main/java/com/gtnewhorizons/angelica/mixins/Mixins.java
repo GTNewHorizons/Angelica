@@ -62,6 +62,8 @@ public enum Mixins implements IMixins {
             , "angelica.bugfixes.MixinRenderMooshroom_MushroomTint"
             , "angelica.bugfixes.MixinRendererLivingEntity_DeferredEntityOverlay"
             , "angelica.bugfixes.MixinRenderWither_ArmorCentering"
+            , "angelica.bugfixes.MixinGuiCreateFlatWorldDetails_Culling"
+            , "angelica.bugfixes.MixinGuiFlatPresetsListSlot_Culling"
             , "angelica.debug.MixinMinecraft_FPSCap"
             , "angelica.ffp.MixinTessellator_CoreProfile"
             , "angelica.glsm.MixinSplashProgressCaching"
