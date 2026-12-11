@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.mixins.early.celeritas.terrain;
 
+import com.gtnewhorizons.angelica.api.terrain.TerrainRendering;
 import com.gtnewhorizons.angelica.client.rendering.AngelicaFogService;
 import com.gtnewhorizons.angelica.compat.mojang.Camera;
 import com.gtnewhorizons.angelica.compat.mojang.GameModeUtil;
@@ -279,6 +280,7 @@ public class MixinRenderGlobal implements IRenderGlobalExt {
         } finally {
             RenderDevice.exitManagedCode();
         }
+        TerrainRendering.onTerrainReload();
     }
 
     @Inject(method = "loadRenderers", at = @At("RETURN"))

@@ -15,6 +15,21 @@ public interface StateAwareTessellator {
     void angelica$setAppliedAo(boolean flag);
     void angelica$setNoDirectionalShading(boolean flag);
 
+    /// The state the next vertex gets. False for tessellators that don't track it.
+    default boolean angelica$isAppliedAo() {
+        return false;
+    }
+
+    default boolean angelica$isNoDirectionalShading() {
+        return false;
+    }
+
+    /// Vertices with recorded states and override ids, valid indexes into both arrays. 0 for tessellators that don't
+    /// track them.
+    default int angelica$getRecordedVertexCount() {
+        return 0;
+    }
+
     /// Sets whether we're doing terrain meshing as part of celeritas -- collects additional information.
     ///
     /// Enables per-vertex AO state collection into [#angelica$getVertexStates()].

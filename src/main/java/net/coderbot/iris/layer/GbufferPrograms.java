@@ -106,12 +106,19 @@ public class GbufferPrograms {
 		if (particleDepth == particlePhaseSaves.length) {
 			particlePhaseSaves = Arrays.copyOf(particlePhaseSaves, particleDepth * 2);
 			particleTranslucencySaves = Arrays.copyOf(particleTranslucencySaves, particleDepth * 2);
+			particlePushedOverride = Arrays.copyOf(particlePushedOverride, particleDepth * 2);
 		}
 
-		particlePhaseSaves[particleDepth] = getCurrentPhase();
 		particleTranslucencySaves[particleDepth] = beginTranslucencyDeclaration(Boolean.FALSE);
 
-		setPhase(WorldRenderingPhase.PARTICLES);
+		// setPhase is hidden under an override phase, so push particles over it instead
+		particlePushedOverride[particleDepth] = overridePhase != null;
+		if (overridePhase != null) {
+			applyPushOverridePhase(WorldRenderingPhase.PARTICLES);
+		} else {
+			particlePhaseSaves[particleDepth] = getCurrentPhase();
+			setPhase(WorldRenderingPhase.PARTICLES);
+		}
 		particles = true;
 
 		return particleDepth++;
@@ -123,14 +130,24 @@ public class GbufferPrograms {
 		endTranslucencyDeclaration(particleTranslucencySaves[depth]);
 		particleTranslucencySaves[depth] = null;
 
-		setPhase(particlePhaseSaves[depth]);
-		particlePhaseSaves[depth] = null;
+		if (particlePushedOverride[depth]) {
+			applyPopOverridePhase();
+		} else {
+			setPhase(particlePhaseSaves[depth]);
+			particlePhaseSaves[depth] = null;
+		}
 
 		particles = particleDepth > 0;
 	}
 
+	/** Open {@link #beginParticles} scopes */
+	public static int getParticleDepth() {
+		return particleDepth;
+	}
+
 	private static WorldRenderingPhase[] particlePhaseSaves = new WorldRenderingPhase[4];
 	private static Boolean[] particleTranslucencySaves = new Boolean[4];
+	private static boolean[] particlePushedOverride = new boolean[4];
 	private static int particleDepth;
 
 	public static void beginBlockEntities() {
