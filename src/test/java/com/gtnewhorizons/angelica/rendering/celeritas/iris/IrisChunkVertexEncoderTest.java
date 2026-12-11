@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class IrisChunkVertexEncoderTest {
 
-    private static final Material MATERIAL = new Material(new TerrainRenderPass("iris_encoder", null, false, false, false, false, ChunkMeshFormats.VANILLA_LIKE, QuadPrimitiveType.TRIANGULATED, Map.of()), AlphaCutoffParameter.ZERO, true);
+    private static final Material MATERIAL = new Material(new TerrainRenderPass("iris_encoder", null, false, false, false, false, 0, ChunkMeshFormats.VANILLA_LIKE, QuadPrimitiveType.TRIANGULATED, Map.of()), AlphaCutoffParameter.ZERO, true);
 
     private static final float[][] POSITIONS = {{2.25f, 5f, 0.5f}, {3f, 5f, 0.5f}, {3f, 6f, 0.5f}, {2.25f, 6f, 0.5f}};
     private static final float[][] UVS = {{0.25f, 0.5f}, {0.5f, 0.5f}, {0.5f, 0.75f}, {0.25f, 0.75f}};
