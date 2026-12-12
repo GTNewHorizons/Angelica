@@ -4723,6 +4723,10 @@ public class SDLGPURenderBackend extends RenderBackend {
         return frameManager.getFrameNumber();
     }
 
+    public ResourceManager getResourceManager() {
+        return resourceManager;
+    }
+
     private int voxLocRangeBase = -1;
     private int voxLocRangeCount = -1;
     private int voxLocVertexTotal = -1;
