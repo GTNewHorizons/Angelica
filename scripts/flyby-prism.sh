@@ -16,6 +16,7 @@
 #   PRISM_WORLD     - save for QuickPlay (default: FlybyGTNH). No spaces.
 #   PRISM_ENTRIES   - id=status,... passed as -Dangelica.flyby.debugEntries on every variant and graded with
 #                     --require-renderers (default: all nine world renderers inOverlay).
+#   PRISM_EXTRA_ARGS - newline-separated JVM args appended to every variant's JvmArgs (default: none).
 #
 #   Sets fullscreen:true in the instance options.txt per variant (avoids vsync pacing).
 #   Restores instance.cfg, options.txt, config/shaders.properties and the pack option file on exit (cmp-verified).
@@ -393,6 +394,11 @@ for VARIANT in "$@"; do
     )
     CHECK=(--modpack --shots 4 --expect-mode OVERLAY --require-group botania:botania --require-group journeymap:journeymap --forbid-dup --require-mod etfuturum)
     EXTRA+=("-Dangelica.flyby.debugEntries=$PRISM_ENTRIES")
+    if [ -n "${PRISM_EXTRA_ARGS:-}" ]; then
+        while IFS= read -r arg; do
+            [ -n "$arg" ] && EXTRA+=("$arg")
+        done <<< "$PRISM_EXTRA_ARGS"
+    fi
     RENDERERS="$(printf '%s\n' "$PRISM_ENTRIES" | tr ',' '\n' | sed -e '/^$/d' -e 's/=[^=]*$//' | paste -sd, -)"
     CHECK+=(--require-renderers "$RENDERERS")
 
