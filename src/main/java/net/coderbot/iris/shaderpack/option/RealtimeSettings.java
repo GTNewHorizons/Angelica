@@ -170,6 +170,10 @@ public class RealtimeSettings {
 		return true;
 	}
 
+	public boolean applyLive(String name, String value) {
+		return canApplyLive(name, value) && set(name, value);
+	}
+
 	// A compared option is (value at load + uniform) so preprocessor conditions, which read the uniform as 0, keep their load-time result
 	@Nullable
 	public String sourceValue(String name) {

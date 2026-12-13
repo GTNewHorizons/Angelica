@@ -1,5 +1,10 @@
 package net.coderbot.iris.screenshot;
 
+import net.coderbot.iris.shaderpack.include.AbsolutePackPath;
+import net.coderbot.iris.shaderpack.option.BooleanOption;
+import net.coderbot.iris.shaderpack.option.OptionLocation;
+import net.coderbot.iris.shaderpack.option.OptionSet;
+import net.coderbot.iris.shaderpack.option.OptionType;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -8,9 +13,11 @@ import org.junit.jupiter.params.provider.CsvSource;
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 
 import java.util.Arrays;
+import java.util.Properties;
 import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -24,6 +31,12 @@ class SteganographyCodecTest {
     private static byte[] encoded(byte[] channel, String text) {
         SteganographyCodec.encode(channel, SteganographyCodec.compress(text));
         return channel;
+    }
+
+    private static OptionSet packOptions() {
+        final OptionSet.Builder builder = OptionSet.builder();
+        builder.addBooleanOption(new OptionLocation(AbsolutePackPath.fromAbsolutePath("/final.fsh"), 0), new BooleanOption(OptionType.DEFINE, "WAVING_LEAVES", null, true));
+        return builder.build();
     }
 
     private static int requiredBits(String text) {
@@ -120,5 +133,24 @@ class SteganographyCodecTest {
         for (int i = 0; i < original.length; i++) {
             assertEquals(original[i] & ~1, after[i] & ~1, "pixel " + i);
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource(nullValues = "-", value = { "plain.png, -", "foreign.txt, -", "settings.txt, true", "embedded.png, true" })
+    void readImportAcceptsOnlySettingsThatMatchThePack(String fileName, String wavingLeaves, @TempDir Path dir) throws IOException {
+        Path file = dir.resolve(fileName);
+        if (fileName.endsWith(".png")) {
+            BufferedImage image = new BufferedImage(128, 128, BufferedImage.TYPE_INT_RGB);
+            if (fileName.startsWith("embedded")) {
+                assertTrue(ShaderSettingsScreenshots.embed(image, SETTINGS_TEXT));
+            }
+            assertTrue(ImageIO.write(image, "png", file.toFile()));
+        } else {
+            Files.writeString(file, fileName.startsWith("foreign") ? "OTHER_PACK_OPTION=1\n" : SETTINGS_TEXT);
+        }
+
+        Properties props = ShaderSettingsScreenshots.readImport(file, ShaderSettingsScreenshots.decodeEmbedded(file), packOptions());
+
+        assertEquals(wavingLeaves, props == null ? null : props.getProperty("WAVING_LEAVES"));
     }
 }

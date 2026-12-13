@@ -4,7 +4,6 @@ import com.gtnewhorizons.angelica.AngelicaMod;
 import com.gtnewhorizons.angelica.glsm.GLSMAttribStack;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
 import com.gtnewhorizons.angelica.glsm.loading.Lwjgl3ifyVersion;
-import com.gtnewhorizons.angelica.glsm.shader.ProgramBinaryCache;
 import com.gtnewhorizons.angelica.lwjgl3.SdlFileDrop;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.gui.GuiUtil;
@@ -19,8 +18,6 @@ import net.coderbot.iris.gui.element.widget.IrisImageButton;
 import net.coderbot.iris.gui.element.widget.SliderElementWidget;
 import net.coderbot.iris.screenshot.ShaderSettingsScreenshots;
 import net.coderbot.iris.shaderpack.ShaderPack;
-import net.coderbot.iris.shaderpack.option.OptionSet;
-import net.irisshaders.iris.api.v0.IrisApi;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiConfirmOpenLink;
@@ -36,12 +33,9 @@ import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
 import org.lwjgl.opengl.GL11;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -622,7 +616,7 @@ public class ShaderPackScreen extends GuiScreen implements HudHideable {
         final boolean currentPackSelected = selected != null && selected.getPackName().equals(Iris.getCurrentPackName());
         if (paths.size() == 1 && currentPackSelected && Iris.getCurrentPack().isPresent() && Files.isRegularFile(paths.getFirst())) {
             final Path file = paths.getFirst();
-            final String embedded = decodeEmbeddedSettings(file);
+            final String embedded = ShaderSettingsScreenshots.decodeEmbedded(file);
             if (embedded != null || file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".txt")) {
                 importPackOptions(file, embedded);
                 return;
@@ -672,63 +666,31 @@ public class ShaderPackScreen extends GuiScreen implements HudHideable {
             displayNotification(I18n.format("options.iris.shaderPackOptions.tooManyFiles"));
             return;
         }
-        importPackOptions(paths.getFirst());
+        importPackOptions(paths.getFirst(), ShaderSettingsScreenshots.decodeEmbedded(paths.getFirst()));
     }
 
-    public void importPackOptions(Path settingFile) {
-        importPackOptions(settingFile, decodeEmbeddedSettings(settingFile));
-    }
+    public void importPackOptions(Path settingFile, @Nullable String embedded) {
+        final String fileName = settingFile.getFileName().toString();
+        final Properties props = ShaderSettingsScreenshots.readImport(settingFile, embedded,
+            Iris.getCurrentPack().map(pack -> pack.getShaderPackOptions().getOptionSet()).orElse(null));
 
-    @Nullable
-    private static String decodeEmbeddedSettings(Path file) {
-        if (!file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".png")) {
-            return null;
-        }
-        return ShaderSettingsScreenshots.decode(file);
-    }
-
-    private void importPackOptions(Path settingFile, @Nullable String embedded) {
-        final boolean png = settingFile.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".png");
-        if (png && embedded == null) {
-            displayNotification(I18n.format("options.iris.shaderPackOptions.failedImport", settingFile.getFileName().toString()));
+        if (props == null) {
+            displayNotification(I18n.format(ShaderSettingsScreenshots.FAILED_IMPORT_KEY, fileName));
             return;
         }
-        try (InputStream in = embedded != null
-            ? new ByteArrayInputStream(embedded.getBytes(StandardCharsets.ISO_8859_1))
-            : Files.newInputStream(settingFile)) {
-            final Properties properties = new Properties();
-            properties.load(in);
 
-            if (!matchesCurrentPack(properties)) {
-                displayNotification(I18n.format("options.iris.shaderPackOptions.failedImport", settingFile.getFileName().toString()));
-                return;
-            }
+        try {
+            Iris.queueShaderPackOptionsFromProperties(props);
 
-            Iris.queueShaderPackOptionsFromProperties(properties);
-
-            displayNotification(I18n.format("options.iris.shaderPackOptions.importedSettings", settingFile.getFileName().toString()));
+            displayNotification(I18n.format("options.iris.shaderPackOptions.importedSettings", fileName));
 
             if (this.navigation != null) {
                 this.navigation.refresh();
             }
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             Iris.logger.error("Error importing shader settings file \"" + settingFile + "\"", e);
-            displayNotification(I18n.format("options.iris.shaderPackOptions.failedImport", settingFile.getFileName().toString()));
+            displayNotification(I18n.format(ShaderSettingsScreenshots.FAILED_IMPORT_KEY, fileName));
         }
-    }
-
-    private static boolean matchesCurrentPack(Properties properties) {
-        final Optional<ShaderPack> pack = Iris.getCurrentPack();
-        if (pack.isEmpty()) {
-            return false;
-        }
-        final OptionSet options = pack.get().getShaderPackOptions().getOptionSet();
-        for (final String key : properties.stringPropertyNames()) {
-            if (options.getStringOptions().containsKey(key) || options.getBooleanOptions().containsKey(key)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     public void onClose() {
@@ -792,39 +754,15 @@ public class ShaderPackScreen extends GuiScreen implements HudHideable {
             this.navigation = null;
         }
 
-        final boolean enabled = this.shaderPackList.getTopButtonRow().shadersEnabled;
-
-        final String previousPackName = Iris.getIrisConfig().getShaderPackName().orElse(null);
-        final boolean previousShadersEnabled = Iris.getIrisConfig().areShadersEnabled();
-
-        // Only reload if the pack would be different from before, or shaders were toggled, or options were changed, or if we're about to reset options.
-        if (!name.equals(previousPackName) || enabled != previousShadersEnabled || !Iris.getShaderPackOptionQueue().isEmpty() || Iris.shouldResetShaderPackOptionsOnNextReload()) {
-            Iris.getIrisConfig().setShaderPackName(name);
-            IrisApi.getInstance().getConfig().setShadersEnabledAndApply(enabled);
-        }
+        Iris.applySelection(name, this.shaderPackList.getTopButtonRow().shadersEnabled);
 
         refreshForChangedPack();
     }
 
     public void toggleSaveCompiledShaders() {
-        final boolean save = !Iris.getIrisConfig().shouldSaveCompiledShaders();
-        try {
-            Iris.getIrisConfig().setSaveCompiledShaders(save);
-        } catch (IOException e) {
-            Iris.logger.error("Failed to save the Iris config", e);
+        if (Iris.setSaveCompiledShaders(!Iris.getIrisConfig().shouldSaveCompiledShaders())) {
+            refreshForChangedPack();
         }
-        if (!save) {
-            ProgramBinaryCache.deleteAll();
-            return;
-        }
-        if (!Iris.getIrisConfig().areShadersEnabled()) return;
-
-        try {
-            Iris.reload();
-        } catch (IOException e) {
-            Iris.logger.error("Failed to reload shaders after turning on Save Compiled Shaders", e);
-        }
-        refreshForChangedPack();
     }
 
     private void discardChanges() {

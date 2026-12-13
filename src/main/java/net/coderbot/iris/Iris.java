@@ -49,11 +49,13 @@ import net.coderbot.iris.shaderpack.StringPair;
 import net.coderbot.iris.shaderpack.discovery.ShaderpackDirectoryManager;
 import net.coderbot.iris.shaderpack.option.OptionSet;
 import net.coderbot.iris.shaderpack.option.Profile;
+import net.coderbot.iris.shaderpack.option.RealtimeSettings;
 import net.coderbot.iris.shaderpack.option.values.MutableOptionValues;
 import net.coderbot.iris.shaderpack.option.values.OptionValues;
 import net.coderbot.iris.texture.pbr.PBRTextureManager;
 import net.coderbot.iris.uniforms.CapturedRenderingState;
 import net.coderbot.iris.uniforms.PerFrameUniformBlockHarvester;
+import net.irisshaders.iris.api.v0.IrisApi;
 import net.minecraft.block.Block;
 import net.minecraft.client.LoadingScreenRenderer;
 import net.minecraft.client.Minecraft;
@@ -92,6 +94,7 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.TreeMap;
@@ -775,6 +778,54 @@ public class Iris {
 
     public static boolean shouldResetShaderPackOptionsOnNextReload() {
         return resetShaderPackOptions;
+    }
+
+    public static RealtimeSettings getRealtimeSettings() {
+        return getCurrentPack().map(pack -> pack.getShaderPackOptions().getRealtimeSettings()).orElse(RealtimeSettings.NONE);
+    }
+
+    public static boolean setShaderPackOption(String name, String value) {
+        if (getRealtimeSettings().applyLive(name, value)) {
+            saveShaderPackConfig();
+            return true;
+        }
+
+        getShaderPackOptionQueue().put(name, value);
+        return false;
+    }
+
+    public static boolean applySelection(@Nullable String pack, boolean enabled) {
+        final String previousPackName = irisConfig.getShaderPackName().orElse(null);
+        final boolean previousShadersEnabled = irisConfig.areShadersEnabled();
+
+        // Only reload if the pack would be different from before, or shaders were toggled, or options were changed, or if we're about to reset options.
+        if (Objects.equals(pack, previousPackName) && enabled == previousShadersEnabled && shaderPackOptionQueue.isEmpty() && !resetShaderPackOptions) {
+            return false;
+        }
+
+        irisConfig.setShaderPackName(pack);
+        IrisApi.getInstance().getConfig().setShadersEnabledAndApply(enabled);
+        return true;
+    }
+
+    public static boolean setSaveCompiledShaders(boolean save) {
+        try {
+            irisConfig.setSaveCompiledShaders(save);
+        } catch (IOException e) {
+            logger.error("Failed to save the Iris config", e);
+        }
+        if (!save) {
+            ProgramBinaryCache.deleteAll();
+            return false;
+        }
+        if (!irisConfig.areShadersEnabled()) return false;
+
+        try {
+            reload();
+        } catch (IOException e) {
+            logger.error("Failed to reload shaders after turning on Save Compiled Shaders", e);
+        }
+        return true;
     }
 
     public static void reload() throws IOException {

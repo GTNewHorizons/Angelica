@@ -29,6 +29,7 @@ import net.minecraft.util.ChatComponentText;
 import net.minecraft.util.EnumChatFormatting;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -41,6 +42,7 @@ public class AngelicaCommand extends CommandBase {
 
     private static Map<String, String> buildHelp() {
         final Map<String, String> help = new LinkedHashMap<>();
+        help.put("shaders", helpLine("shaders <set|get|reset|profile|import|pack|debug|cache|screenshots|reload>", "Change shader pack settings"));
         if (SystemProperties.debugTooling()) {
             help.put("wireframe", helpLine("wireframe", "Toggle wireframe rendering"));
             help.put("fog", helpLine("fog", "Toggle always-on fog debug info"));
@@ -104,6 +106,12 @@ public class AngelicaCommand extends CommandBase {
         if (args.length == 1) {
             return getListOfStringsMatchingLastWord(args, SUBCOMMANDS);
         }
+        if (!HELP.containsKey(args[0].toLowerCase())) {
+            return new ArrayList<>();
+        }
+        if ("shaders".equalsIgnoreCase(args[0])) {
+            return ShaderSettingsCommand.complete(Arrays.copyOfRange(args, 1, args.length));
+        }
         if (args.length == 2 && "flyby".equalsIgnoreCase(args[0])) {
             final List<String> options = new ArrayList<>();
             for (FlybyRoute route : FlybyRoute.values()) {
@@ -115,7 +123,7 @@ public class AngelicaCommand extends CommandBase {
         if (args.length == 2 && "profile".equalsIgnoreCase(args[0])) {
             return getListOfStringsMatchingLastWord(args, "start", "stop", "status");
         }
-        if (args.length == 2 && "crashtest".equalsIgnoreCase(args[0]) && HELP.containsKey("crashtest")) {
+        if (args.length == 2 && "crashtest".equalsIgnoreCase(args[0])) {
             return getListOfStringsMatchingLastWord(args, "isbrh");
         }
         if (args.length == 2 && "tracy".equalsIgnoreCase(args[0])) {
@@ -149,6 +157,7 @@ public class AngelicaCommand extends CommandBase {
             case "profile"   -> handleProfile(sender, args);
             case "tracy"     -> handleTracy(sender, args);
             case "crashtest" -> handleCrashTest(sender, args);
+            case "shaders"   -> ShaderSettingsCommand.process(sender, Arrays.copyOfRange(args, 1, args.length));
         }
     }
 

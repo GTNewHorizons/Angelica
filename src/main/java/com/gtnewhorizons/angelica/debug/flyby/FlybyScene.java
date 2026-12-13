@@ -1,6 +1,7 @@
 package com.gtnewhorizons.angelica.debug.flyby;
 
 import net.minecraft.block.Block;
+import net.minecraft.client.Minecraft;
 import net.minecraft.command.CommandBase;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayerMP;
@@ -21,6 +22,7 @@ import net.minecraft.util.ChunkCoordinates;
 import net.minecraft.util.MathHelper;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
+import net.minecraftforge.client.ClientCommandHandler;
 import net.minecraftforge.common.util.Constants;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -128,6 +130,16 @@ final class FlybyScene {
         } catch (NBTException | RuntimeException e) {
             LOGGER.warn("Flyby scene: '{}' failed", line, e);
             return false;
+        }
+        final String name = line.startsWith("/") ? line.substring(1) : line;
+        final int space = name.indexOf(' ');
+        final String first = space < 0 ? name : name.substring(0, space);
+        if (ClientCommandHandler.instance.getCommands().containsKey(first)) {
+            final Minecraft mc = Minecraft.getMinecraft();
+            mc.func_152344_a(() -> {
+                if (ClientCommandHandler.instance.executeCommand(mc.thePlayer, "/" + name) <= 0) LOGGER.warn("flyby scene command did not execute: {}", line);
+            });
+            return true;
         }
         return server.getCommandManager().executeCommand(sender, line) != 0;
     }
