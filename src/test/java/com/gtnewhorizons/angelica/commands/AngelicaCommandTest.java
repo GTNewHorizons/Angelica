@@ -15,6 +15,7 @@ class AngelicaCommandTest {
         "fog, false",
         "minimap, false",
         "help, false",
+        "shaders, false",
     })
     void onlyWorldAlteringViewsNeedCheats(String subcommand, boolean expected) {
         assertEquals(expected, AngelicaCommand.requiresCheats(subcommand));

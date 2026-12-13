@@ -1,0 +1,6 @@
+# Iris shader settings scene. Run with SMOKE_PACK=BSL_realtime_test.
+
+setblock ~-7 ~-2 ~-7 angelica:test_isbrh
+after 40 angelica shaders set AO_STRENGTH 0.50
+after 80 angelica shaders set AO_METHOD 1
+after 160 angelica shaders reset

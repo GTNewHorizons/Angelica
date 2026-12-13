@@ -1,6 +1,7 @@
 package net.coderbot.iris.screenshot;
 
 import net.coderbot.iris.Iris;
+import net.coderbot.iris.shaderpack.option.OptionSet;
 import org.jetbrains.annotations.Nullable;
 
 import javax.imageio.ImageIO;
@@ -9,15 +10,59 @@ import javax.imageio.ImageReader;
 import javax.imageio.stream.ImageInputStream;
 import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.Iterator;
+import java.util.Locale;
+import java.util.Properties;
 
 public final class ShaderSettingsScreenshots {
+    public static final String FAILED_IMPORT_KEY = "options.iris.shaderPackOptions.failedImport";
+
     private ShaderSettingsScreenshots() {
+    }
+
+    @Nullable
+    public static Properties readImport(Path file, @Nullable String embedded, @Nullable OptionSet options) {
+        if (options == null) {
+            return null;
+        }
+        if (embedded == null && isPng(file)) {
+            return null;
+        }
+        try (InputStream in = embedded != null
+            ? new ByteArrayInputStream(embedded.getBytes(StandardCharsets.ISO_8859_1))
+            : Files.newInputStream(file)) {
+            final Properties properties = new Properties();
+            properties.load(in);
+            return matches(properties, options) ? properties : null;
+        } catch (IOException | RuntimeException e) {
+            Iris.logger.error("Error importing shader settings file \"" + file + "\"", e);
+            return null;
+        }
+    }
+
+    @Nullable
+    public static String decodeEmbedded(Path file) {
+        return isPng(file) ? decode(file) : null;
+    }
+
+    private static boolean isPng(Path file) {
+        return file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".png");
+    }
+
+    private static boolean matches(Properties properties, OptionSet options) {
+        for (final String key : properties.stringPropertyNames()) {
+            if (options.getStringOptions().containsKey(key) || options.getBooleanOptions().containsKey(key)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Nullable

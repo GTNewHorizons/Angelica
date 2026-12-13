@@ -91,6 +91,16 @@ def check_overlay(lines, opts, reasons):
             reasons.append("duplicate vanilla lines in " + "/".join(DUP_IDS) + ": " + ", ".join(dups))
 
 
+def check_lines(variant_dir, lines, opts, reasons):
+    chat_path = os.path.join(variant_dir, "latest.log")
+    if os.path.isfile(chat_path):
+        with open(chat_path, errors="replace") as f:
+            lines = lines + f.read().splitlines()
+    for pat in opts.get("require_line") or []:
+        if not any(re.search(pat, l) for l in lines):
+            reasons.append("missing line /" + pat + "/")
+
+
 def check(variant_dir, exit_status, new_crashes, opts=None):
     opts = opts or {}
     shots_required = opts.get("shots") or SHOTS_REQUIRED
@@ -151,6 +161,8 @@ def check(variant_dir, exit_status, new_crashes, opts=None):
             reasons.append("no ISBRH catch line for crashtest")
 
         check_overlay(lines, opts, reasons)
+
+    check_lines(variant_dir, lines, opts, reasons)
 
     shots = sorted(glob.glob(os.path.join(variant_dir, "flyby-shot-*.png")))
     if len(shots) < shots_required:
@@ -248,6 +260,9 @@ def self_test():
             ("renderers-missing", GOOD_LOG + ov, {"require_renderers": "angelica,sodium"}, 1),
             ("mod-ok", GOOD_LOG + ov, {"require_mod": ["botania"]}, 0),
             ("mod-missing", GOOD_LOG + ov, {"require_mod": ["thaumcraft"]}, 1),
+            ("line-ok", GOOD_LOG, {"require_line": ["Flyby complete"]}, 0),
+            ("line-missing", GOOD_LOG, {"require_line": ["Loading mod Thaum"]}, 1),
+            ("line-latest", GOOD_LOG, {"require_line": ["only here"]}, 0),
             ("dup-fail", GOOD_LOG + ov, {"forbid_dup": True}, 1),
             ("dup-ok", GOOD_LOG + ov_dup[:3] + ov_dup[4:5], {"forbid_dup": True}, 0),
             ("dup-spaces-fail", GOOD_LOG + ov_dup, {"forbid_dup": True}, 1),
@@ -258,6 +273,9 @@ def self_test():
         flag_cases.append(("dup-prefix-other-id", GOOD_LOG + ov_dup[:3] + [line.replace("other_left", "other_elsewhere")], {"forbid_dup": True}, 0))
         for name, log, opts, want in flag_cases:
             d = make_variant(root, name, log, shots=3 if name == "shots-ok" else 8)
+            if name == "line-latest":
+                with open(os.path.join(d, "latest.log"), "w") as f:
+                    f.write("[CHAT] [Angelica] only here\n")
             if check(d, 0, 0, opts) != want:
                 failures.append(name)
         d = make_variant(root, "bad-exit", GOOD_LOG)
@@ -285,6 +303,7 @@ def main(argv):
     ap.add_argument("--require-group", action="append", metavar="ID")
     ap.add_argument("--require-renderers", metavar="a,b")
     ap.add_argument("--require-mod", action="append", metavar="NAME")
+    ap.add_argument("--require-line", action="append", metavar="REGEX")
     ap.add_argument("--forbid-dup", action="store_true")
     a = ap.parse_args(argv[1:])
     return check(a.variant_dir, a.exit_status, a.new_crashes, vars(a))
