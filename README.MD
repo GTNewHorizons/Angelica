@@ -60,9 +60,6 @@ Targets GL 3.3+ core profile
 * Forge Relocation - Currently non Thread Safe; safe if not in use
 * ProjectRed Frames - Currently non Thread Safe; safe if not in use
 
-# Potential Incompatibilities
-* EndlessIDs - Compat commits have been made, might work, might not - not fully tested
-
 # Known Incompatibilities
 * FalseTweaks - Not currently planned (Looking for volunteers) [Might work if you effectively disable most of the mod]
 * RPLE - Not currently planned (Looking for volunteers)
