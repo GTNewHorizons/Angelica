@@ -180,6 +180,7 @@ public final class Device {
         probeFences(ver);
         startStorageLimitProbe();
         readMetalLanguageVersion();
+        LOG.info("Precise vertex positions: {}", BackendOptions.precisePosition() ? "on" : "off");
 
         return true;
     }

@@ -66,7 +66,7 @@ class ShaderSourceTransformCacheTest {
         #endif
         """;
 
-    private static final String CLIP_Z = "gl_Position.z = gl_Position.z * 0.5 + gl_Position.w * 0.5;";
+    private static final String CLIP_Z = "gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;";
 
     @BeforeEach
     void reset() {

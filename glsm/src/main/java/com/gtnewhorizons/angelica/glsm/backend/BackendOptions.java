@@ -7,13 +7,15 @@ public final class BackendOptions {
     private static boolean configSdlGpu;
     private static String configDriver = "";
     private static int configGlVersion;
+    private static boolean configPrecisePosition = true;
 
     private BackendOptions() {}
 
-    public static void latch(boolean sdlGpu, String driver, int glVersion) {
+    public static void latch(boolean sdlGpu, String driver, int glVersion, boolean precisePosition) {
         configSdlGpu = sdlGpu;
         configDriver = driver;
         configGlVersion = glVersion;
+        configPrecisePosition = precisePosition;
     }
 
     public static boolean sdlGpuRequested() {
@@ -38,5 +40,9 @@ public final class BackendOptions {
 
     public static int configGlVersion() {
         return configGlVersion;
+    }
+
+    public static boolean precisePosition() {
+        return configPrecisePosition;
     }
 }
