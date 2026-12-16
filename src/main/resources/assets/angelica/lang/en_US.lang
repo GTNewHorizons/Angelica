@@ -368,6 +368,9 @@ options.angelica.renderer.moltenvk.env=SDL_VULKAN_LIBRARY
 options.angelica.renderer.moltenvk.jar=angelica-moltenvk.jar
 options.angelica.renderer.moltenvk.system=System install
 options.angelica.renderer.moltenvk.none=Not found
+options.angelica.compatibility.page=Compatibility
+options.angelica.precisePosition=Precise Vertex Positions
+options.angelica.precisePosition.tooltip=SDL GPU only. Fixes flickering overlays, such as GregTech ores with shader packs. Turn off if clouds or terrain look stretched. Takes effect after a game restart.
 
 options.angelica.tracy.page=Tracy Profiler
 options.angelica.tracy.enable=Enable Tracy

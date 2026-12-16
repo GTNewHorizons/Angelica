@@ -527,6 +527,11 @@ public class AngelicaConfig {
     @Config.RequiresMcRestart
     public static SdlGpuDriver sdlGpuDriver;
 
+    @Config.Comment("Fixes flickering overlays on SDL GPU. Disable if clouds or terrain look stretched.")
+    @Config.DefaultBoolean(true)
+    @Config.RequiresMcRestart
+    public static boolean precisePosition;
+
     @Config.Comment("Disables GL Error checks. Always set to false in dev env or if LWJGL debug is on. Improves performance.")
     @Config.DefaultBoolean(true)
     @Config.RequiresMcRestart

@@ -338,6 +338,7 @@ class MslCrossCompileTest {
         assertTrue(msl.contains("spvFMulMatrixVector") && msl.contains("[[clang::optnone]]"), "gl_Position math must go through the optnone fma helpers:\n" + msl);
         assertFalse(Pattern.compile("\\.(" + exactMatrices + ") \\*").matcher(msl).find(), "a plain multiply by " + exactMatrices + " is left on the gl_Position chain:\n" + msl);
         assertTrue(Pattern.compile("\\.ab\\.x \\* \\w+\\.ab\\.y").matcher(msl).find(), "math not feeding gl_Position must stay contractible:\n" + msl);
+        assertTrue(msl.contains("spvFAdd(out.gl_Position.z, out.gl_Position.w)"), "clip-Z remap must stay (z + w) * 0.5: Apple M1 mis-renders spvFAdd(spvFMul(...)):\n" + msl);
     }
 
     private static void assertUniqueBufferSlots(String msl) {

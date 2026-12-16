@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.sdlgpu.shader;
 
+import com.gtnewhorizons.angelica.glsm.backend.BackendOptions;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMHooks;
 import com.gtnewhorizons.angelica.glsm.hooks.PerFrameUniformBlock;
 import com.gtnewhorizons.angelica.glsm.hooks.PerFrameUniformBlock.Member;
@@ -83,6 +84,7 @@ class StageDiskCacheTest {
         GlslVulkanPreprocess.clearCache();
         GLSMHooks.perFrameUniformBlock = null;
         GLSMHooks.perPassUniformBlock = null;
+        Reflect.setStatic(BackendOptions.class, "configPrecisePosition", true);
     }
 
     private static byte[] poison(String marker) {
@@ -336,6 +338,32 @@ class StageDiskCacheTest {
         assertNotEquals(base, ShaderManager.transformDiskKey(RAW, GL20.GL_VERTEX_SHADER, BLOCK_A, BLOCK_B).hex(), "per-pass block");
         assertNotEquals(base, ShaderManager.transformDiskKey(RAW, GL20.GL_VERTEX_SHADER, null, BLOCK_A).hex(), "slots are not interchangeable");
         assertNotEquals(base, ShaderManager.prewarmKey(RAW, GL20.GL_VERTEX_SHADER, null, null).hex(), "layer and toolchain ids");
+    }
+
+    @Test
+    void flippingPrecisePositionMissesTheOtherSettingsDiskEntries(@TempDir Path dir) {
+        ShaderDiskCache.configure(dir, "t");
+        assertTrue(transformedSource(RAW).contains("precise gl_Position"), "setup: precise positions are on by default");
+        ShaderManager.prewarmSpirv(RAW, GL20.GL_VERTEX_SHADER);
+        assertNotNull(ShaderDiskCache.get(ShaderManager.transformDiskKey(RAW, GL20.GL_VERTEX_SHADER, null, null)), "setup: transform entry stored");
+        assertNotNull(ShaderDiskCache.get(ShaderManager.prewarmKey(RAW, GL20.GL_VERTEX_SHADER, null, null)), "setup: prewarm entry stored");
+
+        Reflect.setStatic(BackendOptions.class, "configPrecisePosition", false);
+        ShaderManager.clearPrewarmCache();
+        assertFalse(transformedSource(RAW).contains("precise gl_Position"), "the precise sdl-transform entry was reused");
+
+        ShaderManager.clearPrewarmCache();
+        ShaderManager.prewarmSpirv(RAW, GL20.GL_VERTEX_SHADER);
+        assertFalse(transformedSource(RAW).contains("precise gl_Position"), "the precise sdl-prewarm entry was reused");
+    }
+
+    private static String transformedSource(String raw) {
+        final ShaderManager sm = new ShaderManager(null);
+        final int shader = sm.createShader(GL20.GL_VERTEX_SHADER);
+        sm.shaderSource(shader, raw);
+        final String source = sm.getShaderSource(shader);
+        sm.deleteShader(shader);
+        return source;
     }
 
     @Test

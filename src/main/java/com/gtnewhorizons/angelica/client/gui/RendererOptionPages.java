@@ -15,6 +15,7 @@ import com.gtnewhorizons.angelica.glsm.backend.MoltenVK;
 import com.gtnewhorizons.angelica.sdlgpu.SDLGPUGate;
 import me.flashyreese.mods.reeses_sodium_options.client.gui.ReeseSodiumVideoOptionsScreen;
 import me.jellysquid.mods.sodium.client.gui.options.ActionOption;
+import me.jellysquid.mods.sodium.client.gui.options.Option;
 import me.jellysquid.mods.sodium.client.gui.options.OptionFlag;
 import me.jellysquid.mods.sodium.client.gui.options.OptionGroup;
 import me.jellysquid.mods.sodium.client.gui.options.OptionImpl;
@@ -33,7 +34,7 @@ public class RendererOptionPages {
 
     private static final AngelicaOptionsStorage angelicaOpts = new AngelicaOptionsStorage();
 
-    public static OptionPage renderer() {
+    public static OptionPage renderer(Option<?> precisePosition) {
         final Util.EnumOS os = Util.getOSType();
         final boolean sdlAvailable = SDLGPUGate.isSDLGPUAvailable();
         final RenderBackendChoice[] backends = sdlAvailable ? RenderBackendChoice.values() : new RenderBackendChoice[] { RenderBackendChoice.OPENGL };
@@ -74,6 +75,7 @@ public class RendererOptionPages {
                         .setBinding((opts, value) -> AngelicaConfig.glVersion = value.version(), opts -> GLVersionChoice.of(AngelicaConfig.glVersion, GLVersionChoice.GL46.version()))
                         .setFlags(OptionFlag.REQUIRES_GAME_RESTART)
                         .build())
+                .add(precisePosition)
                 .build(),
             status.build()));
     }
@@ -154,7 +156,8 @@ public class RendererOptionPages {
         return () -> {
             if (AngelicaConfig.sdlGpuConfigured() != BackendOptions.configSdlGpu()
                 || !AngelicaConfig.sdlGpuDriverName().equals(BackendOptions.configDriver())
-                || AngelicaConfig.glVersion != BackendOptions.configGlVersion()) {
+                || AngelicaConfig.glVersion != BackendOptions.configGlVersion()
+                || AngelicaConfig.precisePosition != BackendOptions.precisePosition()) {
                 return restartLabel;
             }
             if (BackendStartGuard.tripped() && !AngelicaConfig.sdlGpuConfigured()) return resetLabel;
