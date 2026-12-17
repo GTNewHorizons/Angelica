@@ -88,6 +88,12 @@ public class ProgramSamplers {
 		return new CustomTextureSamplerInterceptor(samplerHolder, customTextureIds, flippedAtLeastOnceSnapshot);
 	}
 
+	public static final class OutOfTextureUnitsException extends IllegalStateException {
+		private OutOfTextureUnitsException(String message) {
+			super(message);
+		}
+	}
+
 	public static final class Builder implements SamplerHolder {
 		private final int program;
 		private final ImmutableSet<Integer> reservedTextureUnits;
@@ -186,7 +192,7 @@ public class ProgramSamplers {
 
 				// Make sure that we aren't out of texture units.
 				if (remainingUnits <= 0) {
-					throw new IllegalStateException("No more available texture units while activating sampler " + name);
+					throw new OutOfTextureUnitsException("No more available texture units while activating sampler " + name);
 				}
 
 				// Set up this sampler uniform to use this particular texture unit.

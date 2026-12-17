@@ -25,6 +25,11 @@ class AttributeTransformer {
 			transformer.replaceExpression("gl_MultiTexCoord0", "(gl_TextureMatrix[0] * gl_MultiTexCoord0)", GLSLParser::postfix_expression);
 		}
 
+		if (parameters.type == ShaderType.VERTEX && transformer.containsCall("gl_MultiTexCoord3") && !transformer.hasVariable("mc_midTexCoord")) {
+			transformer.rename("gl_MultiTexCoord3", "mc_midTexCoord");
+			transformer.injectVariable("in vec4 mc_midTexCoord;");
+		}
+
 		// Always core profile — minimum GLSL version is 330 (see ShaderTransformer.getStageMinimumVersion)
 		CommonTransformer.transform(transformer, parameters, true, version);
 
@@ -108,11 +113,6 @@ class AttributeTransformer {
 			// Rename remaining gl_MultiTexCoord references to iris_ versions
 			transformer.rename("gl_MultiTexCoord0", "iris_MultiTexCoord0");
 			transformer.rename("gl_MultiTexCoord1", "iris_MultiTexCoord1");
-
-			if (transformer.hasVariable("gl_MultiTexCoord3") && !transformer.hasVariable("mc_midTexCoord")) {
-				transformer.rename("gl_MultiTexCoord3", "mc_midTexCoord");
-				transformer.injectVariable("in vec4 mc_midTexCoord;");
-			}
 
 			if (instancedVertex) {
 				foldConstantAttribute(transformer, "mc_Entity", "-1.0", "vec2(-1.0, -1.0)", "vec3(-1.0, -1.0, 0.0)", "vec4(-1.0, -1.0, 0.0, 1.0)");

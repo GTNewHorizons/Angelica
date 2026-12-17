@@ -80,6 +80,10 @@ public final class ResourceManager {
     private final Int2LongOpenHashMap textureHandles = new Int2LongOpenHashMap();
     private final Int2ObjectOpenHashMap<TextureMeta> textureMetas = new Int2ObjectOpenHashMap<>();
     private final IntOpenHashSet fboAttachedGlIds = new IntOpenHashSet();
+    private final Int2IntOpenHashMap textureBufferStores = new Int2IntOpenHashMap();
+    private final Int2IntOpenHashMap textureBufferStoreRefs = new Int2IntOpenHashMap();
+    private record OrphanBuffer(long handle, int usage, long size) {}
+    private final Int2ObjectOpenHashMap<OrphanBuffer> orphanBuffers = new Int2ObjectOpenHashMap<>();
     private final Int2LongOpenHashMap bufferHandles = new Int2LongOpenHashMap();
     private final Int2LongOpenHashMap bufferSizes = new Int2LongOpenHashMap();
     private final Int2IntOpenHashMap bufferUsages = new Int2IntOpenHashMap();
@@ -329,6 +333,7 @@ public final class ResourceManager {
         try {
             handle = textureHandles.remove(glId);
             textureMetas.remove(glId);
+            releaseTextureBufferStore(textureBufferStores.remove(glId));
             fboAttachedGlIds.remove(glId);
             for (FboState fbo : fboStates.values()) {
                 for (int i = 0; i < ContextState.MAX_COLOR_ATTACHMENTS; i++) {
@@ -530,6 +535,36 @@ public final class ResourceManager {
         if (fastRead()) return textureHandles.get(glId);
         rLock.lock();
         try { return textureHandles.get(glId); } finally { rLock.unlock(); }
+    }
+
+    public void setTextureBufferStore(int textureGlId, int bufferGlId) {
+        wLock.lock();
+        try {
+            if (bufferGlId != 0) textureBufferStoreRefs.addTo(bufferGlId, 1);
+            releaseTextureBufferStore(bufferGlId == 0 ? textureBufferStores.remove(textureGlId) : textureBufferStores.put(textureGlId, bufferGlId));
+        } finally {
+            wLock.unlock();
+        }
+    }
+
+    private void releaseTextureBufferStore(int bufferGlId) {
+        if (bufferGlId == 0 || textureBufferStoreRefs.addTo(bufferGlId, -1) != 1) return;
+        textureBufferStoreRefs.remove(bufferGlId);
+        final OrphanBuffer orphan = orphanBuffers.remove(bufferGlId);
+        if (orphan == null) return;
+        returnBufferToPool(orphan.handle(), orphan.usage(), orphan.size());
+    }
+
+    public boolean isTextureBufferStore(int bufferGlId) {
+        if (fastRead()) return textureBufferStoreRefs.get(bufferGlId) > 0;
+        rLock.lock();
+        try { return textureBufferStoreRefs.get(bufferGlId) > 0; } finally { rLock.unlock(); }
+    }
+
+    public int getTextureBufferStore(int textureGlId) {
+        if (fastRead()) return textureBufferStores.get(textureGlId);
+        rLock.lock();
+        try { return textureBufferStores.get(textureGlId); } finally { rLock.unlock(); }
     }
 
     public TextureMeta getTextureMeta(int glId) {
@@ -804,6 +839,14 @@ public final class ResourceManager {
     private volatile long lastTextureUploadSeq;
 
     public void deleteBuffer(int glId) {
+        deleteBuffer(glId, false);
+    }
+
+    public void deleteBufferName(int glId) {
+        deleteBuffer(glId, true);
+    }
+
+    private void deleteBuffer(int glId, boolean keepWhileAttached) {
         final ByteBuffer droppedPboStaging;
         final ByteBuffer droppedPlainStaging;
         final PersistentMapping droppedPm;
@@ -824,7 +867,12 @@ public final class ResourceManager {
             hadEboShadow = deleteEboShadow(glId);
             deleteArrayShadow(glId);
             if (handle != 0) {
-                returnBufferToPool(handle, usage, size);
+                if (keepWhileAttached && textureBufferStoreRefs.get(glId) > 0) {
+                    final OrphanBuffer displaced = orphanBuffers.put(glId, new OrphanBuffer(handle, usage, size));
+                    if (displaced != null) returnBufferToPool(displaced.handle(), displaced.usage(), displaced.size());
+                } else {
+                    returnBufferToPool(handle, usage, size);
+                }
                 notifyBufferLiveness();
             }
         } finally {
@@ -923,6 +971,37 @@ public final class ResourceManager {
         if (fastRead()) return bufferSizes.get(glId);
         rLock.lock();
         try { return bufferSizes.get(glId); } finally { rLock.unlock(); }
+    }
+
+    public int getBufferUsage(int glId) {
+        if (fastRead()) return bufferUsages.get(glId);
+        rLock.lock();
+        try { return bufferUsages.get(glId); } finally { rLock.unlock(); }
+    }
+
+    public long getTextureStoreHandle(int bufferGlId) {
+        if (fastRead()) return textureStoreHandle(bufferGlId);
+        rLock.lock();
+        try { return textureStoreHandle(bufferGlId); } finally { rLock.unlock(); }
+    }
+
+    private long textureStoreHandle(int glId) {
+        final long handle = bufferHandles.get(glId);
+        if (handle != 0 || orphanBuffers.isEmpty()) return handle;
+        final OrphanBuffer orphan = orphanBuffers.get(glId);
+        return orphan != null ? orphan.handle() : 0;
+    }
+
+    public long getTextureStoreSize(int bufferGlId) {
+        if (fastRead()) return textureStoreSize(bufferGlId);
+        rLock.lock();
+        try { return textureStoreSize(bufferGlId); } finally { rLock.unlock(); }
+    }
+
+    private long textureStoreSize(int glId) {
+        if (orphanBuffers.isEmpty() || bufferSizes.containsKey(glId)) return bufferSizes.get(glId);
+        final OrphanBuffer orphan = orphanBuffers.get(glId);
+        return orphan != null ? orphan.size() : 0;
     }
 
     public void recordBufferGlParams(int glId, int glUsage, int storageFlags) {
@@ -1579,7 +1658,7 @@ public final class ResourceManager {
         try (var stack = stackPush()) {
             final SDL_GPUTransferBufferCreateInfo ci = SDL_GPUTransferBufferCreateInfo.calloc(stack)
                 .usage(usage)
-                .size((int) size);
+                .size((int) Math.max(size, 4));
 
             final long handle = SDL_CreateGPUTransferBuffer(device.getDevice(), ci);
             if (handle == 0) {
@@ -1636,7 +1715,7 @@ public final class ResourceManager {
     public static final int COPY_CALLSITE_ARENA = 4;
     public static final int COPY_CALLSITE_FILL_BUFFER = 5;
 
-    public boolean arenaUpload(ByteBuffer data, long dstHandle, long dstOffset, boolean cycle) {
+    public boolean arenaUpload(ByteBuffer data, long dstHandle, long dstOffset) {
         final FrameManager.FrameState f = frameManager.frame();
         final int size = data.remaining();
         if (size == 0) return true;
@@ -1663,7 +1742,7 @@ public final class ResourceManager {
                 .buffer(dstHandle)
                 .offset((int) dstOffset)
                 .size(size);
-            SDL_UploadToGPUBuffer(f.arenaCopyPass, src, dst, cycle);
+            SDL_UploadToGPUBuffer(f.arenaCopyPass, src, dst, false);
         }
         return true;
     }
@@ -2720,6 +2799,8 @@ public final class ResourceManager {
 
         releaseAllAndClear(textureHandles, this::releaseTextureHandle);
         releaseAllAndClear(bufferHandles, this::releaseBufferHandle);
+        for (OrphanBuffer orphan : orphanBuffers.values()) releaseBufferHandle(orphan.handle());
+        orphanBuffers.clear();
         releaseAllAndClear(samplerHandles, h -> SDL_ReleaseGPUSampler(dev, h));
         bufferSizes.clear();
         bufferUsages.clear();

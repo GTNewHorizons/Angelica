@@ -16,6 +16,7 @@ import com.gtnewhorizons.angelica.iris.ImmediateExtendedAttribs;
 import com.gtnewhorizons.angelica.iris.IrisGLSMBridge;
 import com.gtnewhorizons.angelica.proxy.ClientProxy;
 import com.gtnewhorizons.angelica.rendering.StateAwareTessellator;
+import com.gtnewhorizons.angelica.rendering.celeritas.TerrainVertexFormats;
 import com.gtnewhorizons.angelica.rendering.celeritas.api.IrisShaderProviderHolder;
 import com.gtnewhorizons.angelica.sdlgpu.SDLGPUGate;
 import com.gtnewhorizons.angelica.utils.AngelicaJar;
@@ -63,6 +64,7 @@ import net.minecraft.client.settings.KeyBinding;
 import net.minecraft.launchwrapper.Launch;
 import net.minecraft.util.ChatComponentText;
 import net.minecraft.util.EnumChatFormatting;
+import org.embeddedt.embeddium.impl.render.chunk.vertex.format.ChunkVertexType;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.input.Keyboard;
@@ -427,11 +429,12 @@ public class Iris {
                 IrisGLSMBridge.installPostTransformHook();
             }
             final String dimensionName = lastDimensionName != null ? lastDimensionName : "Overworld";
+            final ChunkVertexType terrainVertexType = TerrainVertexFormats.forShaders();
             GLSMHooks.uniformBlockBarrier = Iris::awaitProgramSetWarmup;
             programSetWarmup = ShaderTransformExecutor.submitTracked(() -> {
                 final ProgramSet programs = pack.getProgramSet(dimensionName);
                 PerFrameUniformBlockHarvester.harvest(programs);
-                DeferredWorldRenderingPipeline.warmupTransforms(programs);
+                DeferredWorldRenderingPipeline.warmupTransforms(programs, terrainVertexType);
             });
         } catch (Throwable t) {
             logger.warn("Early shader transform warmup failed; transforms will run at pipeline creation", t);

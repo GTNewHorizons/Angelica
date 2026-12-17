@@ -135,6 +135,7 @@ final class ShaderStageSerializer {
             writeList(out, b.members(), ShaderStageSerializer::writeMember);
             out.writeBoolean(b.readOnly());
         }
+        writeStrList(out, r.bufferTextureNames());
     }
 
     private static StageReflection readReflection(ByteBuffer in) {
@@ -159,7 +160,7 @@ final class ShaderStageSerializer {
             blocks[b] = new BlockReflection(in.getInt(), in.getInt(), readList(in, ShaderStageSerializer::readMember), in.get() != 0);
         }
         return new StageReflection(counts, samplerNames, unusedSamplerNames, extraNames, storageImageNames, uboSize, uboMembers, vsInputs, vsOutputs, fsInputs,
-            maxOutputLocation, roBuf, rwBuf, roTex, rwTex, blocks);
+            maxOutputLocation, roBuf, rwBuf, roTex, rwTex, blocks, readStrList(in));
     }
 
     private static void writeMember(DataOutputStream out, UboMember m) throws IOException {

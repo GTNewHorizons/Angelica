@@ -2,7 +2,7 @@ package net.coderbot.iris.celeritas;
 
 import com.gtnewhorizons.angelica.rendering.celeritas.BlockRenderLayer;
 import com.gtnewhorizons.angelica.rendering.celeritas.api.IrisShaderProvider;
-import com.gtnewhorizons.angelica.rendering.celeritas.iris.IrisExtendedChunkVertexType;
+import com.gtnewhorizons.angelica.rendering.celeritas.TerrainVertexFormats;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.block_rendering.BlockRenderingSettings;
 import net.coderbot.iris.pipeline.WorldRenderingPipeline;
@@ -18,8 +18,6 @@ import org.jetbrains.annotations.Nullable;
 import java.util.Map;
 
 public class IrisCeleritasShaderProvider implements IrisShaderProvider {
-    private static final IrisExtendedChunkVertexType EXTENDED_VERTEX_TYPE = new IrisExtendedChunkVertexType();
-
     private final IrisCeleritasChunkProgramOverrides overrides = new IrisCeleritasChunkProgramOverrides();
     private RenderPassConfiguration<?> renderPassConfiguration;
 
@@ -50,7 +48,7 @@ public class IrisCeleritasShaderProvider implements IrisShaderProvider {
     @Override
     public ChunkVertexType getVertexType(ChunkVertexType defaultType) {
         if (isShadersEnabled() && BlockRenderingSettings.INSTANCE.shouldUseExtendedVertexFormat()) {
-            return EXTENDED_VERTEX_TYPE;
+            return TerrainVertexFormats.forShaders();
         }
         return defaultType;
     }
@@ -75,7 +73,7 @@ public class IrisCeleritasShaderProvider implements IrisShaderProvider {
         if (pipeline == null) return;
         final IrisCeleritasChunkProgramOverrides scratch = new IrisCeleritasChunkProgramOverrides();
         try {
-            scratch.createShaders(pipeline, EXTENDED_VERTEX_TYPE);
+            scratch.createShaders(pipeline, TerrainVertexFormats.forShaders());
         } finally {
             scratch.deleteShaders();
         }

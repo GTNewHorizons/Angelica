@@ -35,10 +35,10 @@ public final class SdlShadowVoxelizationSink implements ShadowVoxelizer.Sink {
     }
 
     @Override
-    public boolean region(RenderRegion region, GlVertexFormat format, float offsetX, float offsetY, float offsetZ) {
+    public boolean region(RenderRegion region, int page, GlVertexFormat format, float offsetX, float offsetY, float offsetZ) {
         final RenderRegion.DeviceResources resources = region.getResources();
         if (resources == null) return false;
-        final GlBuffer vertexBuffer = resources.getVertexBuffer();
+        final GlBuffer vertexBuffer = resources.getVertexBuffer(page);
         if (vertexBuffer == null || vertexBuffer.handle() == 0) return false;
         table.beginRegion(vertexBuffer.handle(), offsetX, offsetY, offsetZ);
         regionsThisFrame++;

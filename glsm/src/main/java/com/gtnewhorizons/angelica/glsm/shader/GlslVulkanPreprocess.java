@@ -49,6 +49,12 @@ public final class GlslVulkanPreprocess {
 
     public static final String SAMPLERLESS_EXTENSION = "#extension GL_EXT_samplerless_texture_functions : require";
 
+    public static final int TBO_SLOT_BASE = 16;
+    public static final String BUFFER_TEXTURE_BLOCK_PREFIX = "_AngelicaTbo_";
+    private static final String BUFFER_TEXTURE_ARRAY_PREFIX = "_angelica_tbo_";
+    public static final String BUFFER_TEXTURE_TYPE = "usamplerBuffer";
+    private static final List<String> BUFFER_TEXTURE_FETCHES = List.of("texelFetch", "texelFetchBuffer");
+
     private static final int MAX_VS_INPUT_LOCATIONS = 16;
 
     private static final int CACHE_MAX = 256;
@@ -57,7 +63,7 @@ public final class GlslVulkanPreprocess {
 
     private GlslVulkanPreprocess() {}
 
-    private record CacheKey(String source, int glShaderType, boolean separateReadOnlyImages) {}
+    private record CacheKey(String source, int glShaderType, boolean sdlGpuTarget) {}
     public record Result(String rewrittenSource, Set<String> boolUniforms, Set<String> explicitVsInputs, Map<String, UniformBlock> uniformBlocks) {}
 
     public record UniformBlock(String qualifierText, @Nullable String instanceName) {}
@@ -95,8 +101,8 @@ public final class GlslVulkanPreprocess {
     }
 
     /** Returns {@code null} on parse failure — callers treat that the same as a shaderc compile failure. */
-    public static @Nullable Result run(String source, int glShaderType, String debugName, boolean separateReadOnlyImages) {
-        final CacheKey key = new CacheKey(source, glShaderType, separateReadOnlyImages);
+    public static @Nullable Result run(String source, int glShaderType, String debugName, boolean sdlGpuTarget) {
+        final CacheKey key = new CacheKey(source, glShaderType, sdlGpuTarget);
         synchronized (CACHE) {
             final Result hit = CACHE.getAndMoveToFirst(key);
             if (hit != null) return hit;
@@ -111,7 +117,7 @@ public final class GlslVulkanPreprocess {
         }
 
         final List<Edit> edits = new ArrayList<>();
-        final Metadata meta = collectEdits(new ShaderIndex(root, source), glShaderType, debugName, separateReadOnlyImages, edits);
+        final Metadata meta = collectEdits(new ShaderIndex(root, source), glShaderType, debugName, sdlGpuTarget, edits);
 
         final Result out = new Result(applyEdits(source, edits), meta.boolUniforms(), meta.explicitVsInputs(), meta.uniformBlocks());
         synchronized (CACHE) {
@@ -123,12 +129,13 @@ public final class GlslVulkanPreprocess {
 
     public record Metadata(Set<String> boolUniforms, Set<String> explicitVsInputs, boolean needsSamplerless, Map<String, UniformBlock> uniformBlocks) {}
 
-    public static Metadata collectEdits(ShaderIndex index, int glShaderType, String debugName, boolean separateReadOnlyImages, List<Edit> edits) {
+    public static Metadata collectEdits(ShaderIndex index, int glShaderType, String debugName, boolean sdlGpuTarget, List<Edit> edits) {
         final boolean isVertex = glShaderType == GL20.GL_VERTEX_SHADER;
         final Set<String> bools = new HashSet<>();
         Map<String, UniformBlock> uniformBlocks = Map.of();
         final Set<String> explicitInputs = new HashSet<>();
         final Set<String> readOnlyImages = new HashSet<>();
+        List<String> bufferTextures = List.of();
         boolean needsSamplerless = false;
 
         int maxExplicitLoc = -1;
@@ -177,6 +184,26 @@ public final class GlslVulkanPreprocess {
                 }
             }
 
+            final String uniformType = sdlGpuTarget && hasUniform && fst.type_specifier() != null ? fst.type_specifier().getText() : "";
+            if ((uniformType.equals("samplerBuffer") || uniformType.equals("isamplerBuffer")) && usedOutside(index, declaration, list)) {
+                throw new UnsupportedOperationException("'" + debugName + "': " + uniformType + " " + ShaderIndex.declarators(list).get(0).getText()
+                    + " is not supported on SDL GPU, which emulates buffer textures as uint storage buffers; declare it usamplerBuffer with a GL_R32UI buffer");
+            }
+            if (uniformType.equals(BUFFER_TEXTURE_TYPE)) {
+                final StringBuilder blocks = new StringBuilder();
+                for (GLSLParser.Typeless_declarationContext td : ShaderIndex.declarators(list)) {
+                    if (td.IDENTIFIER() == null) continue;
+                    final String name = td.IDENTIFIER().getText();
+                    if (bufferTextures.isEmpty()) bufferTextures = new ArrayList<>();
+                    if (!blocks.isEmpty()) blocks.append('\n');
+                    blocks.append("layout(std430, binding = ").append(TBO_SLOT_BASE + bufferTextures.size()).append(") readonly buffer ")
+                        .append(BUFFER_TEXTURE_BLOCK_PREFIX).append(bufferTextures.size()).append('_').append(name).append(" { uint ").append(BUFFER_TEXTURE_ARRAY_PREFIX).append(name).append("[]; };");
+                    bufferTextures.add(name);
+                }
+                edits.add(new Edit(startIdx(declaration), stopIdx(declaration), blocks.toString()));
+                continue;
+            }
+
             final boolean boolDecl = hasUniform && isBool(fst);
             final boolean explicitInputDecl = isVertex && hasIn && hasLocation;
             final List<GLSLParser.Typeless_declarationContext> declarators = ShaderIndex.declarators(list);
@@ -184,12 +211,11 @@ public final class GlslVulkanPreprocess {
                 handleDeclarator(td, hasUniform, boolDecl, explicitInputDecl, bools, explicitInputs, edits);
             }
 
-            if (separateReadOnlyImages && hasUniform && fst.type_specifier() != null) {
-                final String typeText = fst.type_specifier().getText();
-                if (separateTextureType(typeText) != null) {
+            if (!uniformType.isEmpty()) {
+                if (separateTextureType(uniformType) != null) {
                     needsSamplerless = true;
                 } else if (hasReadonly) {
-                    final String asTexture = separateTextureTypeForImage(typeText);
+                    final String asTexture = separateTextureTypeForImage(uniformType);
                     if (asTexture != null) {
                         needsSamplerless = true;
                         for (GLSLParser.Typeless_declarationContext td : declarators) {
@@ -210,6 +236,9 @@ public final class GlslVulkanPreprocess {
             }
         }
 
+        for (String name : bufferTextures) {
+            bufferTextureReadEdits(index, name, BUFFER_TEXTURE_ARRAY_PREFIX + name, debugName, 1, edits);
+        }
         if (!readOnlyImages.isEmpty()) {
             rewriteReadOnlyImageCalls(index.callsTo("imageLoad"), "texelFetch", readOnlyImages, edits);
             rewriteReadOnlyImageCalls(index.callsTo("imageSize"), "textureSize", readOnlyImages, edits);
@@ -237,6 +266,41 @@ public final class GlslVulkanPreprocess {
         }
 
         return new Metadata(bools, explicitInputs, needsSamplerless, uniformBlocks);
+    }
+
+    public static String rewriteBufferTextureReads(String source, String sampler, String wordArray) {
+        final ShaderIndex index = new ShaderIndex(GlslTransformUtils.parseFullQuiet(source), source);
+        final List<Edit> edits = new ArrayList<>();
+        bufferTextureReadEdits(index, sampler, wordArray, sampler, 0, edits);
+        return applyEdits(source, edits);
+    }
+
+    private static void bufferTextureReadEdits(ShaderIndex index, String sampler, String wordArray, String debugName, int declarations, List<Edit> edits) {
+        int rewritten = 0;
+        for (String fetch : BUFFER_TEXTURE_FETCHES) {
+            for (GLSLParser.Postfix_expressionContext call : index.callsTo(fetch)) {
+                final GLSLParser.Function_call_parametersContext params = call.function_call_parameters();
+                if (call.RIGHT_PAREN() == null || params == null || params.assignment_expression().size() != 2 || !sampler.equals(params.assignment_expression(0).getText())) continue;
+                edits.add(new Edit(startIdx(call), startIdx(params.assignment_expression(1)) - 1, "uvec4(" + wordArray + "["));
+                final int rparen = call.RIGHT_PAREN().getSymbol().getStartIndex();
+                edits.add(new Edit(rparen, rparen, "], 0u, 0u, 1u)"));
+                rewritten++;
+            }
+        }
+        final int uses = index.occurrences(sampler).size() - declarations;
+        if (uses != rewritten) {
+            throw new UnsupportedOperationException("'" + debugName + "': buffer texture '" + sampler + "' is used " + (uses - rewritten) + " time(s) outside texelFetch, which storage-buffer emulation cannot express");
+        }
+    }
+
+    private static boolean usedOutside(ShaderIndex index, GLSLParser.DeclarationContext declaration, GLSLParser.Init_declarator_listContext list) {
+        for (GLSLParser.Typeless_declarationContext td : ShaderIndex.declarators(list)) {
+            if (td.IDENTIFIER() == null) continue;
+            for (Token tok : index.occurrences(td.IDENTIFIER().getText())) {
+                if (tok.getStartIndex() < startIdx(declaration) || tok.getStartIndex() > stopIdx(declaration)) return true;
+            }
+        }
+        return false;
     }
 
     public static boolean renamesIdentifier(String name) {

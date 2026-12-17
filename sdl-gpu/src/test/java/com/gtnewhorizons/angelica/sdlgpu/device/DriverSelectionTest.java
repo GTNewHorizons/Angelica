@@ -6,6 +6,7 @@ import org.lwjgl.system.Platform;
 import static com.gtnewhorizons.angelica.sdlgpu.device.Device.driverCandidates;
 import static com.gtnewhorizons.angelica.sdlgpu.device.Device.metalNeedsNewerSdl;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.lwjgl.sdl.SDLVersion.SDL_VERSIONNUM;
@@ -31,6 +32,11 @@ class DriverSelectionTest {
     void unsupportedDriverStillFallsBack() {
         assertArrayEquals(new String[] { "metal", "vulkan", "direct3d12" }, driverCandidates("metal", Platform.WINDOWS));
         assertArrayEquals(new String[] { "bogus", "vulkan" }, driverCandidates("bogus", Platform.LINUX));
+    }
+
+    @Test
+    void unknownDriverGetsTheFallbackStorageLimit() {
+        assertEquals(StorageLimitProbe.FALLBACK_BYTES, StorageLimitProbe.probe("bogus", "x"));
     }
 
     @Test

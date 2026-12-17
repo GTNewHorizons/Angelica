@@ -106,6 +106,15 @@ public class TextureInfoCache {
         if (isTrackedTarget(target)) defineLevelZero(GLSMTextures.getBoundTextureForServerState(), target, internalformat, width, height);
     }
 
+    public void onTexBuffer(int texture, int internalformat, int buffer) {
+        final TextureInfo info = getInfo(texture);
+        info.setTarget(GL31.GL_TEXTURE_BUFFER);
+        info.internalFormat = internalformat;
+        info.resolvedInternalFormat = internalformat;
+        info.bufferDataStore = buffer;
+        info.bumpUploadGeneration();
+    }
+
     public void onTexSubImage2D(int target, int level) {
         if (isTrackedTarget(target) && level == 0) onContentsChanged(GLSMTextures.getBoundTextureForServerState());
     }

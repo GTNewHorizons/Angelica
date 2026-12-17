@@ -6,7 +6,6 @@ import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import java.util.List;
 
 public final class SamplerLookup {
-    private static final int[] EMPTY_UNITS = new int[0];
     private SamplerLookup() {}
 
     public static int[] resolvedUnits(ShaderManager.ProgramObject prog, boolean fragment) {
@@ -30,7 +29,7 @@ public final class SamplerLookup {
     }
 
     private static int[] resolveStage(List<String> samplerNames, Object2IntMap<String> textureUnits, int samplerCount) {
-        if (samplerCount <= 0) return EMPTY_UNITS;
+        if (samplerCount <= 0) return ShaderManager.ProgramObject.EMPTY_UNITS;
         final int[] units = new int[samplerCount];
         for (int i = 0; i < samplerCount; i++) {
             units[i] = getSamplerTextureUnit(samplerNames, textureUnits, i);
@@ -39,7 +38,7 @@ public final class SamplerLookup {
     }
 
     private static int[] resolveMoved(List<String> imageNames, boolean[] read, Object2IntMap<String> textureUnits) {
-        if (read.length == 0) return EMPTY_UNITS;
+        if (read.length == 0) return ShaderManager.ProgramObject.EMPTY_UNITS;
         final int[] units = new int[read.length];
         for (int i = 0; i < units.length; i++) {
             units[i] = read[i] ? getSamplerTextureUnit(imageNames, textureUnits, i) : -1;

@@ -61,6 +61,7 @@ public abstract class RenderBackend {
     public boolean isIndirectRequired() { return false; }
     public boolean supportsGeometryShaders() { return true; }
     public boolean isSDLGPU() { return false; }
+    public boolean vertexIdIncludesBaseVertex() { return true; }
 
     public boolean framebufferCompletenessIsMeaningful() { return true; }
     public void onPersistentBufferWrite(int glId, long offset, long size) {}
@@ -829,6 +830,8 @@ public abstract class RenderBackend {
     public abstract void textureParameterf(int texture, int target, int pname, float param);
     public abstract void textureParameteriv(int texture, int target, int pname, IntBuffer params);
     public abstract void texStorage2D(int target, int levels, int internalFormat, int width, int height);
+    public abstract void texBuffer(int target, int internalFormat, int buffer);
+    public abstract void texBufferRange(int target, int internalformat, int buffer, long offset, long size);
     public abstract void generateTextureMipmap(int texture);
     public abstract void textureImage2DEXT(int texture, int target, int level, int internalformat, int width, int height, int border, int format, int type, ByteBuffer pixels);
     public abstract void textureImage2DEXT(int texture, int target, int level, int internalformat, int width, int height, int border, int format, int type, IntBuffer pixels);

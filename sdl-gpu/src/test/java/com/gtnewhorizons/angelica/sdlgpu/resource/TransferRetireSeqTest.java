@@ -48,7 +48,7 @@ class TransferRetireSeqTest {
     @Test
     void aDroppedBufferUploadStillRetiresItsSeq() {
         final TransferThread tt = idleThread();
-        Reflect.invoke(tt, "recordBufferUpload", new Class<?>[]{ long.class, long.class, long.class, long.class, long.class, boolean.class }, 0L, 256L, 0xF00L, 0L, 7L, false);
+        Reflect.invoke(tt, "recordBufferUpload", new Class<?>[]{ long.class, long.class, long.class, long.class, long.class }, 0L, 256L, 0xF00L, 0L, 7L);
 
         assertEquals(7L, (long) Reflect.get(tt, "openHighestSeq"));
     }

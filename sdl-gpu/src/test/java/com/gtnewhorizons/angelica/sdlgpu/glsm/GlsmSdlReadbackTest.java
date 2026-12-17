@@ -1,10 +1,16 @@
 package com.gtnewhorizons.angelica.sdlgpu.glsm;
 
 import com.gtnewhorizons.angelica.glsm.GLSMBuffers;
+import com.gtnewhorizons.angelica.glsm.GLSMDraws;
 import com.gtnewhorizons.angelica.glsm.GLSMFramebuffer;
+import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
+import com.gtnewhorizons.angelica.glsm.GLSMTextureLifetime;
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
+import com.gtnewhorizons.angelica.glsm.GLSMVertexInput;
 import com.gtnewhorizons.angelica.glsm.GlTestSupport;
 import com.gtnewhorizons.angelica.glsm.backend.BackendManager;
+import com.gtnewhorizons.angelica.glsm.backend.RenderBackend;
+import com.gtnewhorizons.angelica.glsm.backend.VertexWriteReplaySetup;
 import com.gtnewhorizons.angelica.glsm.backend.ScreenCapture;
 import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
 import com.gtnewhorizons.angelica.sdlgpu.frame.FenceTracker;
@@ -15,6 +21,9 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
@@ -25,6 +34,10 @@ import org.lwjgl.opengl.GL32;
 import org.lwjgl.opengl.GL43;
 
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.IntBuffer;
+import java.nio.ShortBuffer;
+import java.util.function.IntSupplier;
 import java.util.concurrent.locks.LockSupport;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -48,8 +61,403 @@ class GlsmSdlReadbackTest {
     private static final int CAPTURE_W = 16;
     private static final int CAPTURE_H = 8;
     private static final int COPY_BYTES = 64;
+    private static final int RELEASE_DELAY_FRAMES = Reflect.getStatic(GLSMTextureLifetime.class, "RELEASE_DELAY_FRAMES");
 
     private record StreamReadCopy(int src, int dst, ByteBuffer data) {}
+
+    private static final String PULLED_VERT = """
+        #version 330 core
+        uniform usamplerBuffer u_Records;
+        flat out uint v_Word;
+        void main() {
+            int corner = gl_VertexID % 4;
+            v_Word = texelFetch(u_Records, gl_VertexID / 4).r;
+            gl_Position = vec4(corner == 1 || corner == 2 ? 1.0 : -1.0, corner >= 2 ? 1.0 : -1.0, 0.0, 1.0);
+        }
+        """;
+
+    private static final String PULLED_FRAG = """
+        #version 330 core
+        flat in uint v_Word;
+        out vec4 fragColor;
+        void main() {
+            fragColor = unpackUnorm4x8(v_Word);
+        }
+        """;
+
+    private static final int RECORD_1 = 0xFF00FF00;
+
+    private static final String COMPUTE_FETCH = """
+        #version 430 core
+        layout(local_size_x = 1) in;
+        uniform usamplerBuffer u_Records;
+        layout(std430, binding = 2) buffer Out { uint words[]; };
+        void main() {
+            words[0] = texelFetch(u_Records, 1).r;
+        }
+        """;
+
+    private static final String REPLAY_TWIN = """
+        #version 430 core
+        layout(local_size_x = 1) in;
+        uniform ivec4 _vg_draw;
+        uniform int _vg_invocationBase;
+        uniform usamplerBuffer u_Records;
+        layout(rgba8, binding = 0) uniform writeonly image2D u_Out;
+        void main() {
+            if (_vg_draw.y + _vg_invocationBase >= 0) imageStore(u_Out, ivec2(0), unpackUnorm4x8(texelFetch(u_Records, 1).r));
+        }
+        """;
+
+    private record Records(int unit, int program, int buffer, int texture, int vao, int ebo) {
+        void delete() {
+            GLSMPrograms.glUseProgram(0);
+            GLSMVertexInput.glBindVertexArray(0);
+            GLSMVertexInput.glDeleteVertexArrays(vao);
+            GLSMBuffers.glDeleteBuffers(ebo);
+            GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0 + unit);
+            GLSMTextures.glBindTexture(GL31.GL_TEXTURE_BUFFER, 0);
+            GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
+            GLSMTextures.glDeleteTextures(texture);
+            GLSMBuffers.glBindBuffer(GL31.GL_TEXTURE_BUFFER, 0);
+            GLSMBuffers.glDeleteBuffers(buffer);
+            GLSMPrograms.glDeleteProgram(program);
+        }
+    }
+
+    private static Records bindRecords(int unit, int program) {
+        final int buffer = GLSMBuffers.glGenBuffers();
+        final int texture = GLSMTextures.glGenTextures();
+        GLSMBuffers.glBindBuffer(GL31.GL_TEXTURE_BUFFER, buffer);
+        GLSMBuffers.glBufferData(GL31.GL_TEXTURE_BUFFER, words(RECORD_1), GL15.GL_STATIC_DRAW);
+        GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0 + unit);
+        GLSMTextures.glBindTexture(GL31.GL_TEXTURE_BUFFER, texture);
+        GLSMTextures.glTexBuffer(GL31.GL_TEXTURE_BUFFER, GL30.GL_R32UI, buffer);
+        GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
+
+        final int vao = GLSMVertexInput.glGenVertexArrays();
+        final int ebo = GLSMBuffers.glGenBuffers();
+        final ShortBuffer quad = BufferUtils.createShortBuffer(6).put(new short[] { 0, 1, 2, 2, 3, 0 }).flip();
+        GLSMVertexInput.glBindVertexArray(vao);
+        GLSMBuffers.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, ebo);
+        GLSMBuffers.glBufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, quad, GL15.GL_STATIC_DRAW);
+        return new Records(unit, program, buffer, texture, vao, ebo);
+    }
+
+    private static void attach(Records records, int buffer) {
+        GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0 + records.unit());
+        GLSMTextures.glTexBuffer(GL31.GL_TEXTURE_BUFFER, GL30.GL_R32UI, buffer);
+        GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
+    }
+
+    private static IntBuffer words(int record1) {
+        return BufferUtils.createIntBuffer(2).put(0xFF0000FF).put(record1).flip();
+    }
+
+    private static void useRecords(int program, int unit) {
+        GLSMPrograms.glUseProgram(program);
+        GLSMPrograms.glUniform1i(GLSMPrograms.glGetUniformLocation(program, "u_Records"), unit);
+    }
+
+    private static void drawPulled(int program, int unit) {
+        useRecords(program, unit);
+        GLSMDraws.glDrawElementsBaseVertex(GL11.GL_TRIANGLES, 6, GL11.GL_UNSIGNED_SHORT, 0L, 4);
+    }
+
+    private static void drawFrom(Records records) {
+        GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0 + records.unit());
+        GLSMTextures.glBindTexture(GL31.GL_TEXTURE_BUFFER, records.texture());
+        GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
+        drawPulled(records.program(), records.unit());
+    }
+
+    private static int computeProgram(String source) {
+        return GlTestSupport.link(GlTestSupport.compile(GL43.GL_COMPUTE_SHADER, source));
+    }
+
+    @Test
+    void pulledDrawReadsTheBufferTextureBoundLastOnItsUnit() {
+        GlsmSdlHeadlessRig.bindTarget();
+        GlsmSdlHeadlessRig.clearTo(0.0f, 0.0f, 0.0f, 1.0f);
+        final int program = GlTestSupport.program(PULLED_VERT, PULLED_FRAG);
+        final Records a = bindRecords(5, program);
+        final Records b = bindRecords(5, program);
+        try {
+            GLSMBuffers.glBufferSubData(GL31.GL_TEXTURE_BUFFER, 0, words(0xFFFF0000));
+            drawFrom(a);
+            drawFrom(b);
+
+            GlsmSdlHeadlessRig.assertUniform(GlsmSdlHeadlessRig.readTarget(), GlsmSdlHeadlessRig.BLUE, "the second draw must read the texture bound after the first");
+        } finally {
+            a.delete();
+            b.delete();
+        }
+    }
+
+    @ParameterizedTest(name = "target={0}")
+    @ValueSource(ints = { GL31.GL_TEXTURE_BUFFER, GL15.GL_ARRAY_BUFFER })
+    void pulledDrawReadsTheStoreRespecifiedInsideItsPass(int target) {
+        GlsmSdlHeadlessRig.bindTarget();
+        GlsmSdlHeadlessRig.clearTo(0.0f, 0.0f, 0.0f, 1.0f);
+        final Records records = bindRecords(5, GlTestSupport.program(PULLED_VERT, PULLED_FRAG));
+        try {
+            drawPulled(records.program(), records.unit());
+            final long pass = GlsmSdlHeadlessRig.frameManager().getRenderPassGeneration();
+            assertNotEquals(0L, GlsmSdlHeadlessRig.frameManager().getRenderPass(), "the first draw opens a pass");
+
+            GLSMBuffers.glBindBuffer(target, records.buffer());
+            GLSMBuffers.glBufferData(target, words(0xFFFF0000), GL15.GL_STATIC_DRAW);
+            drawPulled(records.program(), records.unit());
+            assertEquals(pass, GlsmSdlHeadlessRig.frameManager().getRenderPassGeneration(), "both draws must share one pass");
+
+            GlsmSdlHeadlessRig.assertUniform(GlsmSdlHeadlessRig.readTarget(), GlsmSdlHeadlessRig.BLUE, "the second draw must read the respecified store");
+        } finally {
+            GLSMBuffers.glBindBuffer(target, 0);
+            records.delete();
+        }
+    }
+
+    @ParameterizedTest(name = "mapped={0} attachedAfter={1}")
+    @CsvSource({ "false, false", "true, false", "false, true", "true, true" })
+    void pulledDrawReadsAWriteThroughTheUniformTarget(boolean mapped, boolean attachedAfter) {
+        GlsmSdlHeadlessRig.bindTarget();
+        GlsmSdlHeadlessRig.clearTo(0.0f, 0.0f, 0.0f, 1.0f);
+        final Records records = bindRecords(5, GlTestSupport.program(PULLED_VERT, PULLED_FRAG));
+        try {
+            GLSMBuffers.glBindBuffer(GL31.GL_UNIFORM_BUFFER, records.buffer());
+            if (attachedAfter) attach(records, 0);
+            if (mapped) {
+                final ByteBuffer map = GLSMBuffers.glMapBufferRange(GL31.GL_UNIFORM_BUFFER, 0, 2 * Integer.BYTES, GL30.GL_MAP_WRITE_BIT);
+                map.order(ByteOrder.nativeOrder()).putInt(Integer.BYTES, 0xFFFF0000);
+                GLSMBuffers.glUnmapBuffer(GL31.GL_UNIFORM_BUFFER);
+            } else {
+                GLSMBuffers.glBufferSubData(GL31.GL_UNIFORM_BUFFER, Integer.BYTES, BufferUtils.createIntBuffer(1).put(0, 0xFFFF0000));
+            }
+            final IntBuffer stored = BufferUtils.createIntBuffer(2);
+            GLSMBuffers.glGetBufferSubData(GL31.GL_TEXTURE_BUFFER, 0, stored);
+            assertEquals(words(0xFFFF0000), stored, "the write must replace only record 1");
+            final ByteBuffer seeded = GLSMBuffers.glMapBufferRange(GL31.GL_UNIFORM_BUFFER, 0, 2 * Integer.BYTES, GL30.GL_MAP_READ_BIT);
+            assertEquals(stored, seeded.order(ByteOrder.nativeOrder()).asIntBuffer(), "a map through the uniform target must read the store");
+            GLSMBuffers.glUnmapBuffer(GL31.GL_UNIFORM_BUFFER);
+            if (attachedAfter) attach(records, records.buffer());
+
+            drawPulled(records.program(), records.unit());
+            GlsmSdlHeadlessRig.assertUniform(GlsmSdlHeadlessRig.readTarget(), GlsmSdlHeadlessRig.BLUE, "the draw must read the written record");
+        } finally {
+            GLSMBuffers.glBindBuffer(GL31.GL_UNIFORM_BUFFER, 0);
+            records.delete();
+        }
+    }
+
+    @Test
+    void pulledDrawReadsAnAttachedBufferAfterItsDelete() {
+        final Records records = bindRecords(5, GlTestSupport.program(PULLED_VERT, PULLED_FRAG));
+        final long store = GlsmSdlHeadlessRig.resourceManager().getBufferHandle(records.buffer());
+        int reused = 0;
+        try {
+            GLSMBuffers.glBindBuffer(GL31.GL_TEXTURE_BUFFER, 0);
+            GLSMBuffers.glDeleteBuffers(records.buffer());
+            for (int i = 0; i <= RenderBackend.MAX_FRAMES_IN_FLIGHT; i++) {
+                GlsmSdlHeadlessRig.endFrame();
+                GlsmSdlHeadlessRig.beginFrame();
+            }
+            reused = GLSMBuffers.glGenBuffers();
+            GLSMBuffers.glBindBuffer(GL31.GL_TEXTURE_BUFFER, reused);
+            GLSMBuffers.glBufferData(GL31.GL_TEXTURE_BUFFER, BufferUtils.createIntBuffer(2), GL15.GL_STATIC_DRAW);
+            assertNotEquals(store, GlsmSdlHeadlessRig.resourceManager().getBufferHandle(reused), "a store a texture still reads must not be recycled");
+
+            BackendManager.RENDER_BACKEND.namedBufferSubData(records.buffer(), Integer.BYTES, BufferUtils.createByteBuffer(Integer.BYTES));
+
+            GlsmSdlHeadlessRig.bindTarget();
+            GlsmSdlHeadlessRig.clearTo(0.0f, 0.0f, 0.0f, 1.0f);
+            GLSMVertexInput.glBindVertexArray(records.vao());
+            drawPulled(records.program(), records.unit());
+            GlsmSdlHeadlessRig.assertUniform(GlsmSdlHeadlessRig.readTarget(), GlsmSdlHeadlessRig.GREEN, "a write to the deleted name must leave the attached buffer's records unchanged");
+        } finally {
+            GLSMBuffers.glDeleteBuffers(reused);
+            records.delete();
+        }
+        assertEquals(store, GlsmSdlHeadlessRig.resourceManager().getTextureStoreHandle(records.buffer()), "the deferred texture delete still holds the store");
+        for (int i = 0; i < RELEASE_DELAY_FRAMES; i++) {
+            GLSMTextureLifetime.onFrameEnd();
+            GlsmSdlHeadlessRig.endFrame();
+            GlsmSdlHeadlessRig.beginFrame();
+        }
+        assertEquals(0L, GlsmSdlHeadlessRig.resourceManager().getTextureStoreHandle(records.buffer()), "the deleted texture's store is released after the delay");
+    }
+
+    @Test
+    void computeReadsTheBufferTextureOnItsUnit() {
+        final Records records = bindRecords(6, computeProgram(COMPUTE_FETCH));
+        final int out = GLSMBuffers.glGenBuffers();
+        try {
+            GLSMBuffers.glBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, out);
+            GLSMBuffers.glBufferData(GL43.GL_SHADER_STORAGE_BUFFER, BufferUtils.createByteBuffer(16), GL15.GL_DYNAMIC_DRAW);
+            GLSMBuffers.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 2, out);
+            useRecords(records.program(), records.unit());
+            GLSMPrograms.glDispatchCompute(1, 1, 1);
+
+            final ByteBuffer read = BufferUtils.createByteBuffer(16);
+            GLSMBuffers.glGetBufferSubData(GL43.GL_SHADER_STORAGE_BUFFER, 0, read);
+            assertEquals(Integer.toHexString(RECORD_1), Integer.toHexString(read.order(ByteOrder.LITTLE_ENDIAN).getInt(0)), "the compute shader must read record 1 of the buffer on unit " + records.unit());
+        } finally {
+            GLSMBuffers.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 2, 0);
+            GLSMBuffers.glDeleteBuffers(out);
+            records.delete();
+        }
+    }
+
+    @Test
+    void vertexWriteReplayReadsTheBufferTextureOfItsGraphicsProgram() {
+        GlsmSdlHeadlessRig.bindTarget();
+        final int image = GlsmSdlHeadlessRig.newNearestTexture();
+        GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, 1, 1, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, BufferUtils.createByteBuffer(4));
+        GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, 0);
+        final int graphics = GlTestSupport.program(PULLED_VERT, PULLED_FRAG);
+        final Records records = bindRecords(7, graphics);
+        final int twin = computeProgram(REPLAY_TWIN);
+        try {
+            BackendManager.RENDER_BACKEND.setVertexWriteReplay(graphics, new VertexWriteReplaySetup(twin, new String[0], new int[0],
+                new IntSupplier[] { () -> image }, 1, new String[0], new int[0], new IntSupplier[0], new IntSupplier[0], 9, 4, 13));
+            drawPulled(graphics, records.unit());
+            GLSMPrograms.glUseProgram(0);
+            GlsmSdlHeadlessRig.endFrame();
+            GlsmSdlHeadlessRig.beginFrame();
+
+            GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, image);
+            final ByteBuffer texel = BufferUtils.createByteBuffer(4);
+            GLSMTextures.glGetTexImage(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, texel);
+            GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, 0);
+            assertEquals(Integer.toHexString(RECORD_1), Integer.toHexString(texel.order(ByteOrder.LITTLE_ENDIAN).getInt(0)), "the replay must read record 1 through the graphics program's buffer-texture unit");
+        } finally {
+            BackendManager.RENDER_BACKEND.setVertexWriteReplay(graphics, null);
+            GLSMTextures.glDeleteTextures(image);
+            GLSMPrograms.glDeleteProgram(twin);
+            records.delete();
+        }
+    }
+
+    private static int ssbo(int binding, int... words) {
+        final int id = GLSMBuffers.glGenBuffers();
+        GLSMBuffers.glBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, id);
+        GLSMBuffers.glBufferData(GL43.GL_SHADER_STORAGE_BUFFER, BufferUtils.createIntBuffer(words.length).put(words).flip(), GL15.GL_DYNAMIC_DRAW);
+        GLSMBuffers.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, binding, id);
+        return id;
+    }
+
+    private static void write(int buffer, int word) {
+        GLSMBuffers.glBindBuffer(GL31.GL_COPY_WRITE_BUFFER, buffer);
+        GLSMBuffers.glBufferSubData(GL31.GL_COPY_WRITE_BUFFER, 0, BufferUtils.createIntBuffer(1).put(0, word));
+    }
+
+    private static int read(int buffer) {
+        final IntBuffer out = BufferUtils.createIntBuffer(1);
+        GLSMBuffers.glBindBuffer(GL31.GL_COPY_READ_BUFFER, buffer);
+        GLSMBuffers.glGetBufferSubData(GL31.GL_COPY_READ_BUFFER, 0, out);
+        return out.get(0);
+    }
+
+    private static void deleteSsbos(int... buffers) {
+        for (int i = 0; i < buffers.length; i++) {
+            GLSMBuffers.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 2 + i, 0);
+            GLSMBuffers.glDeleteBuffers(buffers[i]);
+        }
+    }
+
+    private static final String COMPUTE_ADD = """
+        #version 430 core
+        layout(local_size_x = 1) in;
+        layout(std430, binding = 2) buffer Out { uint sum; };
+        layout(std430, binding = 3) readonly buffer In { uint add; };
+        void main() { atomicAdd(sum, add); }
+        """;
+
+    @Test
+    void aWriteAfterADispatchDoesNotReachItsInputOrItsOutput() {
+        final int program = computeProgram(COMPUTE_ADD);
+        final int sum = ssbo(2, 1);
+        final int add = ssbo(3, 10);
+        GLSMPrograms.glUseProgram(program);
+        GLSMPrograms.glDispatchCompute(1, 1, 1);
+        write(add, 100);
+        assertEquals(11, read(sum), "the dispatch must read the value written before it");
+        GLSMPrograms.glDispatchCompute(1, 1, 1);
+        write(sum, 5);
+        assertEquals(5, read(sum), "the write must land after the dispatch");
+        GLSMPrograms.glUseProgram(0);
+        deleteSsbos(sum, add);
+        GLSMPrograms.glDeleteProgram(program);
+    }
+
+    @Test
+    void eachIndirectDispatchReadsTheGroupsWrittenBeforeIt() {
+        final int program = computeProgram(COMPUTE_ADD);
+        final int sum = ssbo(2, 0);
+        final int add = ssbo(3, 1);
+        final int groups = GLSMBuffers.glGenBuffers();
+        GLSMBuffers.glBindBuffer(GL43.GL_DISPATCH_INDIRECT_BUFFER, groups);
+        GLSMBuffers.glBufferData(GL43.GL_DISPATCH_INDIRECT_BUFFER, BufferUtils.createIntBuffer(3).put(new int[] { 1, 1, 1 }).flip(), GL15.GL_DYNAMIC_DRAW);
+        GLSMPrograms.glUseProgram(program);
+        BackendManager.RENDER_BACKEND.dispatchComputeIndirect(0L);
+        GLSMBuffers.glBufferSubData(GL43.GL_DISPATCH_INDIRECT_BUFFER, 0, BufferUtils.createIntBuffer(1).put(0, 3));
+        BackendManager.RENDER_BACKEND.dispatchComputeIndirect(0L);
+        assertEquals(4, read(sum));
+        GLSMPrograms.glUseProgram(0);
+        GLSMBuffers.glBindBuffer(GL43.GL_DISPATCH_INDIRECT_BUFFER, 0);
+        GLSMBuffers.glDeleteBuffers(groups);
+        deleteSsbos(sum, add);
+        GLSMPrograms.glDeleteProgram(program);
+    }
+
+    private static final String WHITE_FRAG = """
+        #version 330 core
+        out vec4 fragColor;
+        void main() { fragColor = vec4(1.0); }
+        """;
+
+    private static final String REPLAY_ADD = """
+        #version 430 core
+        layout(local_size_x = 1) in;
+        uniform ivec4 _vg_draw;
+        uniform int _vg_invocationBase;
+        layout(std430, binding = 2) buffer Out { uint sum; };
+        layout(std430, binding = 3) readonly buffer In { uint add; };
+        layout(rgba8, binding = 0) uniform writeonly image2D u_Out;
+        void main() {
+            if (_vg_draw.y + _vg_invocationBase >= 0 && gl_GlobalInvocationID == uvec3(0)) {
+                atomicAdd(sum, add);
+                imageStore(u_Out, ivec2(0), vec4(1.0));
+            }
+        }
+        """;
+
+    @ParameterizedTest(name = "write the output={0}")
+    @ValueSource(booleans = { false, true })
+    void aWriteAfterADrawDoesNotReachItsReplayBeforeItRuns(boolean output) {
+        GlsmSdlHeadlessRig.bindTarget();
+        final int image = GlsmSdlHeadlessRig.newNearestTexture();
+        GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, 1, 1, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, BufferUtils.createByteBuffer(4));
+        GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, 0);
+        final int graphics = GlTestSupport.program(GlsmSdlHeadlessRig.FULLSCREEN_VERTEX, WHITE_FRAG);
+        final int twin = computeProgram(REPLAY_ADD);
+        final int sum = ssbo(2, 1);
+        final int add = ssbo(3, 10);
+        try {
+            BackendManager.RENDER_BACKEND.setVertexWriteReplay(graphics, new VertexWriteReplaySetup(twin, new String[0], new int[0],
+                new IntSupplier[] { () -> image }, 1, new String[0], new int[0], new IntSupplier[0], new IntSupplier[0], 9, 4, 13));
+            GLSMPrograms.glUseProgram(graphics);
+            GLSMDraws.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
+            write(output ? sum : add, 100);
+            assertEquals(output ? 100 : 11, read(sum));
+        } finally {
+            BackendManager.RENDER_BACKEND.setVertexWriteReplay(graphics, null);
+            deleteSsbos(sum, add);
+            GLSMTextures.glDeleteTextures(image);
+            GLSMPrograms.glDeleteProgram(twin);
+            GLSMPrograms.glUseProgram(0);
+            GLSMPrograms.glDeleteProgram(graphics);
+        }
+    }
 
     @Test
     void getTexImageSeesDeferredTextureUpload() {

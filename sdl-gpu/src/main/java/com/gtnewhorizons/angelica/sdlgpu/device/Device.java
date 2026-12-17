@@ -26,6 +26,10 @@ import org.lwjglx.opengl.Display;
 import java.nio.IntBuffer;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 
 import static org.lwjgl.sdl.SDLGPU.*;
@@ -43,6 +47,8 @@ public final class Device {
 
     private static final int REQUESTED_SHADER_FORMATS = SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_MSL | SDL_GPU_SHADERFORMAT_DXBC | SDL_GPU_SHADERFORMAT_DXIL;
 
+    private static final long STORAGE_LIMIT_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(5);
+
     private long device;
     private boolean claimed;
     private boolean clipDistance = true;
@@ -51,6 +57,8 @@ public final class Device {
     private boolean fencePollEnabled;
     private boolean fenceQueryInverted;
     private int defaultMslVersion;
+    private CompletableFuture<Long> storageLimitProbe;
+    private long storageLimitDeadline;
     private ImageAtomicsProbe imageAtomicsProbe;
     private final Long2BooleanOpenHashMap imageAtomicsBySize = new Long2BooleanOpenHashMap();
     private final FenceReleaser fenceReleaser = new FenceReleaser(fence -> device == 0 || FenceWait.isSignaled(this, fence), fence -> { if (device != 0) SDL_ReleaseGPUFence(device, fence); });
@@ -112,6 +120,10 @@ public final class Device {
         return "metal".equalsIgnoreCase(driverName);
     }
 
+    static boolean isD3D12(String driverName) {
+        return "direct3d12".equalsIgnoreCase(driverName);
+    }
+
     static boolean metalNeedsNewerSdl(String driverName, int sdlVersion) {
         return isMetal(driverName) && sdlVersion < SDLVersion.SDL_VERSIONNUM(3, 4, 6);
     }
@@ -161,9 +173,37 @@ public final class Device {
         }
 
         probeFences(ver);
+        startStorageLimitProbe();
         readMetalLanguageVersion();
 
         return true;
+    }
+
+    private void startStorageLimitProbe() {
+        storageLimitDeadline = System.nanoTime() + STORAGE_LIMIT_TIMEOUT_NANOS;
+        storageLimitProbe = CompletableFuture.supplyAsync(() -> StorageLimitProbe.probe(driverName, deviceName), Device::runOnProbeThread).exceptionally(e -> {
+            LOG.warn("Storage buffer limit: probe failed; using {} bytes", StorageLimitProbe.FALLBACK_BYTES, e);
+            return StorageLimitProbe.FALLBACK_BYTES;
+        });
+    }
+
+    private static void runOnProbeThread(Runnable probe) {
+        final Thread thread = new Thread(probe, "Angelica-SDLGPU-StorageLimit");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    public boolean storageLimitProbeFinished() {
+        final CompletableFuture<Long> probe = storageLimitProbe;
+        if (probe == null || probe.isDone()) return true;
+        try {
+            probe.get(storageLimitDeadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (ExecutionException | TimeoutException e) {
+            return probe.isDone();
+        }
+        return probe.isDone();
     }
 
     private void readMetalLanguageVersion() {
@@ -260,6 +300,10 @@ public final class Device {
             throw new RuntimeException("SDL window not available for GPU device claim");
         }
 
+        if (!storageLimitProbeFinished()) {
+            throw new RuntimeException("Storage buffer limit probe is stuck in the driver");
+        }
+
         if (!SDL_ClaimWindowForGPUDevice(device, window)) {
             throw new RuntimeException("Failed to claim window for SDL GPU device: " + SDLError.SDL_GetError());
         }
@@ -309,20 +353,25 @@ public final class Device {
 
     public void destroyDevice() {
         if (device == 0) return;
-        if (claimed) {
-            final long window = Display.getWindow();
-            if (window != 0) SDL_ReleaseWindowFromGPUDevice(device, window);
-            claimed = false;
+        if (!storageLimitProbeFinished()) {
+            LOG.error("Leaking the SDL GPU device: its storage buffer limit probe is stuck in the driver");
+        } else {
+            if (claimed) {
+                final long window = Display.getWindow();
+                if (window != 0) SDL_ReleaseWindowFromGPUDevice(device, window);
+            }
+            fenceReleaser.releaseAll();
+            if (imageAtomicsProbe != null) imageAtomicsProbe.release();
+            SDL_DestroyGPUDevice(device);
         }
-        fenceReleaser.releaseAll();
-        if (imageAtomicsProbe != null) imageAtomicsProbe.release();
+        claimed = false;
         imageAtomicsProbe = null;
-        SDL_DestroyGPUDevice(device);
         device = 0;
         driverName = null;
         fencePollEnabled = false;
         fenceQueryInverted = false;
         defaultMslVersion = 0;
+        storageLimitProbe = null;
         imageAtomicsBySize.clear();
         deviceName = null;
         driverVersion = null;
@@ -396,6 +445,15 @@ public final class Device {
 
     public boolean isVulkan() {
         return isVulkan(driverName);
+    }
+
+    public boolean isD3D12() {
+        return isD3D12(driverName);
+    }
+
+    public long storageBufferLimit() {
+        final CompletableFuture<Long> probe = storageLimitProbe;
+        return probe == null ? StorageLimitProbe.FALLBACK_BYTES : probe.join();
     }
 
     public boolean isFencePollEnabled() {

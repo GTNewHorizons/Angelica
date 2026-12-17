@@ -44,9 +44,10 @@ class ProxyTextureLimitsTest {
 
     @Test
     void everyProxyDimensionLimitIsAlsoQueryableAsADeviceLimit() {
-        assertEquals(16384, SDLGPURenderBackend.deviceLimit(GL11.GL_MAX_TEXTURE_SIZE));
-        assertEquals(2048, SDLGPURenderBackend.deviceLimit(GL12.GL_MAX_3D_TEXTURE_SIZE));
-        assertEquals(16384, SDLGPURenderBackend.deviceLimit(GL13.GL_MAX_CUBE_MAP_TEXTURE_SIZE));
+        final SDLGPURenderBackend backend = new SDLGPURenderBackend();
+        assertEquals(16384, backend.deviceLimit(GL11.GL_MAX_TEXTURE_SIZE));
+        assertEquals(2048, backend.deviceLimit(GL12.GL_MAX_3D_TEXTURE_SIZE));
+        assertEquals(16384, backend.deviceLimit(GL13.GL_MAX_CUBE_MAP_TEXTURE_SIZE));
 
         assertEquals(16384, SdlTestRig.contextState().proxyTexture.dimensionLimit(GL11.GL_PROXY_TEXTURE_2D));
         assertEquals(16384, SdlTestRig.contextState().proxyTexture.dimensionLimit(GL11.GL_PROXY_TEXTURE_1D));

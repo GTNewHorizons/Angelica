@@ -56,9 +56,9 @@ class TransferThreadWakePolicyTest {
 
     @Test
     void releasedUploadIsReusedByTheNextAcquire() {
-        final TransferThread.StagingReadUpload a = TransferThread.StagingReadUpload.acquire(null, 0L, 0L, 0L, 0L, 1L, false);
+        final TransferThread.StagingReadUpload a = TransferThread.StagingReadUpload.acquire(null, 0L, 0L, 0L, 0L, 1L);
         TransferThread.StagingReadUpload.release(a);
-        final TransferThread.StagingReadUpload b = TransferThread.StagingReadUpload.acquire(null, 0L, 0L, 0L, 0L, 2L, false);
+        final TransferThread.StagingReadUpload b = TransferThread.StagingReadUpload.acquire(null, 0L, 0L, 0L, 0L, 2L);
         assertSame(a, b);
         TransferThread.StagingReadUpload.release(b);
     }

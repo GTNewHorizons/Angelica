@@ -121,6 +121,21 @@ public final class HeadlessTestLWJGLService implements LWJGLService {
     }
 
     @Override
+    public void glTexBuffer(int target, int internalFormat, int buffer) {
+        throw new UnsupportedOperationException("glTexBuffer requires a GL context");
+    }
+
+    @Override
+    public void glTexBufferARB(int target, int internalFormat, int buffer) {
+        throw new UnsupportedOperationException("glTexBufferARB requires a GL context");
+    }
+
+    @Override
+    public void glTexBufferEXT(int target, int internalFormat, int buffer) {
+        throw new UnsupportedOperationException("glTexBufferEXT requires a GL context");
+    }
+
+    @Override
     public void glBindBufferBase(int target, int index, int buffer) {
         throw new UnsupportedOperationException("glBindBufferBase requires a GL context");
     }

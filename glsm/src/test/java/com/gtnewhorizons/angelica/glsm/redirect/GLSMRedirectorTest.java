@@ -364,6 +364,8 @@ class GLSMRedirectorTest {
         "org/lwjgl/opengl/EXTTextureArray | glFramebufferTextureLayerEXT | (IIIII)V | glFramebufferTextureLayer",
         "org/lwjgl/opengl/EXTShaderImageLoadStore | glBindImageTextureEXT | (IIIZIII)V | glBindImageTexture",
         "org/lwjgl/opengl/EXTFramebufferObject | glDeleteFramebuffersEXT | (Ljava/nio/IntBuffer;)V | glDeleteFramebuffers",
+        "org/lwjgl/opengl/ARBTextureBufferObject | glTexBufferARB | (III)V | glTexBuffer",
+        "org/lwjgl/opengl/EXTTextureBufferObject | glTexBufferEXT | (III)V | glTexBuffer",
     })
     void aliasIsRedirected(String owner, String name, String desc, String expectedName) throws ClassNotFoundException {
         assertEquals(desc, assertRedirected(owner, name, desc, expectedName).desc);
@@ -438,6 +440,11 @@ class GLSMRedirectorTest {
         "org/lwjgl/opengl/GL33C | glEnablei | (II)V",
         "org/lwjgl/opengl/GL33C | glDisablei | (II)V",
         "org/lwjgl/opengl/GL43 | glCopyImageSubData | (IIIIIIIIIIIIIII)V",
+        "org/lwjgl/opengl/GL31 | glTexBuffer | (III)V",
+        "org/lwjgl/opengl/GL31C | glTexBuffer | (III)V",
+        "org/lwjgl/opengl/GL43 | glTexBufferRange | (IIIJJ)V",
+        "org/lwjgl/opengl/GL43C | glTexBufferRange | (IIIJJ)V",
+        "org/lwjgl/opengl/ARBTextureBufferRange | glTexBufferRange | (IIIJJ)V",
     })
     void redirectsToADeclaredGlsmTarget(String owner, String name, String desc) throws ClassNotFoundException {
         for (boolean aware : new boolean[]{false, true}) {

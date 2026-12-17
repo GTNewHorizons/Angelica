@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(value = SharedQuadIndexBuffer.class, remap = false)
 public abstract class MixinSharedQuadIndexBuffer {
 
-    @Inject(method = "grow", at = @At("HEAD"))
+    @Inject(method = "ensureCapacity(Lorg/embeddedt/embeddium/impl/gl/device/CommandList;I)V", at = @At(value = "INVOKE", target = "Lorg/embeddedt/embeddium/impl/render/chunk/SharedQuadIndexBuffer;resize(Lorg/embeddedt/embeddium/impl/gl/device/CommandList;I)V"))
     private void angelica$onGrow(CommandList commandList, int primitiveCount, CallbackInfo ci) {
         TerrainDrawStats.recordIndexBufferGrowth();
     }

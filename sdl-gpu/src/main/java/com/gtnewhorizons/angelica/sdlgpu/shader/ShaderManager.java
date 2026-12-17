@@ -595,6 +595,7 @@ public final class ShaderManager {
         applyStageImages(prog, vs.reflection, true);
         applyStageImages(prog, fs.reflection, false);
         prog.imageTextureUnits.clear();
+        prog.applyBufferTextures(vs.reflection.bufferTextureNames(), fs.reflection.bufferTextureNames());
         prog.boolUniforms.clear();
         prog.boolUniforms.addAll(vs.boolUniforms);
         prog.boolUniforms.addAll(fs.boolUniforms);
@@ -632,6 +633,7 @@ public final class ShaderManager {
 
         registerSamplerLocations(prog, vs.reflection, fs.reflection);
         for (final String name : prog.allImageNames) ensureLocation(prog, name);
+        for (final String name : prog.allBufferTextureNames) ensureLocation(prog, name);
         registerMovedSamplerLocations(prog, prog.vertexImageNames, prog.vertexMovedSamplerRead);
         registerMovedSamplerLocations(prog, prog.fragmentImageNames, prog.fragmentMovedSamplerRead);
 
@@ -701,13 +703,13 @@ public final class ShaderManager {
 
         prog.computeSpirv = copyBuffer(cs.spirv);
         prog.computeBindingMap = remapSpirvForComputeSDLGPU(prog.computeSpirv);
-        if (!validateComputeBindingMap(prog.computeBindingMap, program)) {
+        final StageReflection refl = cs.reflection != StageReflection.EMPTY ? cs.reflection : reflectStage(prog.computeSpirv, false);
+        if (!validateComputeBindingMap(prog.computeBindingMap, program, refl.bufferTextureNames())) {
             prog.linked = false;
             prog.infoLog = "Compute shader has out-of-range layout(binding=N); see prior log for details";
             return;
         }
 
-        final StageReflection refl = cs.reflection != StageReflection.EMPTY ? cs.reflection : reflectStage(prog.computeSpirv, false);
         final ResourceCounts counts = refl.counts();
         prog.computeResources = counts;
 
@@ -723,6 +725,7 @@ public final class ShaderManager {
         prog.hasReadMovedSamplers = false;
         applyStageImages(prog, refl, false);
         prog.imageTextureUnits.clear();
+        prog.applyBufferTextures(List.of(), refl.bufferTextureNames());
         prog.boolUniforms.clear();
         prog.boolUniforms.addAll(cs.boolUniforms);
 
@@ -730,6 +733,7 @@ public final class ShaderManager {
         registerExtraNames(prog, refl);
         registerSamplerLocations(prog, refl);
         for (final String name : prog.allImageNames) ensureLocation(prog, name);
+        for (final String name : prog.allBufferTextureNames) ensureLocation(prog, name);
         prog.buildUniformSlotArrays();
 
         final int[] localSize = CrossCompileUtil.parseLocalSize(prog.computeSpirv);
@@ -1537,16 +1541,26 @@ public final class ShaderManager {
         return next[0];
     }
 
-    private static boolean validateComputeBindingMap(ComputeBindingMap map, int program) {
+    private static boolean validateComputeBindingMap(ComputeBindingMap map, int program, List<String> bufferTextures) {
         final int maxSampler = 32;
         final int maxImage = ContextState.MAX_IMAGE_UNITS;
         final int maxIndexed = ContextState.MAX_INDEXED_BUFFERS;
         return checkSlots(map.samplerGlSlots(), maxSampler, "sampler", program)
             && checkSlots(map.roStorageTextureGlSlots(), maxImage, "readonly storage image", program)
             && checkSlots(map.rwStorageTextureGlSlots(), maxImage, "readwrite storage image", program)
-            && checkSlots(map.roSsboGlSlots(), maxIndexed, "readonly SSBO", program)
+            && checkRoSsboSlots(map.roSsboGlSlots(), maxIndexed, bufferTextures, program)
             && checkSlots(map.rwSsboGlSlots(), maxIndexed, "readwrite SSBO", program)
             && checkSlots(map.uboGlSlots(), maxIndexed, "UBO", program);
+    }
+
+    private static boolean checkRoSsboSlots(int[] slots, int maxIndexed, List<String> bufferTextures, int program) {
+        for (int s : slots) {
+            final int k = s - GlslVulkanPreprocess.TBO_SLOT_BASE;
+            if (s >= 0 && s < maxIndexed || k >= 0 && k < Math.min(bufferTextures.size(), ContextState.MAX_STORAGE_BUFFERS_PER_STAGE) && !bufferTextures.get(k).isEmpty()) continue;
+            LOG.error("Compute program {}: readonly SSBO layout(binding={}) is neither an indexed binding [0,{}) nor a buffer texture; rejecting link", program, s, maxIndexed);
+            return false;
+        }
+        return true;
     }
 
     private static boolean checkSlots(int[] slots, int max, String kind, int program) {
@@ -1705,11 +1719,12 @@ public final class ShaderManager {
         int numReadwriteStorageBuffers,
         int numReadonlyStorageTextures,
         int numReadwriteStorageTextures,
-        BlockReflection[] blocks
+        BlockReflection[] blocks,
+        List<String> bufferTextureNames
     ) {
         public static final StageReflection EMPTY = new StageReflection(
             ResourceCounts.EMPTY, List.of(), List.of(), List.of(), List.of(), 0, List.of(), List.of(), List.of(), List.of(),
-            -1, 0, 0, 0, 0, BlockReflection.emptyBlocks());
+            -1, 0, 0, 0, 0, BlockReflection.emptyBlocks(), List.of());
     }
 
    public record BlockReflection(int size, int binding, List<UboMember> members, boolean readOnly) {
@@ -1814,6 +1829,7 @@ public final class ShaderManager {
         }
 
         final BlockReflection[] blocks = BlockReflection.emptyBlocks();
+        String[] bufferTextureNames = ProgramObject.EMPTY_NAMES;
         final PointerBuffer pSsboList = stack.pointers(0);
         final PointerBuffer pSsboCount = stack.pointers(0);
         if (Spvc.spvc_resources_get_resource_list_for_type(resources, Spvc.SPVC_RESOURCE_TYPE_STORAGE_BUFFER, pSsboList, pSsboCount) == Spvc.SPVC_SUCCESS) {
@@ -1823,6 +1839,12 @@ public final class ShaderManager {
                 for (int i = 0; i < ssboCount; i++) {
                     final SpvcReflectedResource ssbo = ssbos.get(i);
                     final String blockName = Spvc.spvc_compiler_get_name(compiler, ssbo.base_type_id());
+                    if (blockName.startsWith(GlslVulkanPreprocess.BUFFER_TEXTURE_BLOCK_PREFIX)) {
+                        final String slotAndName = blockName.substring(GlslVulkanPreprocess.BUFFER_TEXTURE_BLOCK_PREFIX.length());
+                        final int separator = slotAndName.indexOf('_');
+                        bufferTextureNames = putAt(bufferTextureNames, Integer.parseInt(slotAndName.substring(0, separator)), slotAndName.substring(separator + 1));
+                        continue;
+                    }
                     final int b = blockIndexForName(blockName);
                     if (b < 0) continue;
                     int blockSize = 0;
@@ -1923,7 +1945,19 @@ public final class ShaderManager {
             maxOutputLocation,
             roRwBuf[0], roRwBuf[1],
             roRwImg[0], roRwImg[1],
-            blocks);
+            blocks,
+            List.of(bufferTextureNames));
+    }
+
+    private static String[] putAt(String[] names, int k, String name) {
+        String[] out = names;
+        if (k >= names.length) {
+            out = new String[k + 1];
+            Arrays.fill(out, "");
+            System.arraycopy(names, 0, out, 0, names.length);
+        }
+        out[k] = name;
+        return out;
     }
 
     public static final String PER_FRAME_BLOCK_NAME = "AngelicaPerFrame";
@@ -2144,12 +2178,36 @@ public final class ShaderManager {
         public static final byte LOCATION_KIND_PLAIN = 0;
         public static final byte LOCATION_KIND_SAMPLER = 1;
         public static final byte LOCATION_KIND_IMAGE = 2;
+        public static final byte LOCATION_KIND_BUFFER_TEXTURE = 3;
+
+        public List<String> vertexBufferTextureNames = List.of();
+        public List<String> fragmentBufferTextureNames = List.of();
+        public int[] vertexBufferTextureUnits = EMPTY_UNITS;
+        public int[] fragmentBufferTextureUnits = EMPTY_UNITS;
+        public final HashSet<String> allBufferTextureNames = new HashSet<>();
+
+        public void applyBufferTextures(List<String> vertexNames, List<String> fragmentNames) {
+            vertexBufferTextureNames = vertexNames;
+            fragmentBufferTextureNames = fragmentNames;
+            vertexBufferTextureUnits = new int[vertexNames.size()];
+            fragmentBufferTextureUnits = new int[fragmentNames.size()];
+            allBufferTextureNames.clear();
+            for (String name : vertexNames) if (!name.isEmpty()) allBufferTextureNames.add(name);
+            for (String name : fragmentNames) if (!name.isEmpty()) allBufferTextureNames.add(name);
+        }
+
+        public void setBufferTextureUnit(String name, int unit) {
+            final int vertexK = vertexBufferTextureNames.indexOf(name);
+            if (vertexK >= 0) vertexBufferTextureUnits[vertexK] = unit;
+            final int fragmentK = fragmentBufferTextureNames.indexOf(name);
+            if (fragmentK >= 0) fragmentBufferTextureUnits[fragmentK] = unit;
+        }
 
         public byte[] locationKind = EMPTY_KIND;
         public String[] locationName = EMPTY_NAMES;
         public int[] locationSamplerUnit = EMPTY_UNITS;
 
-        private static final int[] EMPTY_UNITS = new int[0];
+        public static final int[] EMPTY_UNITS = new int[0];
         private static final boolean[] NO_FLAGS = new boolean[0];
         private static final byte[] EMPTY_KIND = new byte[0];
         private static final String[] EMPTY_NAMES = new String[0];
@@ -2236,7 +2294,9 @@ public final class ShaderManager {
             for (int loc = 0; loc < n; loc++) {
                 final String name = locationToName.get(loc);
                 locationName[loc] = name;
-                if (name != null && allSamplerNames.contains(name)) {
+                if (name != null && allBufferTextureNames.contains(name)) {
+                    locationKind[loc] = LOCATION_KIND_BUFFER_TEXTURE;
+                } else if (name != null && allSamplerNames.contains(name)) {
                     locationKind[loc] = LOCATION_KIND_SAMPLER;
                 } else if (name != null && allImageNames.contains(name)) {
                     locationKind[loc] = LOCATION_KIND_IMAGE;

@@ -1545,6 +1545,16 @@ public final class Lwjgl3GLRenderBackend extends RenderBackend {
     }
 
     @Override
+    public void texBuffer(int target, int internalFormat, int buffer) {
+        GL31C.glTexBuffer(target, internalFormat, buffer);
+    }
+
+    @Override
+    public void texBufferRange(int target, int internalformat, int buffer, long offset, long size) {
+        GL43C.glTexBufferRange(target, internalformat, buffer, offset, size);
+    }
+
+    @Override
     public void generateTextureMipmap(int texture) {
         GL45C.glGenerateTextureMipmap(texture);
     }

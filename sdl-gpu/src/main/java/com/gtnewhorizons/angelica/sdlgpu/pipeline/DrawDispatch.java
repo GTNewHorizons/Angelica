@@ -25,7 +25,7 @@ public final class DrawDispatch {
     private static final int FAN_INDEX_BUFFER_INITIAL = 64 * 1024;
 
     public interface FanUploadSink {
-        public void enqueuePreCopied(ByteBuffer data, long dstHandle, long dstOffset, boolean cycle);
+        public void enqueuePreCopied(ByteBuffer data, long dstHandle, long dstOffset);
     }
 
     private final Device device;
@@ -62,6 +62,7 @@ public final class DrawDispatch {
         MemoryAccess.putAddress(addr + SDL_GPUBufferBinding.BUFFER, eboHandle);
         MemoryAccess.putInt(addr + SDL_GPUBufferBinding.OFFSET, offset);
         SDL_BindGPUIndexBuffer(renderPass, st.eboBinding, indexSize);
+        st.frameUses.add(eboHandle);
         st.lastBoundEboHandle = eboHandle;
         st.lastBoundEboIndexSize = indexSize;
         st.lastBoundEboOffset = offset;
@@ -172,7 +173,7 @@ public final class DrawDispatch {
             indexBytes.position(0).limit(indexDataSize);
 
             if (st.deferUploads) {
-                fanUploadSink.enqueuePreCopied(indexBytes, st.fanIndexBuffer, uploadOffset, false);
+                fanUploadSink.enqueuePreCopied(indexBytes, st.fanIndexBuffer, uploadOffset);
             } else if (frameManager.getCommandBuffer() != 0) {
                 resourceManager.uploadToBuffer(frameManager.ensureCopyPass(), indexBytes, st.fanIndexBuffer, uploadOffset, false);
             }

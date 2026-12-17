@@ -42,7 +42,7 @@ public class DeferredSectionMesh {
     }
 
     public boolean isObsolete() {
-        return token.isCancelled() || task.render.isDisposed() || task.render.getLastBuiltFrame() > task.buildTime;
+        return token.isCancelled() || task.render.isDisposed() || task.render.getLastBuiltId() > task.buildTime;
     }
 
     /** Main thread only; returns a failure or null. */

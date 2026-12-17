@@ -21,6 +21,7 @@ import org.embeddedt.embeddium.impl.render.chunk.occlusion.AsyncOcclusionMode;
 import org.embeddedt.embeddium.impl.render.chunk.sorting.CutPlaneIndex;
 import org.embeddedt.embeddium.impl.render.chunk.terrain.TerrainRenderPass;
 import org.embeddedt.embeddium.impl.render.chunk.terrain.material.Material;
+import org.embeddedt.embeddium.impl.render.chunk.terrain.sampling.TerrainSampling;
 import org.embeddedt.embeddium.impl.render.chunk.terrain.material.parameters.AlphaCutoffParameter;
 import org.embeddedt.embeddium.impl.render.chunk.vertex.format.ChunkMeshFormats;
 import org.embeddedt.embeddium.impl.render.viewport.CameraTransform;
@@ -102,7 +103,7 @@ class TreeSortCameraBookkeepingGLTest {
         final TerrainRenderPass translucent = new TerrainRenderPass("tree_sort_translucent", TerrainRenderPass.PipelineState.DEFAULT, true, false, true, false, ChunkMeshFormats.VANILLA_LIKE, QuadPrimitiveType.TRIANGULATED, Map.of());
         final Material solidMaterial = new Material(solid, AlphaCutoffParameter.ZERO, false);
         final Material translucentMaterial = new Material(translucent, AlphaCutoffParameter.ZERO, true);
-        final RenderPassConfiguration<Object> config = new RenderPassConfiguration<>(Map.of(), Map.of("solid", List.of(solid), "translucent", List.of(translucent)), solidMaterial, solidMaterial, translucentMaterial);
+        final RenderPassConfiguration<Object> config = new RenderPassConfiguration<>(Map.of(), Map.of("solid", List.of(solid), "translucent", List.of(translucent)), solidMaterial, solidMaterial, translucentMaterial, TerrainSampling.NATIVE);
 
         rsm = new TestRsm(config, commandList);
         rsm.onSectionAdded(0, 0, 0);

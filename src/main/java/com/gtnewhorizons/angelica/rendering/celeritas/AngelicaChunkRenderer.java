@@ -53,6 +53,8 @@ import org.embeddedt.embeddium.impl.render.chunk.shader.ChunkShaderOptions;
 import org.embeddedt.embeddium.impl.render.chunk.shader.ChunkShaderTextureSlot;
 import org.embeddedt.embeddium.impl.render.chunk.shader.DefaultChunkShaderInterface;
 import org.embeddedt.embeddium.impl.render.chunk.terrain.TerrainRenderPass;
+import org.embeddedt.embeddium.impl.render.chunk.vertex.format.VertexFetchGenerator;
+import org.embeddedt.embeddium.impl.render.chunk.vertex.format.VertexFetchMode;
 import org.embeddedt.embeddium.impl.render.shader.ShaderLoader;
 import org.embeddedt.embeddium.impl.render.viewport.CameraTransform;
 import org.jetbrains.annotations.Nullable;
@@ -60,6 +62,7 @@ import org.lwjgl.opengl.GL20;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 class AngelicaChunkRenderer extends DefaultChunkRenderer {
     private static final int BLOCK_TEXTURE_UNIT = 0;
@@ -74,11 +77,12 @@ class AngelicaChunkRenderer extends DefaultChunkRenderer {
     private final Reference2ObjectOpenHashMap<TerrainRenderPass, GlProgram<ChunkShaderInterface>[]> programsByPass = new Reference2ObjectOpenHashMap<>();
 
     private static final ShadowVoxelizer shadowVoxelizer = new ShadowVoxelizer();
+    private static final Object SHADOW_VIEW = new Object();
     private static int loggedVoxelizationSkips;
     private static MultiDrawMode installedBatchMode;
 
     public AngelicaChunkRenderer(RenderDevice device, RenderPassConfiguration<?> renderPassConfiguration) {
-        super(device, renderPassConfiguration, AngelicaFogService.INSTANCE);
+        super(device, renderPassConfiguration, AngelicaFogService.INSTANCE, GLSMGlStateService.INSTANCE);
 
         installBatchFactory();
         this.culler = createCuller();
@@ -189,7 +193,7 @@ class AngelicaChunkRenderer extends DefaultChunkRenderer {
         GlProgram<ChunkShaderInterface> program = programs[mode.ordinal()];
         if (program == null) {
             final List<ChunkShaderComponent.Factory<?>> components = getShaderComponents();
-            program = compileProgram(new ChunkShaderOptions(components, pass));
+            program = compileProgram(new ChunkShaderOptions(components, pass, this.renderPassConfiguration.terrainSampling()));
             programs[mode.ordinal()] = program;
         }
         pass.startDrawing();
@@ -267,17 +271,18 @@ class AngelicaChunkRenderer extends DefaultChunkRenderer {
     @Override
     protected GlProgram<ChunkShaderInterface> createShader(String path, ChunkShaderOptions options) {
         final ShaderConstants constants = options.constants();
+        final TerrainRenderPass pass = options.pass();
+        final Map<String, String> generatedSources = VertexFetchGenerator.sources(pass.vertexType(), pass.primitiveType().getVerticesPerPrimitive(), pass.vertexFetchMode(), this.enableLegacyGLPatches);
         final List<GlShader> loadedShaders = new ArrayList<>();
 
         try {
-            loadedShaders.add(ShaderLoader.loadShader(ShaderType.VERTEX, "sodium:" + path + ".vsh", constants));
-            loadedShaders.add(ShaderLoader.loadShader(ShaderType.FRAGMENT, "angelica:" + path + ".fsh", constants));
+            loadedShaders.add(ShaderLoader.loadShader(ShaderType.VERTEX, "sodium:" + path + ".vsh", constants, generatedSources));
+            loadedShaders.add(ShaderLoader.loadShader(ShaderType.FRAGMENT, "angelica:" + path + ".fsh", constants, generatedSources));
 
             final var builder = GlProgram.builder("sodium:chunk_shader");
             loadedShaders.forEach(builder::attachShader);
-            int i = 0;
-            for (var attr : options.pass().vertexType().getVertexFormat().getAttributes()) {
-                builder.bindAttribute(attr.getName(), i++);
+            if (pass.vertexFetchMode() == VertexFetchMode.ATTRIBUTES) {
+                builder.bindAttributes(pass.vertexType().getLayout().vertex(), 0);
             }
             if (!this.enableLegacyGLPatches) {
                 builder.bindFragmentData("fragColor", ChunkShaderBindingPoints.FRAG_COLOR);
@@ -309,8 +314,8 @@ class AngelicaChunkRenderer extends DefaultChunkRenderer {
     }
 
     @Override
-    protected SectionRenderDataStorage.BatchCacheParams batchCacheParams(boolean useBlockFaceCulling) {
-        return SectionRenderDataStorage.BatchCacheParams.of(useBlockFaceCulling, ShadowRenderingState.areShadowsCurrentlyBeingRendered() ? 1 : 0);
+    protected Object getRenderView() {
+        return ShadowRenderingState.areShadowsCurrentlyBeingRendered() ? SHADOW_VIEW : DEFAULT_VIEW;
     }
 
     @Override
@@ -320,9 +325,12 @@ class AngelicaChunkRenderer extends DefaultChunkRenderer {
                                                    boolean useBlockFaceCulling,
                                                    SectionRenderDataStorage.BatchCacheParams cacheParams) {
         if (culler != null && culler.isComputeActiveThisPass()) {
-            final MultiDrawBatch batch = culler.batchForRegion(region);
-            if (batch == null) return null;
-            return this.gpuBatch.wrap(batch, prepareTessellation(commandList, region, renderPass));
+            if (!GpuTerrainCuller.isPaged(region)) {
+                final MultiDrawBatch batch = culler.batchForRegion(region);
+                if (batch == null) return null;
+                return this.gpuBatch.wrap(batch, prepareTessellation(commandList, region, renderPass, 0));
+            }
+            culler.unbindIndirectBuffer();
         }
 
         if (!Tracy.ENABLED) {
@@ -336,8 +344,10 @@ class AngelicaChunkRenderer extends DefaultChunkRenderer {
             final CachedBatch cached = super.getRegionBatch(commandList, region, storage, renderList, occlusionCamera,
                 renderPass, useBlockFaceCulling, cacheParams);
             if (cached != before) TerrainDrawStats.recordRebuild(renderPass.isSorted());
-            final MultiDrawBatch batch = cached != null ? cached.getBatch() : null;
-            if (batch != null && !batch.isEmpty()) TerrainDrawStats.recordBatch(batch.size());
+            for (CachedBatch page = cached; page != null; page = page.getNext()) {
+                final MultiDrawBatch batch = page.getBatch();
+                if (batch != null && !batch.isEmpty()) TerrainDrawStats.recordBatch(batch.size());
+            }
             return cached;
         } finally {
             Tracy.endZone();
@@ -404,7 +414,7 @@ class AngelicaChunkRenderer extends DefaultChunkRenderer {
         voxelCompute.use();
         deferred.prepareShadowVoxelizationCompute(matrices.modelView());
         try {
-            shadowVoxelizer.walkPass(renderLists, renderPass, renderPass.vertexType().getVertexFormat(), camera, occlusionCamera, useBlockFaceCulling(), shadowVoxelSink);
+            shadowVoxelizer.walkPass(renderLists, renderPass, renderPass.vertexType().getLayout().vertex(), camera, occlusionCamera, useBlockFaceCulling(), shadowVoxelSink);
             shadowVoxelSink.flush();
         } finally {
             shadowVoxelSink.discard();

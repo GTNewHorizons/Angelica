@@ -340,10 +340,10 @@ public final class TransferThread {
                 MemoryUtil.memCopy(MemoryUtil.memAddress0(src) + sr.srcOffset, MemoryUtil.memAddress0(mapped), size);
             }
             SDL_UnmapGPUTransferBuffer(device.getDevice(), xfer);
-            recordBufferUpload(xfer, size, sr.dstGpuBuffer, sr.dstOffset, sr.seq, sr.cycle);
+            recordBufferUpload(xfer, size, sr.dstGpuBuffer, sr.dstOffset, sr.seq);
             StagingReadUpload.release(sr);
         } else if (upload instanceof PreCopiedUpload pc) {
-            recordBufferUpload(pc.transferBuffer, pc.size, pc.dstGpuBuffer, pc.dstOffset, pc.seq, pc.cycle);
+            recordBufferUpload(pc.transferBuffer, pc.size, pc.dstGpuBuffer, pc.dstOffset, pc.seq);
             PreCopiedUpload.release(pc);
         } else if (upload instanceof GpuCopyUpload gc) {
             recordGpuCopy(gc.srcHandle, gc.dstHandle, gc.readOffset, gc.writeOffset, gc.size, gc.seq);
@@ -369,7 +369,7 @@ public final class TransferThread {
         openHighestSeq = Math.max(openHighestSeq, seq);
     }
 
-    private void recordBufferUpload(long transferBuffer, long size, long dstGpuBuffer, long dstOffset, long seq, boolean cycle) {
+    private void recordBufferUpload(long transferBuffer, long size, long dstGpuBuffer, long dstOffset, long seq) {
         if (transferBuffer == 0) {
             retireSeq(seq);
             return;
@@ -381,7 +381,7 @@ public final class TransferThread {
         }
         srcLoc.transfer_buffer(transferBuffer).offset(0);
         dstRegion.buffer(dstGpuBuffer).offset((int) dstOffset).size((int) size);
-        SDL_UploadToGPUBuffer(openCopyPass, srcLoc, dstRegion, cycle);
+        SDL_UploadToGPUBuffer(openCopyPass, srcLoc, dstRegion, false);
 
         openHighestSeq = Math.max(openHighestSeq, seq);
         openBytes += size;
@@ -500,11 +500,10 @@ public final class TransferThread {
         public long dstGpuBuffer;
         public long dstOffset;
         public long seq;
-        public boolean cycle;
 
         private StagingReadUpload() {}
 
-        public static synchronized StagingReadUpload acquire(ByteBuffer stagingBuffer, long srcOffset, long size, long dstGpuBuffer, long dstOffset, long seq, boolean cycle) {
+        public static synchronized StagingReadUpload acquire(ByteBuffer stagingBuffer, long srcOffset, long size, long dstGpuBuffer, long dstOffset, long seq) {
             StagingReadUpload obj = POOL.pollLast();
             if (obj == null) obj = new StagingReadUpload();
             obj.stagingBuffer = stagingBuffer;
@@ -513,7 +512,6 @@ public final class TransferThread {
             obj.dstGpuBuffer = dstGpuBuffer;
             obj.dstOffset = dstOffset;
             obj.seq = seq;
-            obj.cycle = cycle;
             return obj;
         }
 
@@ -533,11 +531,10 @@ public final class TransferThread {
         public long dstGpuBuffer;
         public long dstOffset;
         public long seq;
-        public boolean cycle;
 
         private PreCopiedUpload() {}
 
-        public static synchronized PreCopiedUpload acquire(long transferBuffer, long size, long dstGpuBuffer, long dstOffset, long seq, boolean cycle) {
+        public static synchronized PreCopiedUpload acquire(long transferBuffer, long size, long dstGpuBuffer, long dstOffset, long seq) {
             PreCopiedUpload obj = POOL.pollLast();
             if (obj == null) obj = new PreCopiedUpload();
             obj.transferBuffer = transferBuffer;
@@ -545,7 +542,6 @@ public final class TransferThread {
             obj.dstGpuBuffer = dstGpuBuffer;
             obj.dstOffset = dstOffset;
             obj.seq = seq;
-            obj.cycle = cycle;
             return obj;
         }
 

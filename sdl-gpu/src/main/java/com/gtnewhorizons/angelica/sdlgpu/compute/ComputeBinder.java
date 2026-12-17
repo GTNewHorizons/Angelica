@@ -6,6 +6,7 @@ import com.gtnewhorizons.angelica.sdlgpu.frame.FrameManager;
 import com.gtnewhorizons.angelica.sdlgpu.pipeline.Hashing;
 import com.gtnewhorizons.angelica.sdlgpu.resource.ResourceManager;
 import com.gtnewhorizons.angelica.sdlgpu.sampler.SamplerBinder;
+import com.gtnewhorizons.angelica.sdlgpu.sampler.StorageBufferBinder;
 import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager;
 import com.gtnewhorizons.angelica.sdlgpu.shader.UniformStaging;
 import com.gtnewhorizons.angelica.sdlgpu.util.MemoryAccess;
@@ -86,7 +87,7 @@ public final class ComputeBinder implements ComputeDispatchSink {
                 executeInBatchScope(st, gx, gy, gz, indirectHandle, indirect, indirectOffset);
                 return;
             }
-            final long pass = beginBatchedComputeDispatch(st, true);
+            final long pass = beginBatchedComputeDispatch(st, false);
             if (pass == 0) return;
             if (indirect) SDL_DispatchGPUComputeIndirect(pass, indirectHandle, indirectOffset);
             else SDL_DispatchGPUCompute(pass, gx, gy, gz);
@@ -333,8 +334,9 @@ public final class ComputeBinder implements ComputeDispatchSink {
     }
 
     private long resolveStorageBufHandle(ContextState st, int slot) {
-        final int glId = st.boundSsboByIndex[slot];
-        return glId != 0 ? resourceManager.getBufferHandle(glId) : 0;
+        final ShaderManager.ProgramObject prog = st.boundProgramObj;
+        final int glId = StorageBufferBinder.glBufferForSlot(resourceManager, st, prog != null ? prog.fragmentBufferTextureUnits : ShaderManager.ProgramObject.EMPTY_UNITS, slot);
+        return resourceManager.getTextureStoreHandle(glId);
     }
 
     private SDL_GPUStorageTextureReadWriteBinding.Buffer buildRwTextureBindings(ContextState st, ShaderManager.ProgramObject prog, ShaderManager.ComputeBindingMap map, MemoryStack stack) {
@@ -366,6 +368,7 @@ public final class ComputeBinder implements ComputeDispatchSink {
 
             if (handle == 0) { warnMissingBinding(st, 1, "RW storage buffer slot", slots[i], true); return null; }
             buf.get(i).buffer(handle).cycle(cycle);
+            st.frameUses.add(handle);
         }
         buf.position(0);
         return buf;
@@ -434,6 +437,7 @@ public final class ComputeBinder implements ComputeDispatchSink {
                 warnMissingBinding(st, 5, "RO storage buffer slot", slots[i], false);
             }
             ptrs.put(i, handle);
+            st.frameUses.add(handle);
         }
         SDL_BindGPUComputeStorageBuffers(pass, 0, ptrs);
         return true;

@@ -8,6 +8,7 @@ import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
 import net.coderbot.iris.block_rendering.BlockRenderingSettings;
 import net.coderbot.iris.gbuffer_overrides.matching.InputAvailability;
 import net.coderbot.iris.gl.image.GlImage;
+import net.coderbot.iris.gl.program.ProgramSamplers;
 import net.coderbot.iris.gl.sampler.GlSampler;
 import net.coderbot.iris.gl.sampler.SamplerHolder;
 import net.coderbot.iris.gl.state.StateUpdateNotifiers;
@@ -23,6 +24,8 @@ import net.coderbot.iris.shadows.ShadowRenderTargets;
 import net.coderbot.iris.texture.format.TextureFormat;
 import net.coderbot.iris.texture.pbr.PBRType;
 import net.minecraft.client.renderer.texture.AbstractTexture;
+import org.embeddedt.embeddium.impl.render.chunk.DefaultChunkRenderer;
+import org.embeddedt.embeddium.impl.render.chunk.vertex.format.VertexFetchGenerator;
 
 import java.util.Set;
 import java.util.function.IntSupplier;
@@ -33,6 +36,8 @@ public class IrisSamplers {
 	public static final int LIGHTMAP_TEXTURE_UNIT = 1;
 
 	public static final ImmutableSet<Integer> WORLD_RESERVED_TEXTURE_UNITS = ImmutableSet.of(0, 1);
+
+	private static final ImmutableSet<Integer> PULLED_TERRAIN_RESERVED_TEXTURE_UNITS = ImmutableSet.of(0, 1, DefaultChunkRenderer.VERTEX_DATA_TEXTURE_UNIT);
 
 	// TODO: In composite programs, there shouldn't be any reserved textures.
 	// We need a way to restore these texture bindings.
@@ -48,6 +53,13 @@ public class IrisSamplers {
 
 	private IrisSamplers() {
 		// no construction allowed
+	}
+
+	public static ProgramSamplers.Builder terrainSamplerBuilder(int programId) {
+		final boolean pulled = RenderSystem.getUniformLocation(programId, VertexFetchGenerator.VERTEX_DATA_SAMPLER) != -1;
+		final ProgramSamplers.Builder builder = ProgramSamplers.builder(programId, pulled ? PULLED_TERRAIN_RESERVED_TEXTURE_UNITS : WORLD_RESERVED_TEXTURE_UNITS);
+		if (pulled) builder.addExternalSampler(DefaultChunkRenderer.VERTEX_DATA_TEXTURE_UNIT, VertexFetchGenerator.VERTEX_DATA_SAMPLER);
+		return builder;
 	}
 
 	public static void initRenderer() {

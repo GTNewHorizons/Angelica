@@ -2,15 +2,26 @@ package net.coderbot.iris.pipeline.transform;
 
 import com.gtnewhorizons.angelica.glsm.GlslTransformUtils;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
+import com.gtnewhorizons.angelica.glsm.ffp.Instancing;
 import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
 import com.gtnewhorizons.angelica.glsm.backend.BackendManager;
+import com.gtnewhorizons.angelica.rendering.celeritas.iris.IrisExtendedChunkVertexType;
+import com.gtnewhorizons.angelica.rendering.celeritas.iris.IrisQuadRelativeChunkVertexType;
+import net.coderbot.iris.gbuffer_overrides.matching.InputAvailability;
+import net.coderbot.iris.pipeline.transform.parameter.AttributeParameters;
+import net.coderbot.iris.pipeline.transform.parameter.CeleritasTerrainParameters;
 import net.coderbot.iris.pipeline.transform.parameter.TextureStageParameters;
 import net.coderbot.iris.shaderpack.texture.TextureStage;
+import org.embeddedt.embeddium.impl.render.chunk.vertex.format.ChunkVertexType;
+import org.embeddedt.embeddium.impl.render.chunk.vertex.format.VertexFetchMode;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.taumc.glsl.ShaderParser;
 
 import java.util.regex.Matcher;
@@ -31,16 +42,20 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ShaderTransformerTest {
 
     private static boolean savedImageLoadStore;
+    private static boolean savedSsbo;
     private static int savedMaxGlsl;
 
     @BeforeAll
     static void initShaderTransformer() {
         savedImageLoadStore = Reflect.getStatic(RenderSystem.class, "supportsImageLoadStore");
         Reflect.setStatic(RenderSystem.class, "supportsImageLoadStore", true);
+        savedSsbo = Reflect.getStatic(RenderSystem.class, "supportsSSBO");
+        Reflect.setStatic(RenderSystem.class, "supportsSSBO", true);
         ShaderTransformer.clearCache();
         savedMaxGlsl = TransformTestSupport.pinGlslVersion(460);
     }
@@ -48,6 +63,7 @@ class ShaderTransformerTest {
     @AfterAll
     static void restoreCapabilities() {
         Reflect.setStatic(RenderSystem.class, "supportsImageLoadStore", savedImageLoadStore);
+        Reflect.setStatic(RenderSystem.class, "supportsSSBO", savedSsbo);
         TransformTestSupport.restoreGlslVersion(savedMaxGlsl);
     }
 
@@ -277,5 +293,148 @@ class ShaderTransformerTest {
 
         ShaderParser.parseShader(v);
         ShaderParser.parseShader(f);
+    }
+
+    private static final List<String> COMPUTED_INPUTS = List.of("mc_Entity", "at_midBlock");
+
+    private static String terrainVertex(ChunkVertexType type, VertexFetchMode mode) {
+        return terrainVertex(TransformTestSupport.terrainVertex("vec3"), type, mode);
+    }
+
+    private static String terrainVertex(String pack, ChunkVertexType type, VertexFetchMode mode) {
+        final Map<PatchShaderType, String> out = ShaderTransformer.transform(pack, null, null, null, TransformTestSupport.TERRAIN_FRAGMENT, new CeleritasTerrainParameters(Patch.CELERITAS_TERRAIN, type, mode));
+        assertNotNull(out);
+        return out.get(PatchShaderType.VERTEX);
+    }
+
+    @Test
+    void pulledTerrain_computesInputsAfterTheVertexFetch() {
+        final String vsh = terrainVertex(new IrisQuadRelativeChunkVertexType(), VertexFetchMode.PULLED);
+        final String main = TransformTestSupport.squash(vsh.substring(vsh.indexOf("void main")));
+        final int init = main.indexOf("_celeritas_init();");
+        assertTrue(init >= 0, "main must run the celeritas init\n\n" + vsh);
+        for (String name : COMPUTED_INPUTS) {
+            final int assigned = main.indexOf(name + "=");
+            assertTrue(assigned > init, name + " must be assigned in main after _celeritas_init() fetched the vertex\n\n" + vsh);
+        }
+        TransformTestSupport.assertBufferTexturesLowered(vsh, "irisPulledTerrain");
+    }
+
+    @Test
+    void pulledTerrain_leavesInitializersThatReadNoInputInPlace() {
+        final String pack = TransformTestSupport.terrainVertex("vec3").replace("void main() {", "float scale = 0.5;\nfloat scaled(float x) { return x * scale; }\nfloat called = scaled(2.0);\nfloat steps[] = float[](scale, 2.0 * scale);\nvec2 weights[2] = { vec2(scale), vec2(1.0) };\nvoid main() {").replace("mc_Entity.z;", "mc_Entity.z + weights[0].x;");
+        final String vsh = TransformTestSupport.squash(terrainVertex(pack, new IrisQuadRelativeChunkVertexType(), VertexFetchMode.PULLED));
+        assertTrue(vsh.contains("floatscale=0.5;"), vsh);
+        assertTrue(vsh.contains("floatsteps[]=float[](scale,2.0*scale);"), vsh);
+        assertTrue(vsh.contains("vec2weights[2]={vec2(scale),vec2(1.0)};"), vsh);
+    }
+
+    @Test
+    void pulledTerrain_runsEveryInitializerInOrderInMainWhenOneReadsAnInput() {
+        final String vsh = pulledTerrainWithGlobals(
+            "float before = 0.5;",
+            "vec2 listed[2] = { mc_Entity.xy, vec2(1.0) };",
+            "float[] plain = float[](1.0, 2.0), second = float[](mc_Entity.x);",
+            "struct S { float a; } inlined = { mc_Entity.x };",
+            "struct { float a; } anonymous = { mc_Entity.x };",
+            "float copied[] = second;");
+        final int main = vsh.indexOf("voidmain()");
+        for (String declared : List.of("floatbefore;", "vec2listed[2];", "float[]plain=float[](1.0,2.0),second=float[](mc_Entity.x);", "inlined;", "anonymous={mc_Entity.x};", "floatcopied[]=second;")) {
+            final int at = vsh.indexOf(declared);
+            assertTrue(at >= 0 && at < main, declared + "\n\n" + vsh);
+        }
+        int previous = vsh.indexOf("_celeritas_init();", main);
+        for (String name : COMPUTED_INPUTS) previous = Math.max(previous, vsh.indexOf(name + "=", main));
+        for (String assigned : List.of("before=0.5;", "{vec2iris_list[2]={mc_Entity.xy,vec2(1.0)};listed=iris_list;}", "plain=float[](1.0,2.0);", "second=float[](mc_Entity.x);", "{Siris_list={mc_Entity.x};inlined=iris_list;}", "copied=second;")) {
+            final int at = vsh.indexOf(assigned, main);
+            assertTrue(at > previous, assigned + "\n\n" + vsh);
+            previous = at;
+        }
+    }
+
+    @Test
+    void pulledTerrain_fetchesNoVertexInAGlobalInitializer() {
+        final String vsh = pulledTerrainWithGlobals("vec3 w = gl_Normal;");
+        assertEquals(1, TransformTestSupport.occurrences(vsh, "_vert_init();"), vsh);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "vec3 w = gl_Normal;",
+        "vec2 w = gl_MultiTexCoord3.xy;",
+        "vec2 outer(); vec2 w = outer(); vec2 inner(); vec2 outer() { return inner(); } vec2 inner() { return mc_Entity.xy; }"})
+    void pulledTerrain_hoistsForEachKindOfInput(String global) {
+        final String vsh = pulledTerrainWithGlobals(global);
+        assertTrue(vsh.indexOf("{w=") > vsh.indexOf("voidmain()"), vsh);
+    }
+
+    private static final String ALIAS_VERTEX = "#version 120\nvarying vec4 res;\nvoid main() { res = gl_MultiTexCoord3; gl_Position = ftransform(); }\n";
+    private static final String DECLARED_VERTEX = ALIAS_VERTEX.replace("varying", "attribute vec4 mc_midTexCoord;\nvarying").replace("gl_MultiTexCoord3", "mc_midTexCoord");
+    private static final String ALIAS_FRAGMENT = "#version 120\nvarying vec4 res;\nvoid main() { gl_FragData[0] = res; }\n";
+
+    private static Map<PatchShaderType, String> attributes(String vertex, String fragment, Instancing kind, InputAvailability inputs) {
+        TransformTestSupport.clearCaches();
+        return ShaderTransformer.transform(vertex, null, null, null, fragment, new AttributeParameters(Patch.ATTRIBUTES, false, false, inputs, false, kind));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = VertexFetchMode.class, names = {"ATTRIBUTES", "PULLED", "PULLED_STORAGE"})
+    void terrainMultiTexCoord3EqualsDeclaredMidTexCoord(VertexFetchMode mode) {
+        final ChunkVertexType type = mode == VertexFetchMode.ATTRIBUTES ? new IrisExtendedChunkVertexType() : new IrisQuadRelativeChunkVertexType();
+        assertEquals(terrainVertex(DECLARED_VERTEX, type, mode), terrainVertex(ALIAS_VERTEX, type, mode));
+    }
+
+    @ParameterizedTest
+    @EnumSource(Instancing.class)
+    void attributesMultiTexCoord3EqualsDeclaredMidTexCoord(Instancing kind) {
+        for (InputAvailability inputs : InputAvailability.VALUES) {
+            assertEquals(attributes(DECLARED_VERTEX, ALIAS_FRAGMENT, kind, inputs), attributes(ALIAS_VERTEX, ALIAS_FRAGMENT, kind, inputs), inputs.name());
+        }
+    }
+
+    @Test
+    void multiTexCoord3IsLeftAloneOutsideItsAlias() {
+        final String both = DECLARED_VERTEX.replace("res = mc", "res = gl_MultiTexCoord3 + mc");
+        final Map<PatchShaderType, String> out = attributes(both, ALIAS_FRAGMENT.replace("= res", "= res + gl_MultiTexCoord3"), Instancing.NONE, InputAvailability.BOTH);
+        assertTrue(out.get(PatchShaderType.VERTEX).contains("gl_MultiTexCoord3"), () -> out.get(PatchShaderType.VERTEX));
+        assertTrue(out.get(PatchShaderType.FRAGMENT).contains("gl_MultiTexCoord3"), () -> out.get(PatchShaderType.FRAGMENT));
+        assertTrue(terrainVertex(both, new IrisQuadRelativeChunkVertexType(), VertexFetchMode.PULLED).contains("gl_MultiTexCoord3"));
+    }
+
+    private static String pulledTerrainWithGlobals(String... globals) {
+        final String pack = TransformTestSupport.terrainVertex("vec3").replace("void main() {", String.join("\n", globals) + "\nvoid main() {");
+        return TransformTestSupport.squash(terrainVertex(pack, new IrisQuadRelativeChunkVertexType(), VertexFetchMode.PULLED));
+    }
+
+    @Test
+    void attributeTerrain_declaresEachInputOnce() {
+        final String vsh = TransformTestSupport.squash(terrainVertex(new IrisExtendedChunkVertexType(), VertexFetchMode.ATTRIBUTES));
+        assertFalse(vsh.contains("#defineVERT_CAN_FETCH_CORNERS"), vsh);
+        assertEquals(1, TransformTestSupport.occurrences(vsh, "inuintmc_Entity;"), vsh);
+        assertEquals(1, TransformTestSupport.occurrences(vsh, "invec2mc_midTexCoord;"), vsh);
+        assertEquals(1, TransformTestSupport.occurrences(vsh, "invec3at_midBlock;"), vsh);
+        assertTrue(vsh.contains("iris_Entity"), "the attribute path keeps the packed mc_Entity decode\n\n" + vsh);
+    }
+
+    @Test
+    void storagePulledTerrain_keepsThePackVersion() {
+        final String vsh = terrainVertex(new IrisQuadRelativeChunkVertexType(), VertexFetchMode.PULLED_STORAGE);
+        assertTrue(vsh.contains("std430"), "fixture must declare the vertex storage block\n\n" + vsh);
+        assertTrue(vsh.startsWith("#version 330 core\n"), vsh);
+    }
+
+    @Test
+    void storagePulledTerrain_hoistsForThePacksStorageBlock() {
+        final String pack = TransformTestSupport.terrainVertex("vec3")
+            .replace("#version 120\n", "#version 120\n#extension GL_ARB_shader_storage_buffer_object : enable\nlayout(std430, binding = 3) buffer PackData { float packData[]; };\n")
+            .replace("float sample = mc_Entity.z;", "float sample = mc_Entity.z + packData[0];");
+        final String vsh = terrainVertex(pack, new IrisQuadRelativeChunkVertexType(), VertexFetchMode.PULLED_STORAGE);
+        assertTrue(vsh.contains("packData"), "fixture must keep the pack's storage block\n\n" + vsh);
+        assertEquals(430, versionOf(vsh), vsh);
+    }
+
+    @Test
+    void pulledExtendedTerrainIsRejected() {
+        assertThrows(UnsupportedOperationException.class, () -> terrainVertex(new IrisExtendedChunkVertexType(), VertexFetchMode.PULLED));
     }
 }

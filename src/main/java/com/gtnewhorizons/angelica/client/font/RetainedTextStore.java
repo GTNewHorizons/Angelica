@@ -3,9 +3,11 @@ package com.gtnewhorizons.angelica.client.font;
 import com.gtnewhorizons.angelica.glsm.FeedbackManager;
 import com.gtnewhorizons.angelica.glsm.GLSMBuffers;
 import com.gtnewhorizons.angelica.glsm.GLStateManager;
+import com.gtnewhorizons.angelica.glsm.backend.BackendManager;
 import com.gtnewhorizons.angelica.glsm.backend.RenderBackend;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GL30;
 
 import java.nio.ByteBuffer;
 import java.util.Arrays;
@@ -14,6 +16,7 @@ final class RetainedTextStore {
 
     private static final int INITIAL_QUADS = 4096;
     private static final long EVICT_AFTER_NANOS = 5_000_000_000L;
+    private static final int UNORDERED_WRITE = GL30.GL_MAP_WRITE_BIT | GL30.GL_MAP_INVALIDATE_RANGE_BIT | GL30.GL_MAP_UNSYNCHRONIZED_BIT;
 
     // Retired regions and buffers wait MAX_FRAMES_IN_FLIGHT frames: SDL-GPU runs a frame's uploads before its draws, so reusing one sooner overwrites bytes an in-flight draw still reads.
     private static final QuadRegionAllocator allocator = new QuadRegionAllocator(0);
@@ -125,7 +128,13 @@ final class RetainedTextStore {
         vertices.position(0);
         vertices.limit(mesh.quadCount * BatchingFontRenderer.QUAD_BYTES);
         GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, buffer);
-        GLSMBuffers.glBufferSubData(GL15.GL_ARRAY_BUFFER, (long) start * BatchingFontRenderer.QUAD_BYTES, vertices);
+        final long offset = (long) start * BatchingFontRenderer.QUAD_BYTES;
+        if (BackendManager.RENDER_BACKEND.isSDLGPU()) {
+            GLSMBuffers.glMapBufferRange(GL15.GL_ARRAY_BUFFER, offset, vertices.remaining(), UNORDERED_WRITE).put(vertices);
+            GLSMBuffers.glUnmapBuffer(GL15.GL_ARRAY_BUFFER);
+        } else {
+            GLSMBuffers.glBufferSubData(GL15.GL_ARRAY_BUFFER, offset, vertices);
+        }
         GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, previous);
         vertices.clear();
     }

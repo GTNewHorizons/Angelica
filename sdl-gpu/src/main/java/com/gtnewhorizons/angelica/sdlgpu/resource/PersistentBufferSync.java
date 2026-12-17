@@ -82,7 +82,7 @@ public final class PersistentBufferSync {
                 if (defer) {
                     final long seq = sink.nextSeq();
                     pm.lastEnqueuedSeq = seq;
-                    sink.enqueue(TransferThread.StagingReadUpload.acquire(pm.staging, off, size, gpuHandle, pm.offset + off, seq, false));
+                    sink.enqueue(TransferThread.StagingReadUpload.acquire(pm.staging, off, size, gpuHandle, pm.offset + off, seq));
                     enqueued++;
                 } else {
                     resourceManager.uploadRangeToBuffer(copyPass, pm.staging, off, size, gpuHandle, pm.offset + off, false);

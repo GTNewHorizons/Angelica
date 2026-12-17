@@ -171,6 +171,12 @@ public final class GLSMTextures {
         glActiveTexture(texture);
     }
 
+    static int getBoundBufferTexture() {
+        if (!isCachingEnabled()) return RENDER_BACKEND.getInteger(GL31.GL_TEXTURE_BINDING_BUFFER);
+        final GLContextState glCtx = ctx();
+        return glCtx.textures.getTextureUnitBindings(glCtx.activeTextureUnit.getValue()).getBufferBinding();
+    }
+
     public static void glClientActiveTexture(int texture) {
         final int unit = texture - GL13.GL_TEXTURE0;
         if (!isValidTextureUnit(unit, MAX_TEXTURE_COORDS, texture, "glClientActiveTexture")) {
@@ -215,6 +221,17 @@ public final class GLSMTextures {
 
         final int activeUnit = glCtx.activeTextureUnit.getValue();
         final TextureBindingStack textureUnit = glCtx.textures.getTextureUnitBindings(activeUnit);
+        if (target == GL31.GL_TEXTURE_BUFFER) {
+            if (textureUnit.getBufferBinding() != texture) {
+                beforeUncapturedStateChange();
+                RENDER_BACKEND.bindTexture(target, texture);
+                mod(textureUnit).setBufferBinding(texture);
+                GLSMAttribStack.trackBufferTextureUnit(glCtx, activeUnit, texture);
+                if (activeUnit > glCtx.maxBoundTextureUnit) glCtx.maxBoundTextureUnit = activeUnit;
+            }
+            GLSMTextureLifetime.finishRescue(target, texture, claim);
+            return;
+        }
         final int cachedBinding = textureUnit.getBinding();
 
         if (cachedBinding != texture || (texture == 0 && textureUnit.getTarget() != target)) {
@@ -245,10 +262,12 @@ public final class GLSMTextures {
         try {
             glActiveTexture(GL13.GL_TEXTURE0 + unit);
             if (texture == 0) {
+                final TextureBindingStack bindings = ctx().textures.getTextureUnitBindings(unit);
                 // Read before the 2D unbind, which overwrites the unit's cached target.
-                final int target = ctx().textures.getTextureUnitBindings(unit).getTarget();
+                final int target = bindings.getTarget();
                 glBindTexture(GL11.GL_TEXTURE_2D, 0);
                 if (!GLSMTextureLifetime.is2D(target)) glBindTexture(target, 0);
+                if (bindings.getBufferBinding() != 0) glBindTexture(GL31.GL_TEXTURE_BUFFER, 0);
             } else {
                 glBindTexture(GLSMTextureLifetime.targetOf(texture), texture);
             }
@@ -536,9 +555,9 @@ public final class GLSMTextures {
 
     static void clearTextureBindings(GLContextState glCtx, int id) {
         for (int i = 0; i <= glCtx.maxBoundTextureUnit; i++) {
-            if (glCtx.textures.getTextureUnitBindings(i).getBinding() == id) {
-                mod(glCtx.textures.getTextureUnitBindings(i)).setBinding(0);
-            }
+            final TextureBindingStack bindings = glCtx.textures.getTextureUnitBindings(i);
+            if (bindings.getBinding() == id) mod(bindings).setBinding(0);
+            if (bindings.getBufferBinding() == id) mod(bindings).setBufferBinding(0);
         }
 
         for (int i = 0; i <= glCtx.maxBoundImageUnit; i++) {
@@ -796,6 +815,11 @@ public final class GLSMTextures {
 
     public static int glGetTexLevelParameteri(int target, int level, int pname) {
         rejectExitCapture();
+        if (target == GL31.GL_TEXTURE_BUFFER && isCachingEnabled() && (pname == GL31.GL_TEXTURE_BUFFER_DATA_STORE_BINDING || pname == GL11.GL_TEXTURE_INTERNAL_FORMAT)) {
+            final TextureInfo info = TextureInfoCache.INSTANCE.getInfo(getBoundBufferTexture());
+            if (pname == GL31.GL_TEXTURE_BUFFER_DATA_STORE_BINDING) return info.getBufferDataStore();
+            return info.getTarget() == GL31.GL_TEXTURE_BUFFER ? info.getInternalFormat() : GL30.GL_R8;
+        }
         if (target != GL11.GL_TEXTURE_2D || !isCachingEnabled()) {
             return RENDER_BACKEND.getTexLevelParameteri(target, level, pname);
         }
@@ -912,6 +936,20 @@ public final class GLSMTextures {
         rejectExitCapture();
         RENDER_BACKEND.texStorage2D(target, levels, internalFormat, width, height);
         TextureInfoCache.INSTANCE.onTexStorage2D(target, internalFormat, width, height);
+    }
+    public static void glTexBuffer(int target, int internalFormat, int buffer) {
+        rejectExitCapture();
+        RENDER_BACKEND.texBuffer(target, internalFormat, buffer);
+        cacheTexBuffer(target, internalFormat, buffer);
+    }
+    public static void glTexBufferRange(int target, int internalformat, int buffer, long offset, long size) {
+        rejectExitCapture();
+        RENDER_BACKEND.texBufferRange(target, internalformat, buffer, offset, size);
+        cacheTexBuffer(target, internalformat, buffer);
+    }
+    private static void cacheTexBuffer(int target, int internalFormat, int buffer) {
+        final int texture = target == GL31.GL_TEXTURE_BUFFER ? getBoundBufferTexture() : 0;
+        if (texture != 0) TextureInfoCache.INSTANCE.onTexBuffer(texture, internalFormat, buffer);
     }
     public static void glClearTexImage(int texture, int level, int format, int type, ByteBuffer data) {
         rejectExitCapture();

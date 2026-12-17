@@ -27,7 +27,6 @@ import org.embeddedt.embeddium.impl.render.chunk.ChunkRenderMatrices;
 import org.embeddedt.embeddium.impl.render.chunk.RenderSection;
 import org.embeddedt.embeddium.impl.render.chunk.map.ChunkTracker;
 import org.embeddedt.embeddium.impl.render.chunk.map.ChunkTrackerHolder;
-import org.embeddedt.embeddium.impl.render.chunk.vertex.format.ChunkMeshFormats;
 import org.embeddedt.embeddium.impl.render.chunk.vertex.format.ChunkVertexType;
 import org.embeddedt.embeddium.impl.render.terrain.SimpleWorldRenderer;
 import org.embeddedt.embeddium.impl.render.chunk.terrain.TerrainRenderPass;
@@ -254,18 +253,12 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<WorldClient, Ang
     }
 
     private ChunkVertexType chooseVertexType() {
+        final ChunkVertexType vanilla = TerrainVertexFormats.forVanilla();
         final IrisShaderProvider provider = IrisShaderProviderHolder.getProvider();
-        if (provider != null && provider.isShadersEnabled()) {
-            final ChunkVertexType extended = provider.getVertexType(ChunkMeshFormats.VANILLA_LIKE);
-            if (extended != ChunkMeshFormats.VANILLA_LIKE) {
-                return extended;
-            }
+        if (provider != null) {
+            return provider.getVertexType(vanilla);
         }
-
-        if (ClientProxy.options().performance.useCompactVertexFormat) {
-            return ChunkMeshFormats.COMPACT;
-        }
-        return ChunkMeshFormats.VANILLA_LIKE;
+        return vanilla;
     }
 
     @Override
@@ -274,7 +267,7 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<WorldClient, Ang
     }
 
     @Override
-    protected void renderBlockEntityList(List<TileEntity> list, TileEntityRenderContext context) {
+    protected void renderBlockEntityList(List<TileEntity> list, boolean global, TileEntityRenderContext context) {
         collectVisibleBlockEntities(list);
     }
 

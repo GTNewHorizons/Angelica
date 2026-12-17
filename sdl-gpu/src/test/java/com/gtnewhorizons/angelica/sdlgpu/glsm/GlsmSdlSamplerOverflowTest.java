@@ -450,23 +450,18 @@ class GlsmSdlSamplerOverflowTest {
     }
 
     private static void computeBlack() {
-        final int shader = GlTestSupport.compile(GL43.GL_COMPUTE_SHADER, """
+        final int compute = GlTestSupport.link(GlTestSupport.compile(GL43.GL_COMPUTE_SHADER, """
             #version 430 core
             layout(local_size_x = 1, local_size_y = 1) in;
             layout(rgba8, binding = 0) uniform writeonly image2D target;
             void main() { imageStore(target, ivec2(gl_GlobalInvocationID.xy), vec4(0.0, 0.0, 0.0, 1.0)); }
-            """);
-        final int compute = GLSMPrograms.glCreateProgram();
+            """));
         try {
-            GLSMPrograms.glAttachShader(compute, shader);
-            GLSMPrograms.glLinkProgram(compute);
-            assertEquals(1, GLSMPrograms.glGetProgrami(compute, GL20.GL_LINK_STATUS), GLSMPrograms.glGetProgramInfoLog(compute, 4096));
             GLSMPrograms.glUseProgram(compute);
             GLSMPrograms.glDispatchCompute(2, 2, 1);
         } finally {
             GLSMPrograms.glUseProgram(0);
             GLSMPrograms.glDeleteProgram(compute);
-            GLSMPrograms.glDeleteShader(shader);
         }
     }
 

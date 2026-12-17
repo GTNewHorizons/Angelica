@@ -1,12 +1,17 @@
 package com.gtnewhorizons.angelica.sdlgpu;
 
 import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
+import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager;
+import org.embeddedt.embeddium.impl.render.chunk.vertex.format.VertexFetchGenerator;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.GL31;
+import org.lwjgl.opengl.GL43;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SDLGPUBufferQueryTest {
 
@@ -48,14 +53,29 @@ class SDLGPUBufferQueryTest {
 
     @Test
     void deviceLimitsAreAnswered() {
-        assertEquals(1024, SDLGPURenderBackend.deviceLimit(GL20.GL_MAX_VERTEX_UNIFORM_COMPONENTS));
-        assertEquals(1024, SDLGPURenderBackend.deviceLimit(GL20.GL_MAX_FRAGMENT_UNIFORM_COMPONENTS));
-        assertEquals(256, SDLGPURenderBackend.deviceLimit(GL30.GL_MAX_ARRAY_TEXTURE_LAYERS));
+        final SDLGPURenderBackend backend = new SDLGPURenderBackend();
+        assertEquals(1024, backend.deviceLimit(GL20.GL_MAX_VERTEX_UNIFORM_COMPONENTS));
+        assertEquals(1024, backend.deviceLimit(GL20.GL_MAX_FRAGMENT_UNIFORM_COMPONENTS));
+        assertEquals(256, backend.deviceLimit(GL30.GL_MAX_ARRAY_TEXTURE_LAYERS));
+    }
+
+    @Test
+    void storageLimitsFallBackToTheVulkanMinimumBeforeTheDeviceIsProbed() {
+        final SDLGPURenderBackend backend = new SDLGPURenderBackend();
+        assertEquals(1 << 25, backend.deviceLimit(GL31.GL_MAX_TEXTURE_BUFFER_SIZE));
+        assertEquals(1 << 27, backend.deviceLimit(GL43.GL_MAX_SHADER_STORAGE_BLOCK_SIZE));
+    }
+
+    @Test
+    void shaderStorageBindingsStayBelowTheVertexDataBinding() {
+        final int bindings = new SDLGPURenderBackend().getInteger(GL43.GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS);
+        assertTrue(bindings <= VertexFetchGenerator.VERTEX_DATA_STORAGE_BINDING, "GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS " + bindings + " lets celeritas pull vertices from storage binding " + VertexFetchGenerator.VERTEX_DATA_STORAGE_BINDING + ", which collides with ShaderManager.PER_FRAME_BLOCK_BINDING " + ShaderManager.PER_FRAME_BLOCK_BINDING);
     }
 
     @Test
     void nonLimitPnamesAreNotClaimed() {
-        assertEquals(-1, SDLGPURenderBackend.deviceLimit(GL11.GL_DRAW_BUFFER));
-        assertEquals(-1, SDLGPURenderBackend.deviceLimit(0x1234));
+        final SDLGPURenderBackend backend = new SDLGPURenderBackend();
+        assertEquals(-1, backend.deviceLimit(GL11.GL_DRAW_BUFFER));
+        assertEquals(-1, backend.deviceLimit(0x1234));
     }
 }

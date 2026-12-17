@@ -24,6 +24,11 @@ class FormatMapBufferUsageTest {
     }
 
     @Test
+    void textureBufferTarget_storageReadsOnly() {
+        assertEquals(SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ, FormatMap.mapBufferUsage(GL31.GL_TEXTURE_BUFFER), "SDL up to 3.4.12 makes an upload visible to one default usage only, VERTEX then INDEX first, so adding either flag hides the upload from shader reads on Vulkan");
+    }
+
+    @Test
     void drawIndirectBufferTarget_singleIndirectFlag() {
         assertEquals(SDL_GPU_BUFFERUSAGE_INDIRECT, FormatMap.mapBufferUsage(GL40.GL_DRAW_INDIRECT_BUFFER));
     }

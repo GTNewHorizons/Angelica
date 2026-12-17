@@ -2,11 +2,14 @@ package net.coderbot.iris.pipeline.transform;
 
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.tree.ParseTree;
+import org.antlr.v4.runtime.tree.TerminalNode;
 import org.taumc.glsl.ShaderParser;
+import org.taumc.glsl.Transformer;
 import org.taumc.glsl.grammar.GLSLParser;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 final class GlslAstHelpers {
 
@@ -32,6 +35,35 @@ final class GlslAstHelpers {
         ParseTree cur = node;
         while (cur != null && !type.isInstance(cur)) cur = cur.getParent();
         return (T) cur;
+    }
+
+    static boolean globalInitializersRead(Transformer transformer, Set<String> names) {
+        final boolean[] read = new boolean[1];
+        transformer.mutateTree(tree -> {
+            int known;
+            do {
+                known = names.size();
+                for (var external : tree.external_declaration()) {
+                    final var function = external.function_definition();
+                    if (function != null && containsToken(function, names)) names.add(function.function_prototype().IDENTIFIER().getText());
+                }
+            } while (names.size() > known);
+            for (var external : tree.external_declaration()) {
+                if (external.declaration() == null) continue;
+                for (var declarator : collectAll(external.declaration(), GLSLParser.Typeless_declarationContext.class)) {
+                    read[0] |= declarator.initializer() != null && containsToken(declarator.initializer(), names);
+                }
+            }
+        });
+        return read[0];
+    }
+
+    private static boolean containsToken(ParseTree node, Set<String> tokens) {
+        if (node instanceof TerminalNode) return tokens.contains(node.getText());
+        for (int i = 0; i < node.getChildCount(); i++) {
+            if (containsToken(node.getChild(i), tokens)) return true;
+        }
+        return false;
     }
 
     static void collectInto(ParseTree root, List<? extends ParseTree>[] sinks, Class<?>[] types) {

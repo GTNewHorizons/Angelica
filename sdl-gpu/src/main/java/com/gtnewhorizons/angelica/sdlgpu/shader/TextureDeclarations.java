@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.sdlgpu.shader;
 
+import com.gtnewhorizons.angelica.glsm.shader.GlslVulkanPreprocess;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderIndex;
 import org.taumc.glsl.grammar.GLSLParser;
 
@@ -22,6 +23,7 @@ final class TextureDeclarations {
             final GLSLParser.Type_specifier_nonarrayContext type = fst.type_specifier().type_specifier_nonarray();
             if (type == null) continue;
             final String text = type.getText();
+            if (GlslVulkanPreprocess.BUFFER_TEXTURE_TYPE.equals(text)) continue;
             final boolean sampler = text.startsWith("sampler") || text.startsWith("isampler") || text.startsWith("usampler");
             if (!sampler && !text.startsWith("image") && !text.startsWith("iimage") && !text.startsWith("uimage")
                 && !text.startsWith("texture") && !text.startsWith("itexture") && !text.startsWith("utexture")) continue;
