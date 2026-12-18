@@ -4,10 +4,8 @@ import lombok.Getter;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.gbuffer_overrides.matching.SpecialCondition;
-import com.gtnewhorizons.angelica.glsm.DisplayListManager;
 import com.gtnewhorizons.angelica.glsm.GLSMCurrentAttribs;
 import com.gtnewhorizons.angelica.glsm.GLSMDepthStencilAlpha;
-import com.gtnewhorizons.angelica.glsm.GLSMTextures;
 import com.gtnewhorizons.angelica.glsm.ffp.FfpExtendedAttribs;
 import com.gtnewhorizons.angelica.iris.IrisDisplayListState;
 import net.coderbot.iris.gl.shader.ProgramCreator;
@@ -15,7 +13,6 @@ import net.coderbot.iris.gl.state.StateUpdateNotifiers;
 import net.coderbot.iris.pipeline.WorldRenderingPhase;
 import net.coderbot.iris.pipeline.WorldRenderingPipeline;
 import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL13;
 
 import java.util.Arrays;
 
@@ -169,15 +166,6 @@ public class GbufferPrograms {
 	public static void setCutoutDefaults() {
 		GLSMDepthStencilAlpha.enableAlphaTest();
 		GLSMDepthStencilAlpha.glAlphaFunc(GL11.GL_GREATER, 0.1F);
-
-		if (DisplayListManager.getRecordMode() == DisplayListManager.RecordMode.NONE) {
-			GLSMTextures.getTextures().getTextureUnitStates(1).enable();
-			return;
-		}
-		final int previousUnit = GLSMTextures.getActiveTextureUnitForServerState();
-		GLSMTextures.glActiveTexture(GL13.GL_TEXTURE1);
-		GLSMTextures.enableTexture();
-		GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0 + previousUnit);
 	}
 
 	public static void setBlockEntityDefaults() {

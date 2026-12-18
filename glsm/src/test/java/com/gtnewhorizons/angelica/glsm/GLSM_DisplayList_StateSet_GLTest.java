@@ -14,6 +14,7 @@ import java.util.List;
 import static com.gtnewhorizons.angelica.util.GLSMUtil.verifyIsEnabled;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -95,6 +96,8 @@ public class GLSM_DisplayList_StateSet_GLTest {
 
         GLSMDepthStencilAlpha.glAlphaFunc(GL11.GL_LESS, 0.9f);
         GLSMDepthStencilAlpha.disableAlphaTest();
+        GLSMTextures.glActiveTexture(GL13.GL_TEXTURE1);
+        GLSMTextures.disableTexture();
         GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
         final int depth0 = GLSMAttribStack.getAttribDepth();
 
@@ -103,6 +106,7 @@ public class GLSM_DisplayList_StateSet_GLTest {
         assertEquals(GL11.GL_LESS, GLSMDepthStencilAlpha.getAlphaState().getFunction(), "cache alpha func restored by replay");
         assertEquals(0.9f, GLSMDepthStencilAlpha.getAlphaState().getReference(), 0.0001f, "cache alpha ref restored by replay");
         verifyIsEnabled(GL11.GL_ALPHA_TEST, false, "cache alpha test restored disabled by replay");
+        assertFalse(GLSMTextures.getTextures().getTextureUnitStates(1).isEnabled(), "cache unit 1 texturing restored disabled by replay");
         assertEquals(0, GLSMTextures.getActiveTextureUnit(), "cache active unit restored by replay");
         assertEquals(GL13.GL_TEXTURE0, GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE), "driver active unit restored by replay");
         assertEquals(depth0, GLSMAttribStack.getAttribDepth(), "live attrib depth unchanged by balanced replay");
