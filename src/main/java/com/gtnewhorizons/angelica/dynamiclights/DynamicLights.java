@@ -31,6 +31,7 @@ import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.MathHelper;
 import net.minecraft.world.IBlockAccess;
+import net.minecraft.world.World;
 import org.embeddedt.embeddium.impl.render.viewport.Viewport;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -367,6 +368,28 @@ public class DynamicLights {
 
     public int getLightmapWithDynamicLight(int x, int y, int z, int lightmap) {
         return this.getLightmapWithDynamicLight(this.getDynamicLightLevel(x, y, z), lightmap);
+    }
+
+    // Set while a reader wants the world's light as stored, see getLightWithoutDynamicLight
+    private static boolean worldLightPlain;
+
+    /**
+     * {@code World.getLightBrightnessForSkyBlocks} without the dynamic light the world hook adds, the way the chunk
+     * mesher reads light. Render thread only.
+     */
+    public static int getLightWithoutDynamicLight(World world, int x, int y, int z, int minBlockLight) {
+        final boolean wasPlain = worldLightPlain;
+        worldLightPlain = true;
+        try {
+            return world.getLightBrightnessForSkyBlocks(x, y, z, minBlockLight);
+        } finally {
+            worldLightPlain = wasPlain;
+        }
+    }
+
+    /** The hook on {@code World.getLightBrightnessForSkyBlocks} */
+    public static int addDynamicLightToWorld(World world, int x, int y, int z, int lightmap) {
+        return worldLightPlain ? lightmap : addDynamicLight(world, x, y, z, lightmap);
     }
 
     public static int addDynamicLight(IBlockAccess world, int x, int y, int z, int lightmap) {

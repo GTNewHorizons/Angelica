@@ -18,8 +18,13 @@ public class AnimationsRenderUtils {
 
     /** Collects visibility notifications while baking a mesh, for replay when that mesh is reused. */
     public static final class SpriteCapture implements AutoCloseable {
-        private final ReferenceOpenHashSet<IPatchedTextureAtlasSprite> sprites = new ReferenceOpenHashSet<>();
+        private static final IPatchedTextureAtlasSprite[] NO_SPRITES = new IPatchedTextureAtlasSprite[0];
+
+        // Dropped on close, meshes keep their capture for their whole life
+        private ReferenceOpenHashSet<IPatchedTextureAtlasSprite> sprites = new ReferenceOpenHashSet<>();
         private SpriteCapture parent;
+        // Set on close, markUsed runs every frame the mesh is drawn so it loops this instead of the set
+        private IPatchedTextureAtlasSprite[] frozen;
 
         private SpriteCapture() {
             parent = SPRITE_CAPTURE.get();
@@ -27,14 +32,21 @@ public class AnimationsRenderUtils {
         }
 
         public void markUsed() {
-            for (IPatchedTextureAtlasSprite sprite : sprites) sprite.angelica$markNeedsAnimationUpdate();
+            final IPatchedTextureAtlasSprite[] used = frozen;
+            if (used == null) throw new IllegalStateException("Sprite capture marked used before it was closed");
+            for (IPatchedTextureAtlasSprite sprite : used) sprite.angelica$markNeedsAnimationUpdate();
         }
 
         @Override
         public void close() {
+            if (frozen != null) return;
+            // Also catches a close on another thread, which has its own current capture
+            if (SPRITE_CAPTURE.get() != this) throw new IllegalStateException("Sprite captures closed out of order");
             SPRITE_CAPTURE.set(parent);
             if (parent != null) parent.sprites.addAll(sprites);
             parent = null;
+            frozen = sprites.isEmpty() ? NO_SPRITES : sprites.toArray(NO_SPRITES);
+            sprites = null;
         }
     }
 
