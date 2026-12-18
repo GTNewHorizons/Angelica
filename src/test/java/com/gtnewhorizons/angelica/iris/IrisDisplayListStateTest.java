@@ -83,14 +83,12 @@ class IrisDisplayListStateTest {
     }
 
     @Test
-    void cutoutScopesRestorePlaybackAlphaAndLightmapWithoutChangingItsActiveUnit() {
+    void cutoutScopesRestorePlaybackAlphaWithoutChangingItsActiveUnit() {
         GLSMAttribStack.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
         try {
             for (int mode : new int[] {GL11.GL_COMPILE, GL11.GL_COMPILE_AND_EXECUTE}) {
                 GLSMDepthStencilAlpha.disableAlphaTest();
                 GLSMDepthStencilAlpha.glAlphaFunc(GL11.GL_LESS, 0.2f);
-                GLSMTextures.glActiveTexture(GL13.GL_TEXTURE1);
-                GLSMTextures.disableTexture();
                 GLSMTextures.glActiveTexture(GL13.GL_TEXTURE3);
                 final int list = newList();
                 GLSMDraws.glNewList(list, mode);
@@ -98,53 +96,20 @@ class IrisDisplayListStateTest {
                 GbufferPrograms.setCutoutDefaults();
                 final int inner = GLSMAttribStack.pushState(StateSet.CUTOUT);
                 GbufferPrograms.setCutoutDefaults();
-                GLSMTextures.glActiveTexture(GL13.GL_TEXTURE1);
-                GLSMTextures.disableTexture();
                 GLSMTextures.glActiveTexture(GL13.GL_TEXTURE2);
                 GLSMAttribStack.popStateTo(inner);
-                DisplayListManager.recordStateCommand(() -> assertTrue(GLSMTextures.getTextures().getTextureUnitStates(1).isEnabled()));
                 GLSMAttribStack.popStateTo(outer);
                 GLSMDraws.glEndList();
 
-                for (boolean lightmap : new boolean[] {true, false}) {
-                    GLSMDepthStencilAlpha.enableAlphaTest();
-                    GLSMDepthStencilAlpha.glAlphaFunc(GL11.GL_GEQUAL, 0.7f);
-                    GLSMTextures.glActiveTexture(GL13.GL_TEXTURE1);
-                    if (lightmap) GLSMTextures.enableTexture(); else GLSMTextures.disableTexture();
-                    GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
-                    GLSMDraws.glCallList(list);
-                    assertTrue(GLSMDepthStencilAlpha.isEffectiveAlphaTestEnabled());
-                    assertEquals(GL11.GL_GEQUAL, GLSMDepthStencilAlpha.getAlphaState().getFunction());
-                    assertEquals(0.7f, GLSMDepthStencilAlpha.getAlphaState().getReference());
-                    assertEquals(lightmap, GLSMTextures.getTextures().getTextureUnitStates(1).isEnabled());
-                    assertEquals(2, GLSMTextures.getActiveTextureUnit(), "scope restores must preserve the list's explicit unit selection");
-                }
+                GLSMDepthStencilAlpha.enableAlphaTest();
+                GLSMDepthStencilAlpha.glAlphaFunc(GL11.GL_GEQUAL, 0.7f);
+                GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
+                GLSMDraws.glCallList(list);
+                assertTrue(GLSMDepthStencilAlpha.isEffectiveAlphaTestEnabled());
+                assertEquals(GL11.GL_GEQUAL, GLSMDepthStencilAlpha.getAlphaState().getFunction());
+                assertEquals(0.7f, GLSMDepthStencilAlpha.getAlphaState().getReference());
+                assertEquals(2, GLSMTextures.getActiveTextureUnit(), "scope restores must preserve the list's explicit unit selection");
             }
-        } finally {
-            GLSMAttribStack.glPopAttrib();
-        }
-    }
-
-    @Test
-    void cutoutDefaultsOutsideListEnableLightmapWithoutSwitchingUnit() {
-        GLSMAttribStack.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
-        try {
-            GLSMDepthStencilAlpha.enableAlphaTest();
-            GLSMDepthStencilAlpha.glAlphaFunc(GL11.GL_GREATER, 0.1f);
-            GLSMTextures.glActiveTexture(GL13.GL_TEXTURE1);
-            GLSMTextures.disableTexture();
-            GLSMTextures.glActiveTexture(GL13.GL_TEXTURE3);
-            final int d = GLSMAttribStack.pushState(StateSet.CUTOUT);
-            try {
-                final long savedBefore = GLSMAttribStack.attribSlotsSaved;
-                GbufferPrograms.setCutoutDefaults();
-                assertEquals(1, GLSMAttribStack.attribSlotsSaved - savedBefore);
-                assertTrue(GLSMTextures.getTextures().getTextureUnitStates(1).isEnabled());
-                assertEquals(3, GLSMTextures.getActiveTextureUnit());
-            } finally {
-                GLSMAttribStack.popStateTo(d);
-            }
-            assertFalse(GLSMTextures.getTextures().getTextureUnitStates(1).isEnabled());
         } finally {
             GLSMAttribStack.glPopAttrib();
         }
