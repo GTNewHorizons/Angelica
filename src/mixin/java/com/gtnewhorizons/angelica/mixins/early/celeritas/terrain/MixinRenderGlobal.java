@@ -82,8 +82,6 @@ public class MixinRenderGlobal implements IRenderGlobalExt {
     @Unique private static final String SECTION_SHADOW_TRANSLUCENT = "shadow_draw_chunk_layer_translucent";
     @Unique private CeleritasWorldRenderer celeritas$renderer;
     @Unique private int celeritas$frame;
-    @Unique private float celeritas$lastFov;
-    @Unique private int celeritas$lastThirdPersonView = -1;
 
     @Unique
     private boolean angelica$isSpectatorMode() {
@@ -232,17 +230,8 @@ public class MixinRenderGlobal implements IRenderGlobalExt {
             final double camY = lerp(viewEntity.lastTickPosY, viewEntity.posY, partialTicks) + viewEntity.getEyeHeight();
             final double camZ = lerp(viewEntity.lastTickPosZ, viewEntity.posZ, partialTicks);
 
-            final float currentFov = RenderingState.INSTANCE.getFov();
-            if (currentFov != this.celeritas$lastFov) {
-                this.celeritas$renderer.scheduleTerrainUpdate();
-                this.celeritas$lastFov = currentFov;
-            }
-
-            final int currentThirdPerson = this.mc.gameSettings.thirdPersonView;
-            if (currentThirdPerson != this.celeritas$lastThirdPersonView) {
-                this.celeritas$renderer.scheduleTerrainUpdate();
-                this.celeritas$lastThirdPersonView = currentThirdPerson;
-            }
+            this.celeritas$renderer.updateCameraVisibilityState(RenderingState.INSTANCE.getFov(),
+                this.mc.gameSettings.thirdPersonView, Camera.INSTANCE.getOffset());
 
             final SimpleWorldRenderer.CameraState cameraState = new SimpleWorldRenderer.CameraState(
                 camX, camY, camZ,

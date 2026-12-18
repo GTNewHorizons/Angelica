@@ -36,11 +36,13 @@ import org.embeddedt.embeddium.impl.render.viewport.Viewport;
 import org.embeddedt.embeddium.impl.render.viewport.frustum.SimpleFrustum;
 import org.joml.FrustumIntersection;
 import org.joml.Matrix4f;
+import org.joml.Vector3f;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 
 import com.gtnewhorizons.angelica.compat.ModStatus;
 import com.gtnewhorizons.angelica.compat.cubicchunks.CubicChunksAPI;
+import com.gtnewhorizons.angelica.compat.mojang.Camera;
 import com.gtnewhorizons.angelica.config.AngelicaConfig;
 import com.gtnewhorizons.angelica.dynamiclights.DynamicLights;
 import com.gtnewhorizons.angelica.dynamiclights.IDynamicLightWorldRenderer;
@@ -92,6 +94,8 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<WorldClient, Ang
     private static final Tracy.ZoneId Z_TESR_RENDER_TE = Tracy.zoneId("tesrRenderTE", Tracy.COLOR_CLIENT);
     private static final long P_BLOCK_ENTITIES_RENDERED = Tracy.plotHandle("blockEntitiesRendered");
 
+    private static final float CAMERA_DISTANCE_SQ_EPSILON = 1.0e-3f;
+
     private final Minecraft mc;
     private static CeleritasWorldRenderer instance;
 
@@ -101,6 +105,10 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<WorldClient, Ang
     private final TileEntityRenderContext teRenderContext = new TileEntityRenderContext(false);
     private final TileEntityRenderContext shadowCollectContext = new TileEntityRenderContext(true);
     private Viewport shadowPassPlayerViewport;
+    private CameraTransform thirdPersonFaceCamera;
+    private float lastFov;
+    private int lastThirdPersonView = -1;
+    private float lastCameraDistanceSq;
     private boolean useEntityCulling = true;
 
     private FrustumIntersection teFrustum;
@@ -282,12 +290,27 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<WorldClient, Ang
         return count;
     }
 
+    public void updateCameraVisibilityState(float fov, int thirdPersonView, Vector3f offset) {
+        // Zoom and camera collisions can change the frustum without moving the view entity.
+        final float distanceSq = thirdPersonView == 0 ? 0.0f : offset.lengthSquared();
+        // Ignore rotation roundoff, but accumulate small zoom steps since the last update.
+        if (fov != lastFov
+            || thirdPersonView != lastThirdPersonView
+            || Math.abs(distanceSq - lastCameraDistanceSq) > CAMERA_DISTANCE_SQ_EPSILON) {
+            scheduleTerrainUpdate();
+            lastFov = fov;
+            lastThirdPersonView = thirdPersonView;
+            lastCameraDistanceSq = distanceSq;
+        }
+    }
+
     @Override
     public void setupTerrain(Viewport viewport, CameraState cameraState, int frame, boolean spectator, boolean updateChunksImmediately) {
         this.shadowPassPlayerViewport = null;
 
         final CameraTransform transform = viewport.getTransform();
         if (transform.x == 0 && transform.y == 0 && transform.z == 0) {
+            thirdPersonFaceCamera = null;
             return;
         }
 
@@ -301,10 +324,16 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<WorldClient, Ang
 
         super.setupTerrain(viewport, cameraState, frame, spectator, updateChunksImmediately);
 
+        // The viewport is entity-relative. Only face selection needs the third-person modelview offset.
+        thirdPersonFaceCamera = Camera.INSTANCE.isThirdPerson()
+            ? faceCullingCamera(thirdPersonFaceCamera, transform, Camera.INSTANCE.getOffset())
+            : null;
+
         final GpuTerrainCuller terrainCuller = GpuTerrainCuller.activeInstance();
         if (terrainCuller != null) {
             terrainCuller.prepareAllPasses(createChunkRenderMatrices(), renderSectionManager.getRenderLists(),
-                viewport.getTransform(), cameraTransform(cameraState.x(), cameraState.y(), cameraState.z()),
+                thirdPersonFaceCamera != null ? thirdPersonFaceCamera : transform,
+                cameraTransform(cameraState.x(), cameraState.y(), cameraState.z()),
                 IrisShaderProviderHolder.shouldUseFaceCulling());
         }
 
@@ -381,6 +410,17 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<WorldClient, Ang
         this.currentViewport = viewport;
     }
 
+    static CameraTransform faceCullingCamera(CameraTransform previous, CameraTransform origin, Vector3f offset) {
+        // Face masks only use intX/Y/Z. Match CameraTransform's truncation, including at negative coordinates.
+        final int x = (int) (origin.x + offset.x);
+        final int y = (int) (origin.y + offset.y);
+        final int z = (int) (origin.z + offset.z);
+        if (previous != null && previous.intX == x && previous.intY == y && previous.intZ == z) {
+            return previous;
+        }
+        return new CameraTransform(x, y, z);
+    }
+
     private CameraTransform cachedCameraTransform;
     private double cachedCamX, cachedCamY, cachedCamZ;
 
@@ -414,7 +454,8 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<WorldClient, Ang
         final Collection<TerrainRenderPass> passes = this.renderSectionManager.getRenderPassConfiguration().vanillaRenderStages().get(renderLayer);
         if (passes != null && !passes.isEmpty()) {
             final CameraTransform realCamera = cameraTransform(x, y, z);
-            final CameraTransform occlusionCamera = this.getLastViewport().getTransform();
+            final CameraTransform occlusionCamera = thirdPersonFaceCamera != null && !renderSectionManager.isInShadowPass()
+                ? thirdPersonFaceCamera : this.getLastViewport().getTransform();
             for (final TerrainRenderPass pass : passes) {
                 this.renderSectionManager.renderLayer(matrices, pass, occlusionCamera, realCamera);
             }
