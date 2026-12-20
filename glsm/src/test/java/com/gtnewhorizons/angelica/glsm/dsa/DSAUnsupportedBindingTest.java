@@ -20,12 +20,12 @@ public class DSAUnsupportedBindingTest {
     @Test
     void nonTwoDParameterEditsRestoreTheTargetBinding() {
         final int a = GLSMTextures.glGenTextures();
-        final int c = GL11.glGenTextures();
-        final int d = GL11.glGenTextures();
+        final int c = GLSMTextures.glGenTextures();
+        final int d = GLSMTextures.glGenTextures();
         try {
             GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, a);
             for (int tex : new int[] { c, d }) {
-                GL11.glBindTexture(GL13.GL_TEXTURE_CUBE_MAP, tex);
+                GLSMTextures.glBindTexture(GL13.GL_TEXTURE_CUBE_MAP, tex);
                 for (int i = 0; i < 6; i++) {
                     GL11.glTexImage2D(GL13.GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, GL11.GL_RGBA8, 1, 1, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (ByteBuffer) null);
                 }
@@ -36,9 +36,9 @@ public class DSAUnsupportedBindingTest {
             assertEquals(d, GL11.glGetInteger(GL13.GL_TEXTURE_BINDING_CUBE_MAP));
             assertEquals(a, GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D));
         } finally {
-            GL11.glBindTexture(GL13.GL_TEXTURE_CUBE_MAP, 0);
-            GL11.glDeleteTextures(c);
-            GL11.glDeleteTextures(d);
+            GLSMTextures.glBindTexture(GL13.GL_TEXTURE_CUBE_MAP, 0);
+            GLSMTextures.glDeleteTextures(c);
+            GLSMTextures.glDeleteTextures(d);
             GLSMTextures.glDeleteTextures(a);
         }
     }
@@ -66,7 +66,7 @@ public class DSAUnsupportedBindingTest {
     void twoDEditWithANonTwoDTextureBoundRestoresTheDriverTwoDBinding() {
         final int y = GLSMTextures.glGenTextures();
         final int t = GLSMTextures.glGenTextures();
-        final int x = GL11.glGenTextures();
+        final int x = GLSMTextures.glGenTextures();
         try {
             GLSMTextures.glActiveTexture(GL13.GL_TEXTURE3);
             GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, t);
@@ -85,12 +85,12 @@ public class DSAUnsupportedBindingTest {
             assertEquals(GL11.GL_NEAREST, GL11.glGetTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER));
             GL11.glBindTexture(GL11.GL_TEXTURE_2D, y);
         } finally {
-            GL11.glBindTexture(GL12.GL_TEXTURE_3D, 0);
+            GLSMTextures.glBindTexture(GL12.GL_TEXTURE_3D, 0);
             GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, 0);
             GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
             GLSMTextures.glDeleteTextures(y);
             GLSMTextures.glDeleteTextures(t);
-            GL11.glDeleteTextures(x);
+            GLSMTextures.glDeleteTextures(x);
         }
     }
 }

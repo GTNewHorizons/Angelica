@@ -8,6 +8,15 @@ public final class GLTypes {
 
     private GLTypes() {}
 
+    public static int indexTypeSlot(int glType) {
+        final int offset = glType - GL11.GL_UNSIGNED_BYTE;
+        return offset >= 0 && offset < 2 * INDEX_TYPE_SLOTS && (offset & 1) == 0 ? offset >> 1 : -1;
+    }
+
+    public static int indexTypeOfSlot(int slot) {
+        return GL11.GL_UNSIGNED_BYTE + 2 * slot;
+    }
+
     public static int sizeBytes(int glType) {
         return switch (glType) {
             case GL11.GL_BYTE, GL11.GL_UNSIGNED_BYTE -> 1;

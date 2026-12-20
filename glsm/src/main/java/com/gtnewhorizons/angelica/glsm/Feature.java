@@ -67,7 +67,7 @@ public class Feature {
      * Used by both GL_ENABLE_BIT and GL_TEXTURE_BIT.
      */
     private static void addTextureGenStates(Set<IStateStack<?>> collection) {
-        for(int i = 0 ; i < GLStateManager.MAX_TEXTURE_UNITS; i++) {
+        for(int i = 0 ; i < GLStateManager.MAX_TEXTURE_COORDS; i++) {
             collection.add(GLSMTextures.getTextures().getTexGenSStates(i));
             collection.add(GLSMTextures.getTextures().getTexGenTStates(i));
             collection.add(GLSMTextures.getTextures().getTexGenRStates(i));
@@ -177,7 +177,7 @@ public class Feature {
         }
 
         // GL_TEXTURE_1D, GL_TEXTURE_2D, GL_TEXTURE_3D flags
-        for(int i = 0 ; i < GLStateManager.MAX_TEXTURE_UNITS; i++) {
+        for(int i = 0 ; i < GLStateManager.MAX_TEXTURE_COORDS; i++) {
             enableBits.add(GLSMTextures.getTextures().getTexture1DStates(i));
             enableBits.add(GLSMTextures.getTextures().getTextureUnitStates(i));
             enableBits.add(GLSMTextures.getTextures().getTexture3DStates(i));
@@ -323,9 +323,10 @@ public class Feature {
                 // Current texture bindings (for example, GL_TEXTURE_BINDING_2D) - Below
         ));
 
-        // Current Texture Bindings - GL_TEXTURE_BINDING_2D + per-unit TexEnvState
-        for(int i = 0 ; i < GLStateManager.MAX_TEXTURE_UNITS; i++) {
+        for(int i = 0 ; i < GLStateManager.MAX_ACTIVE_TEXTURE_UNITS; i++) {
             textureAttribs.add(GLSMTextures.getTextures().getTextureUnitBindings(i));
+        }
+        for(int i = 0 ; i < GLStateManager.MAX_TEXTURE_COORDS; i++) {
             textureAttribs.add(GLSMTextures.getTextures().getTexEnvState(i));
             textureAttribs.add(GLSMTextures.getTextures().getTexture1DStates(i));
             textureAttribs.add(GLSMTextures.getTextures().getTextureUnitStates(i));

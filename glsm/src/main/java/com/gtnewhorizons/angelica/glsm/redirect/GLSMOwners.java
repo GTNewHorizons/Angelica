@@ -127,7 +127,7 @@ final class GLSMOwners {
             "glGetTexEnv", "glGetTexEnvf", "glGetTexEnvi", "glGetTexGen", "glGetTexGend", "glGetTexGenf",
             "glGetTexGeni", "glTexEnv", "glTexEnvf", "glTexEnvi", "glTexGen", "glTexGend", "glTexGenf", "glTexGeni"},
         {"com/gtnewhorizons/angelica/glsm/GLSMTextureLifetime",
-            "deferredTexturesAwaitingRelease", "onFrameEnd"},
+            "deferredTexturesAwaitingRelease", "onFrameEnd", "targetOf"},
         {"com/gtnewhorizons/angelica/glsm/GLSMTextures",
             "abandonTextureStaging", "beginTextureStaging", "commitTextureStaging", "disableTexture", "enableTexture",
             "forcePixelPackState", "forcePixelUnpackState", "getActiveTextureUnit", "getActiveTextureUnitForServerState",

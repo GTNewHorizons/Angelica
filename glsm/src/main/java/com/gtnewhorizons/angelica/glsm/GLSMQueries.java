@@ -15,7 +15,9 @@ import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL21;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL31;
+import org.lwjgl.opengl.GL32;
 import org.lwjgl.opengl.GL33;
+import org.lwjgl.opengl.GL40;
 import org.lwjgl.opengl.GL42;
 import org.lwjgl.opengl.GL43;
 import java.nio.ByteBuffer;
@@ -116,14 +118,7 @@ public final class GLSMQueries {
             case GL30.GL_RASTERIZER_DISCARD -> glCtx.rasterizerDiscard.isEnabled();
             case GL11.GL_SCISSOR_TEST -> glCtx.scissorTest.isEnabled();
             case GL11.GL_STENCIL_TEST -> glCtx.stencilTest.isEnabled();
-            case GL11.GL_TEXTURE_1D -> glCtx.textures.getTexture1DStates(glCtx.activeTextureUnit.getValue()).isEnabled();
-            case GL11.GL_TEXTURE_2D -> glCtx.textures.getTextureUnitStates(glCtx.activeTextureUnit.getValue()).isEnabled();
-            case GL12.GL_TEXTURE_3D -> glCtx.textures.getTexture3DStates(glCtx.activeTextureUnit.getValue()).isEnabled();
-            case GL13.GL_TEXTURE_CUBE_MAP -> glCtx.textures.getTextureCubeMapStates(glCtx.activeTextureUnit.getValue()).isEnabled();
-            case GL11.GL_TEXTURE_GEN_S -> glCtx.textures.getTexGenSStates(glCtx.activeTextureUnit.getValue()).isEnabled();
-            case GL11.GL_TEXTURE_GEN_T -> glCtx.textures.getTexGenTStates(glCtx.activeTextureUnit.getValue()).isEnabled();
-            case GL11.GL_TEXTURE_GEN_R -> glCtx.textures.getTexGenRStates(glCtx.activeTextureUnit.getValue()).isEnabled();
-            case GL11.GL_TEXTURE_GEN_Q -> glCtx.textures.getTexGenQStates(glCtx.activeTextureUnit.getValue()).isEnabled();
+            case GL11.GL_TEXTURE_1D, GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_3D, GL13.GL_TEXTURE_CUBE_MAP, GL11.GL_TEXTURE_GEN_S, GL11.GL_TEXTURE_GEN_T, GL11.GL_TEXTURE_GEN_R, GL11.GL_TEXTURE_GEN_Q -> GLSMTextures.isUnitCapabilityEnabled(glCtx, pname);
             case GL11.GL_LIGHT_MODEL_LOCAL_VIEWER -> glCtx.lightModel.localViewer != 0.0f;
             case GL11.GL_LIGHT_MODEL_TWO_SIDE -> glCtx.lightModel.twoSide != 0.0f;
             case GL11.GL_EDGE_FLAG -> glCtx.edgeFlagState.isEnabled();
@@ -180,8 +175,10 @@ public final class GLSMQueries {
             case GL11.GL_MATRIX_MODE -> glCtx.matrixMode.getMode();
             case GL11.GL_SHADE_MODEL -> glCtx.shadeModelState.getValue();
             // GL_TEXTURE_2D makes no sense here, but some mod still queries it...
-            case GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_BINDING_2D -> GLSMTextures.getBoundTextureForServerState();
-            case GL31.GL_TEXTURE_BINDING_BUFFER -> GLSMTextures.getBoundBufferTexture();
+            case GL11.GL_TEXTURE_2D -> GLSMTextures.getBoundTextureForServerState();
+            case GL11.GL_TEXTURE_BINDING_1D, GL11.GL_TEXTURE_BINDING_2D, GL12.GL_TEXTURE_BINDING_3D, GL13.GL_TEXTURE_BINDING_CUBE_MAP, GL30.GL_TEXTURE_BINDING_1D_ARRAY,
+                 GL30.GL_TEXTURE_BINDING_2D_ARRAY, GL31.GL_TEXTURE_BINDING_RECTANGLE, GL31.GL_TEXTURE_BINDING_BUFFER, GL32.GL_TEXTURE_BINDING_2D_MULTISAMPLE,
+                 GL32.GL_TEXTURE_BINDING_2D_MULTISAMPLE_ARRAY, GL40.GL_TEXTURE_BINDING_CUBE_MAP_ARRAY -> GLSMTextures.getCachedBindingForQuery(glCtx, pname);
             case GL13.GL_ACTIVE_TEXTURE -> GL13.GL_TEXTURE0 + GLSMTextures.getActiveTextureUnitForServerState();
             case GL13.GL_CLIENT_ACTIVE_TEXTURE -> GL13.GL_TEXTURE0 + glCtx.clientActiveTextureUnit;
             case GL11.GL_COLOR_MATERIAL_FACE -> glCtx.colorMaterialFace.getValue();
@@ -239,7 +236,13 @@ public final class GLSMQueries {
                 case GL11.GL_LIST_INDEX -> DisplayListManager.isRecording() ? Math.max(DisplayListManager.getRecordingListId(), 0) : 0;
                 case GL11.GL_ATTRIB_STACK_DEPTH -> glCtx.attribDepth;
                 case GL11.GL_CLIENT_ATTRIB_STACK_DEPTH -> glCtx.clientAttribStackPointer;
-                case GL11.GL_TEXTURE_STACK_DEPTH -> GLSMMatrices.getMatrixStackDepth(glCtx.textures.getTextureUnitMatrix(glCtx.activeTextureUnit.getValue()));
+                case GL11.GL_TEXTURE_STACK_DEPTH -> {
+                    if (!GLSMTextures.isFixedFunctionUnit(glCtx)) {
+                        recordError(GL11.GL_INVALID_OPERATION);
+                        yield 0;
+                    }
+                    yield GLSMMatrices.getMatrixStackDepth(glCtx.textures.getTextureUnitMatrix(glCtx.activeTextureUnit.getValue()));
+                }
                 case GL11.GL_MAX_ATTRIB_STACK_DEPTH -> MAX_ATTRIB_STACK_DEPTH;
                 case GL11.GL_MAX_CLIENT_ATTRIB_STACK_DEPTH -> GLSMAttribStack.CLIENT_ATTRIB_STACK_DEPTH;
                 case GL11.GL_MAX_MODELVIEW_STACK_DEPTH -> MAX_MODELVIEW_STACK_DEPTH;
@@ -302,7 +305,10 @@ public final class GLSMQueries {
         switch (pname) {
             case GL11.GL_MODELVIEW_MATRIX -> glCtx.modelViewMatrix.get(params.position(), params);
             case GL11.GL_PROJECTION_MATRIX -> glCtx.projectionMatrix.get(params.position(), params);
-            case GL11.GL_TEXTURE_MATRIX -> glCtx.textures.getTextureUnitMatrix(GLSMTextures.getActiveTextureUnit()).get(params.position(), params);
+            case GL11.GL_TEXTURE_MATRIX -> {
+                if (GLSMTextures.isFixedFunctionUnit(glCtx)) glCtx.textures.getTextureUnitMatrix(GLSMTextures.getActiveTextureUnit()).get(params.position(), params);
+                else recordError(GL11.GL_INVALID_OPERATION);
+            }
             case GL11.GL_COLOR_CLEAR_VALUE -> glCtx.clearColor.get(params);
             case GL11.GL_CURRENT_COLOR -> glCtx.color.get(params);
             case GL14.GL_CURRENT_SECONDARY_COLOR -> glCtx.secondaryColor.get(params);

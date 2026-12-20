@@ -446,13 +446,17 @@ public final class GlsmSdlHeadlessRig {
     }
 
     public static int[] readTextureLevel(int texture, int level) {
+        return readTextureLevel(GL11.GL_TEXTURE_2D, texture, level);
+    }
+
+    public static int[] readTextureLevel(int target, int texture, int level) {
         GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
-        GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, texture);
-        final int w = GLSMTextures.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, level, GL11.GL_TEXTURE_WIDTH);
-        final int h = GLSMTextures.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, level, GL11.GL_TEXTURE_HEIGHT);
+        GLSMTextures.glBindTexture(target, texture);
+        final int w = GLSMTextures.glGetTexLevelParameteri(target, level, GL11.GL_TEXTURE_WIDTH);
+        final int h = GLSMTextures.glGetTexLevelParameteri(target, level, GL11.GL_TEXTURE_HEIGHT);
         final ByteBuffer pixels = MemoryUtil.memAlloc(w * h * 4);
         try {
-            GLSMTextures.glGetTexImage(GL11.GL_TEXTURE_2D, level, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, pixels);
+            GLSMTextures.glGetTexImage(target, level, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, pixels);
             return toArgb(pixels, w * h);
         } finally {
             MemoryUtil.memFree(pixels);

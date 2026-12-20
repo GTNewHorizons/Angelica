@@ -1,6 +1,5 @@
 package com.gtnewhorizons.angelica.glsm.texture;
 
-import com.gtnewhorizons.angelica.glsm.GLSMTextures;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
 import lombok.Getter;
 import lombok.Setter;
@@ -137,14 +136,14 @@ public class TextureInfo {
     }
 
     private int queryParameteri(int pname) {
-        if (GLSMTextures.getBoundTextureForServerState() == id) {
+        if (TextureInfoCache.boundTexture(target) == id) {
             return RENDER_BACKEND.getTexParameteri(target, pname);
         }
         return RENDER_BACKEND.getTextureParameteri(id, target, pname);
     }
 
     private float queryParameterf(int pname) {
-        if (GLSMTextures.getBoundTextureForServerState() == id) {
+        if (TextureInfoCache.boundTexture(target) == id) {
             return RENDER_BACKEND.getTexParameterf(target, pname);
         }
         return RENDER_BACKEND.getTextureParameterf(id, target, pname);

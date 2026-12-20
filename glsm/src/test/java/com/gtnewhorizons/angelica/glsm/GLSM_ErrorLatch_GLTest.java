@@ -58,7 +58,14 @@ public class GLSM_ErrorLatch_GLTest {
             new Producer("glPopClientAttrib underflow", GL11.GL_STACK_UNDERFLOW, GLSM_ErrorLatch_GLTest::emptyClientAttribStack, GLSMAttribStack::glPopClientAttrib, GLSM_ErrorLatch_GLTest::clientAttribDepth, GLSM_ErrorLatch_GLTest::drainClientAttribStack),
             new Producer("glActiveTexture non-unit enum", GL11.GL_INVALID_ENUM, NOTHING, () -> GLSMTextures.glActiveTexture(GL11.GL_TEXTURE_2D), GLSMTextures::getActiveTextureUnit, NOTHING),
             new Producer("glActiveTexture past the combined unit limit", GL11.GL_INVALID_ENUM, NOTHING, () -> GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0 + GLStateManager.MAX_ACTIVE_TEXTURE_UNITS), GLSMTextures::getActiveTextureUnit, NOTHING),
-            new Producer("glActiveTexture legal unit beyond GLSM storage", GLStateManager.MAX_TEXTURE_UNITS < GLStateManager.MAX_ACTIVE_TEXTURE_UNITS ? GL11.GL_NO_ERROR : GL11.GL_INVALID_ENUM, NOTHING, () -> GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0 + GLStateManager.MAX_TEXTURE_UNITS), GLSMTextures::getActiveTextureUnit, NOTHING),
+            new Producer("glClientActiveTexture past MAX_TEXTURE_COORDS", GL11.GL_INVALID_ENUM, NOTHING, () -> GLSMTextures.glClientActiveTexture(GL13.GL_TEXTURE0 + GLStateManager.MAX_TEXTURE_COORDS), GLSMTextures::getClientActiveTextureUnit, NOTHING),
+            new Producer("glBindTextures past MAX_COMBINED_TEXTURE_IMAGE_UNITS", GL11.GL_INVALID_OPERATION, NOTHING, () -> GLSMTextures.glBindTextures(RenderSystem.getMaxCombinedTextureImageUnits() - 1, new int[] {0, 0}), GLSMTextures::getActiveTextureUnit, NOTHING),
+            new Producer("glBindTextures negative first", GL11.GL_INVALID_OPERATION, NOTHING, () -> GLSMTextures.glBindTextures(-1, new int[] {0}), GLSMTextures::getActiveTextureUnit, NOTHING),
+            new Producer("glBindTextureUnit past the combined unit limit", GL11.GL_INVALID_VALUE, NOTHING, () -> GLSMTextures.glBindTextureUnit(GLStateManager.MAX_ACTIVE_TEXTURE_UNITS, 0), GLSMTextures::getActiveTextureUnit, NOTHING),
+            new Producer("glBindTextureUnit deleted name", GL11.GL_INVALID_OPERATION, GLSM_ErrorLatch_GLTest::deleteScratchTexture, () -> GLSMTextures.glBindTextureUnit(1, scratchName), GLSM_ErrorLatch_GLTest::unitOneBinding, NOTHING),
+            new Producer("glBindTextures deleted name", GL11.GL_INVALID_OPERATION, GLSM_ErrorLatch_GLTest::deleteScratchTexture, () -> GLSMTextures.glBindTextures(1, new int[] {scratchName}), GLSM_ErrorLatch_GLTest::unitOneBinding, NOTHING),
+            new Producer("glBindTexture non-target enum", GL11.GL_INVALID_ENUM, NOTHING, () -> GLSMTextures.glBindTexture(GL13.GL_TEXTURE_CUBE_MAP_POSITIVE_X, 0), GLSM_ErrorLatch_GLTest::activeUnitBinding, NOTHING),
+            new Producer("glTexGeni on a unit without texgen state", GL11.GL_INVALID_OPERATION, GLSM_ErrorLatch_GLTest::activateUnitBeyondCoordUnits, () -> GLSMTexEnvGen.glTexGeni(GL11.GL_S, GL11.GL_TEXTURE_GEN_MODE, GL11.GL_OBJECT_LINEAR), GLSMTextures::getActiveTextureUnit, GLSM_ErrorLatch_GLTest::restoreActiveUnit),
             new Producer("glVertexAttribPointer negative stride", GL11.GL_INVALID_VALUE, GLSM_ErrorLatch_GLTest::bindScratchVao, () -> GLSMVertexInput.glVertexAttribPointer(PROBED_ATTRIB, 4, GL11.GL_FLOAT, false, -4, CLIENT_POINTER), GLSM_ErrorLatch_GLTest::probedAttribFormat, GLSM_ErrorLatch_GLTest::deleteScratchVao),
             new Producer("glVertexAttribPointer size 5", GL11.GL_INVALID_VALUE, GLSM_ErrorLatch_GLTest::bindScratchVao, () -> GLSMVertexInput.glVertexAttribPointer(PROBED_ATTRIB, 5, GL11.GL_FLOAT, false, 0, 0L), GLSM_ErrorLatch_GLTest::probedAttribFormat, GLSM_ErrorLatch_GLTest::deleteScratchVao),
             new Producer("glVertexAttribPointer illegal type", GL11.GL_INVALID_ENUM, GLSM_ErrorLatch_GLTest::bindScratchVao, () -> GLSMVertexInput.glVertexAttribPointer(PROBED_ATTRIB, 4, GL11.GL_BITMAP, false, 0, 0L), GLSM_ErrorLatch_GLTest::probedAttribFormat, GLSM_ErrorLatch_GLTest::deleteScratchVao),
@@ -339,6 +346,36 @@ public class GLSM_ErrorLatch_GLTest {
 
     private static int activeUnitBinding() {
         return GLSMTextures.getBoundTextureForServerState(GLSMTextures.getActiveTextureUnit());
+    }
+
+    private static void activateUnitBeyondCoordUnits() {
+        GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0 + GLStateManager.MAX_TEXTURE_COORDS);
+    }
+
+    private static void restoreActiveUnit() {
+        GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
+    }
+
+    private static void deleteScratchTexture() {
+        scratchName = GLSMTextures.glGenTextures();
+        GLSMTextures.glActiveTexture(GL13.GL_TEXTURE1);
+        GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, scratchName);
+        GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
+        GLSMTextures.glDeleteTextures(scratchName);
+    }
+
+    private static int unitOneBinding() {
+        return GLSMTextures.getBoundTextureForServerState(1);
+    }
+
+    private static void newScratchList(int mode) {
+        scratchList = GLSMDraws.glGenLists(1);
+        GLSMDraws.glNewList(scratchList, mode);
+    }
+
+    private static void endScratchList() {
+        if (ImmediateModeRecorder.isDrawing()) GLSMDraws.glEnd();
+        GLSMDraws.glEndList();
     }
 
     private static void beginTriangle() {
