@@ -18,7 +18,9 @@ import org.lwjgl.opengl.EXTTextureSnorm;
 import org.lwjgl.opengl.EXTTextureStorage;
 import org.lwjgl.system.MemoryUtil;
 
+import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.Objects;
 
 import static org.lwjgl.sdl.SDLGPU.*;
 
@@ -72,13 +74,13 @@ public final class PixelPack {
     }
 
     public static int rowStride(int format, int type, int width, PackState ps) {
-        return PixelOps.alignedRowStride(ps.rowLength > 0 ? ps.rowLength : width, PixelOps.glPixelSize(format, type), ps.alignment);
+        return PixelOps.alignedRowStride(ps.rowLength > 0 ? ps.rowLength : width, GLTypes.pixelBytes(format, type), ps.alignment);
     }
 
     public static long imageSize(int format, int type, int width, int height, PackState ps) {
         if (width <= 0 || height <= 0) return 0L;
         final long stride = rowStride(format, type, width, ps);
-        final long pixelBytes = PixelOps.glPixelSize(format, type);
+        final long pixelBytes = GLTypes.pixelBytes(format, type);
         return (ps.skipRows + height - 1L) * stride + (ps.skipPixels + (long) width) * pixelBytes;
     }
 
@@ -97,14 +99,14 @@ public final class PixelPack {
         if (width <= 0 || height <= 0) return;
 
         final int texelBytes = PixelOps.sdlFormatTexelBytes(srcSdlFormat);
-        final int pixelBytes = PixelOps.glPixelSize(format, type);
+        final int pixelBytes = GLTypes.pixelBytes(format, type);
         final int stride = rowStride(format, type, width, ps);
         final long base = dst + (long) ps.skipRows * stride + (long) ps.skipPixels * pixelBytes;
         final int rowBytes = width * pixelBytes;
         final int swapSize = ps.swapBytes ? swapUnit(type) : 0;
         final boolean lumConversion = isLuminanceFormat(format)
             && (srcBaseFormat == GL30.GL_RG || srcBaseFormat == GL11.GL_RGB || srcBaseFormat == GL11.GL_RGBA);
-        final int n = formatComponents(format);
+        final int n = GLTypes.formatComponents(format);
         final int requested = formatSwizzle(format, false);
         final boolean rebaseChanges = rebaseChangesRequested(requested, n, rebase);
         final boolean clamp = !dstInteger && clampNeeded(kind, readPixels, format, type, lumConversion);
@@ -165,6 +167,70 @@ public final class PixelPack {
             }
             if (swapSize != 0) swapRow(d, rowBytes, swapSize);
         }
+    }
+
+    private static final PackState TIGHT = new PackState();
+    static {
+        TIGHT.alignment = 1;
+    }
+
+    /** Returns src itself when it already has the storage's layout or no conversion is known; the caller frees any other result. */
+    static ByteBuffer convertForUpload(int format, int type, int storage, ByteBuffer src, int width, int height) {
+        if (LAYOUT_FORMAT[storage] == 0 || layoutMatches(storage, format, type) || !isColorFormat(format)
+            || isIntegerFormat(format) != PixelOps.isSdlFormatInteger(storage)) return src;
+        Objects.checkFromIndexSize(0, width * height * GLTypes.pixelBytes(format, type), src.remaining());
+
+        ByteBuffer pixels = src;
+        int layout = layoutOf(format, type);
+        if (layout == SDL_GPU_TEXTUREFORMAT_INVALID) {
+            final boolean rgb9e5 = format == GL11.GL_RGB && type == GL30.GL_UNSIGNED_INT_5_9_9_9_REV;
+            if (!rgb9e5 && (GLTypes.packedTexelBytes(type) != 0 || GLTypes.formatComponents(format) != 3 && !isBgrFormat(format))) return src;
+            final int rgbaFormat = isIntegerFormat(format) ? GL30.GL_RGBA_INTEGER : GL11.GL_RGBA;
+            final int rgbaType = rgb9e5 ? GL11.GL_FLOAT : type;
+            layout = layoutOf(rgbaFormat, rgbaType);
+            if (layout == SDL_GPU_TEXTUREFORMAT_INVALID) return src;
+            pixels = rgb9e5 ? decodeRgb9e5(src, width * height) : reorderToRgba(format, type, src, width * height);
+            if (layoutMatches(storage, rgbaFormat, rgbaType)) return pixels;
+        }
+        final ByteBuffer dst = MemoryUtil.memAlloc(width * height * PixelOps.sdlFormatTexelBytes(storage));
+        packColor(MemoryUtil.memAddress(pixels), layout, GL11.GL_RGBA, width * PixelOps.sdlFormatTexelBytes(layout), width, height, false, false, LAYOUT_FORMAT[storage], LAYOUT_TYPE[storage], TIGHT, MemoryUtil.memAddress(dst));
+        if (pixels != src) MemoryUtil.memFree(pixels);
+        return dst;
+    }
+
+    private static boolean isBgrFormat(int format) {
+        return format == GL12.GL_BGR || format == GL12.GL_BGRA || format == GL30.GL_BGR_INTEGER || format == GL30.GL_BGRA_INTEGER;
+    }
+
+    private static ByteBuffer decodeRgb9e5(ByteBuffer src, int pixelCount) {
+        final ByteBuffer dst = MemoryUtil.memAlloc(pixelCount * 16);
+        final long from = MemoryUtil.memAddress(src);
+        final long to = MemoryUtil.memAddress(dst);
+        for (int i = 0; i < pixelCount; i++) {
+            final int texel = MemoryUtil.memGetInt(from + i * 4L);
+            final float scale = Math.scalb(1.0f, (texel >>> 27) - 24);
+            for (int c = 0; c < 3; c++) MemoryUtil.memPutFloat(to + i * 16L + c * 4L, (texel >>> c * 9 & 0x1FF) * scale);
+            MemoryUtil.memPutFloat(to + i * 16L + 12, 1.0f);
+        }
+        return dst;
+    }
+
+    private static ByteBuffer reorderToRgba(int format, int type, ByteBuffer src, int pixelCount) {
+        final int size = GLTypes.sizeBytes(type);
+        final int srcPixel = GLTypes.formatComponents(format) * size;
+        final int red = isBgrFormat(format) ? 2 * size : 0;
+        final int blue = 2 * size - red;
+        final int one = isIntegerFormat(format) ? 1 : encodeFloat(1.0f, type);
+        final ByteBuffer dst = MemoryUtil.memAlloc(pixelCount * 4 * size);
+        long s = MemoryUtil.memAddress(src);
+        long d = MemoryUtil.memAddress(dst);
+        for (int i = 0; i < pixelCount; i++, s += srcPixel, d += 4L * size) {
+            putSized(d, size, getSized(s + red, size));
+            putSized(d + size, size, getSized(s + size, size));
+            putSized(d + 2L * size, size, getSized(s + blue, size));
+            putSized(d + 3L * size, size, srcPixel == 4 * size ? getSized(s + 3L * size, size) : one);
+        }
+        return dst;
     }
 
     public static void packDepth(long srcR32f, int srcRowBytes, int width, int height, boolean flipRows, int type, PackState ps, long dst) {
@@ -360,6 +426,14 @@ public final class PixelPack {
                 MemoryUtil.memPutInt(p + i, Integer.reverseBytes(MemoryUtil.memGetInt(p + i)));
             }
         }
+    }
+
+    private static int getSized(long p, int size) {
+        return switch (size) {
+            case 1 -> MemoryUtil.memGetByte(p);
+            case 2 -> MemoryUtil.memGetShort(p);
+            default -> MemoryUtil.memGetInt(p);
+        };
     }
 
     private static void putSized(long p, int size, int v) {
@@ -689,55 +763,72 @@ public final class PixelPack {
         return bgra ? bgraOffset(ch) : ch;
     }
 
-    private static boolean layoutMatches(int fmt, int format, int type) {
-        return switch (fmt) {
-            case SDL_GPU_TEXTUREFORMAT_R8_UNORM -> format == GL11.GL_RED && type == GL11.GL_UNSIGNED_BYTE;
-            case SDL_GPU_TEXTUREFORMAT_R8G8_UNORM -> format == GL30.GL_RG && type == GL11.GL_UNSIGNED_BYTE;
-            case SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB ->
-                format == GL11.GL_RGBA && (type == GL11.GL_UNSIGNED_BYTE || (LITTLE_ENDIAN && type == GL12.GL_UNSIGNED_INT_8_8_8_8_REV));
-            case SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM, SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM_SRGB ->
-                format == GL12.GL_BGRA && (type == GL11.GL_UNSIGNED_BYTE || (LITTLE_ENDIAN && type == GL12.GL_UNSIGNED_INT_8_8_8_8_REV));
-            case SDL_GPU_TEXTUREFORMAT_A8_UNORM -> format == GL11.GL_ALPHA && type == GL11.GL_UNSIGNED_BYTE;
-            case SDL_GPU_TEXTUREFORMAT_R16_UNORM -> format == GL11.GL_RED && type == GL11.GL_UNSIGNED_SHORT;
-            case SDL_GPU_TEXTUREFORMAT_R16G16_UNORM -> format == GL30.GL_RG && type == GL11.GL_UNSIGNED_SHORT;
-            case SDL_GPU_TEXTUREFORMAT_R16G16B16A16_UNORM -> format == GL11.GL_RGBA && type == GL11.GL_UNSIGNED_SHORT;
-            case SDL_GPU_TEXTUREFORMAT_R8_SNORM -> format == GL11.GL_RED && type == GL11.GL_BYTE;
-            case SDL_GPU_TEXTUREFORMAT_R8G8_SNORM -> format == GL30.GL_RG && type == GL11.GL_BYTE;
-            case SDL_GPU_TEXTUREFORMAT_R8G8B8A8_SNORM -> format == GL11.GL_RGBA && type == GL11.GL_BYTE;
-            case SDL_GPU_TEXTUREFORMAT_R16_SNORM -> format == GL11.GL_RED && type == GL11.GL_SHORT;
-            case SDL_GPU_TEXTUREFORMAT_R16G16_SNORM -> format == GL30.GL_RG && type == GL11.GL_SHORT;
-            case SDL_GPU_TEXTUREFORMAT_R16G16B16A16_SNORM -> format == GL11.GL_RGBA && type == GL11.GL_SHORT;
-            case SDL_GPU_TEXTUREFORMAT_R16_FLOAT -> format == GL11.GL_RED && type == GL30.GL_HALF_FLOAT;
-            case SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT -> format == GL30.GL_RG && type == GL30.GL_HALF_FLOAT;
-            case SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT -> format == GL11.GL_RGBA && type == GL30.GL_HALF_FLOAT;
-            case SDL_GPU_TEXTUREFORMAT_R32_FLOAT -> format == GL11.GL_RED && type == GL11.GL_FLOAT;
-            case SDL_GPU_TEXTUREFORMAT_R32G32_FLOAT -> format == GL30.GL_RG && type == GL11.GL_FLOAT;
-            case SDL_GPU_TEXTUREFORMAT_R32G32B32A32_FLOAT -> format == GL11.GL_RGBA && type == GL11.GL_FLOAT;
-            case SDL_GPU_TEXTUREFORMAT_R11G11B10_UFLOAT -> format == GL11.GL_RGB && type == GL30.GL_UNSIGNED_INT_10F_11F_11F_REV;
-            case SDL_GPU_TEXTUREFORMAT_R10G10B10A2_UNORM -> format == GL11.GL_RGBA && type == GL12.GL_UNSIGNED_INT_2_10_10_10_REV;
-            case SDL_GPU_TEXTUREFORMAT_B5G6R5_UNORM -> format == GL11.GL_RGB && type == GL12.GL_UNSIGNED_SHORT_5_6_5;
-            case SDL_GPU_TEXTUREFORMAT_B5G5R5A1_UNORM -> format == GL12.GL_BGRA && type == GL12.GL_UNSIGNED_SHORT_1_5_5_5_REV;
-            case SDL_GPU_TEXTUREFORMAT_B4G4R4A4_UNORM -> format == GL12.GL_BGRA && type == GL12.GL_UNSIGNED_SHORT_4_4_4_4_REV;
-            case SDL_GPU_TEXTUREFORMAT_R8_UINT -> format == GL30.GL_RED_INTEGER && type == GL11.GL_UNSIGNED_BYTE;
-            case SDL_GPU_TEXTUREFORMAT_R8G8_UINT -> format == GL30.GL_RG_INTEGER && type == GL11.GL_UNSIGNED_BYTE;
-            case SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UINT -> format == GL30.GL_RGBA_INTEGER && type == GL11.GL_UNSIGNED_BYTE;
-            case SDL_GPU_TEXTUREFORMAT_R16_UINT -> format == GL30.GL_RED_INTEGER && type == GL11.GL_UNSIGNED_SHORT;
-            case SDL_GPU_TEXTUREFORMAT_R16G16_UINT -> format == GL30.GL_RG_INTEGER && type == GL11.GL_UNSIGNED_SHORT;
-            case SDL_GPU_TEXTUREFORMAT_R16G16B16A16_UINT -> format == GL30.GL_RGBA_INTEGER && type == GL11.GL_UNSIGNED_SHORT;
-            case SDL_GPU_TEXTUREFORMAT_R32_UINT -> format == GL30.GL_RED_INTEGER && type == GL11.GL_UNSIGNED_INT;
-            case SDL_GPU_TEXTUREFORMAT_R32G32_UINT -> format == GL30.GL_RG_INTEGER && type == GL11.GL_UNSIGNED_INT;
-            case SDL_GPU_TEXTUREFORMAT_R32G32B32A32_UINT -> format == GL30.GL_RGBA_INTEGER && type == GL11.GL_UNSIGNED_INT;
-            case SDL_GPU_TEXTUREFORMAT_R8_INT -> format == GL30.GL_RED_INTEGER && type == GL11.GL_BYTE;
-            case SDL_GPU_TEXTUREFORMAT_R8G8_INT -> format == GL30.GL_RG_INTEGER && type == GL11.GL_BYTE;
-            case SDL_GPU_TEXTUREFORMAT_R8G8B8A8_INT -> format == GL30.GL_RGBA_INTEGER && type == GL11.GL_BYTE;
-            case SDL_GPU_TEXTUREFORMAT_R16_INT -> format == GL30.GL_RED_INTEGER && type == GL11.GL_SHORT;
-            case SDL_GPU_TEXTUREFORMAT_R16G16_INT -> format == GL30.GL_RG_INTEGER && type == GL11.GL_SHORT;
-            case SDL_GPU_TEXTUREFORMAT_R16G16B16A16_INT -> format == GL30.GL_RGBA_INTEGER && type == GL11.GL_SHORT;
-            case SDL_GPU_TEXTUREFORMAT_R32_INT -> format == GL30.GL_RED_INTEGER && type == GL11.GL_INT;
-            case SDL_GPU_TEXTUREFORMAT_R32G32_INT -> format == GL30.GL_RG_INTEGER && type == GL11.GL_INT;
-            case SDL_GPU_TEXTUREFORMAT_R32G32B32A32_INT -> format == GL30.GL_RGBA_INTEGER && type == GL11.GL_INT;
-            default -> false;
-        };
+    private static final int[] LAYOUT_FORMAT = new int[SDL_GPU_TEXTUREFORMAT_ASTC_12x12_FLOAT + 1];
+    private static final int[] LAYOUT_TYPE = new int[LAYOUT_FORMAT.length];
+    static {
+        layout(SDL_GPU_TEXTUREFORMAT_R8_UNORM, GL11.GL_RED, GL11.GL_UNSIGNED_BYTE);
+        layout(SDL_GPU_TEXTUREFORMAT_R8G8_UNORM, GL30.GL_RG, GL11.GL_UNSIGNED_BYTE);
+        layout(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE);
+        layout(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE);
+        layout(SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM, GL12.GL_BGRA, GL11.GL_UNSIGNED_BYTE);
+        layout(SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM_SRGB, GL12.GL_BGRA, GL11.GL_UNSIGNED_BYTE);
+        layout(SDL_GPU_TEXTUREFORMAT_A8_UNORM, GL11.GL_ALPHA, GL11.GL_UNSIGNED_BYTE);
+        layout(SDL_GPU_TEXTUREFORMAT_R16_UNORM, GL11.GL_RED, GL11.GL_UNSIGNED_SHORT);
+        layout(SDL_GPU_TEXTUREFORMAT_R16G16_UNORM, GL30.GL_RG, GL11.GL_UNSIGNED_SHORT);
+        layout(SDL_GPU_TEXTUREFORMAT_R16G16B16A16_UNORM, GL11.GL_RGBA, GL11.GL_UNSIGNED_SHORT);
+        layout(SDL_GPU_TEXTUREFORMAT_R8_SNORM, GL11.GL_RED, GL11.GL_BYTE);
+        layout(SDL_GPU_TEXTUREFORMAT_R8G8_SNORM, GL30.GL_RG, GL11.GL_BYTE);
+        layout(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_SNORM, GL11.GL_RGBA, GL11.GL_BYTE);
+        layout(SDL_GPU_TEXTUREFORMAT_R16_SNORM, GL11.GL_RED, GL11.GL_SHORT);
+        layout(SDL_GPU_TEXTUREFORMAT_R16G16_SNORM, GL30.GL_RG, GL11.GL_SHORT);
+        layout(SDL_GPU_TEXTUREFORMAT_R16G16B16A16_SNORM, GL11.GL_RGBA, GL11.GL_SHORT);
+        layout(SDL_GPU_TEXTUREFORMAT_R16_FLOAT, GL11.GL_RED, GL30.GL_HALF_FLOAT);
+        layout(SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT, GL30.GL_RG, GL30.GL_HALF_FLOAT);
+        layout(SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, GL11.GL_RGBA, GL30.GL_HALF_FLOAT);
+        layout(SDL_GPU_TEXTUREFORMAT_R32_FLOAT, GL11.GL_RED, GL11.GL_FLOAT);
+        layout(SDL_GPU_TEXTUREFORMAT_R32G32_FLOAT, GL30.GL_RG, GL11.GL_FLOAT);
+        layout(SDL_GPU_TEXTUREFORMAT_R32G32B32A32_FLOAT, GL11.GL_RGBA, GL11.GL_FLOAT);
+        layout(SDL_GPU_TEXTUREFORMAT_R11G11B10_UFLOAT, GL11.GL_RGB, GL30.GL_UNSIGNED_INT_10F_11F_11F_REV);
+        layout(SDL_GPU_TEXTUREFORMAT_R10G10B10A2_UNORM, GL11.GL_RGBA, GL12.GL_UNSIGNED_INT_2_10_10_10_REV);
+        layout(SDL_GPU_TEXTUREFORMAT_B5G6R5_UNORM, GL11.GL_RGB, GL12.GL_UNSIGNED_SHORT_5_6_5);
+        layout(SDL_GPU_TEXTUREFORMAT_B5G5R5A1_UNORM, GL12.GL_BGRA, GL12.GL_UNSIGNED_SHORT_1_5_5_5_REV);
+        layout(SDL_GPU_TEXTUREFORMAT_B4G4R4A4_UNORM, GL12.GL_BGRA, GL12.GL_UNSIGNED_SHORT_4_4_4_4_REV);
+        layout(SDL_GPU_TEXTUREFORMAT_R8_UINT, GL30.GL_RED_INTEGER, GL11.GL_UNSIGNED_BYTE);
+        layout(SDL_GPU_TEXTUREFORMAT_R8G8_UINT, GL30.GL_RG_INTEGER, GL11.GL_UNSIGNED_BYTE);
+        layout(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UINT, GL30.GL_RGBA_INTEGER, GL11.GL_UNSIGNED_BYTE);
+        layout(SDL_GPU_TEXTUREFORMAT_R16_UINT, GL30.GL_RED_INTEGER, GL11.GL_UNSIGNED_SHORT);
+        layout(SDL_GPU_TEXTUREFORMAT_R16G16_UINT, GL30.GL_RG_INTEGER, GL11.GL_UNSIGNED_SHORT);
+        layout(SDL_GPU_TEXTUREFORMAT_R16G16B16A16_UINT, GL30.GL_RGBA_INTEGER, GL11.GL_UNSIGNED_SHORT);
+        layout(SDL_GPU_TEXTUREFORMAT_R32_UINT, GL30.GL_RED_INTEGER, GL11.GL_UNSIGNED_INT);
+        layout(SDL_GPU_TEXTUREFORMAT_R32G32_UINT, GL30.GL_RG_INTEGER, GL11.GL_UNSIGNED_INT);
+        layout(SDL_GPU_TEXTUREFORMAT_R32G32B32A32_UINT, GL30.GL_RGBA_INTEGER, GL11.GL_UNSIGNED_INT);
+        layout(SDL_GPU_TEXTUREFORMAT_R8_INT, GL30.GL_RED_INTEGER, GL11.GL_BYTE);
+        layout(SDL_GPU_TEXTUREFORMAT_R8G8_INT, GL30.GL_RG_INTEGER, GL11.GL_BYTE);
+        layout(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_INT, GL30.GL_RGBA_INTEGER, GL11.GL_BYTE);
+        layout(SDL_GPU_TEXTUREFORMAT_R16_INT, GL30.GL_RED_INTEGER, GL11.GL_SHORT);
+        layout(SDL_GPU_TEXTUREFORMAT_R16G16_INT, GL30.GL_RG_INTEGER, GL11.GL_SHORT);
+        layout(SDL_GPU_TEXTUREFORMAT_R16G16B16A16_INT, GL30.GL_RGBA_INTEGER, GL11.GL_SHORT);
+        layout(SDL_GPU_TEXTUREFORMAT_R32_INT, GL30.GL_RED_INTEGER, GL11.GL_INT);
+        layout(SDL_GPU_TEXTUREFORMAT_R32G32_INT, GL30.GL_RG_INTEGER, GL11.GL_INT);
+        layout(SDL_GPU_TEXTUREFORMAT_R32G32B32A32_INT, GL30.GL_RGBA_INTEGER, GL11.GL_INT);
+    }
+
+    private static void layout(int sdlFormat, int format, int type) {
+        LAYOUT_FORMAT[sdlFormat] = format;
+        LAYOUT_TYPE[sdlFormat] = type;
+    }
+
+    private static boolean layoutMatches(int sdlFormat, int format, int type) {
+        if (LAYOUT_FORMAT[sdlFormat] != format) return false;
+        return LAYOUT_TYPE[sdlFormat] == type
+            || LITTLE_ENDIAN && type == GL12.GL_UNSIGNED_INT_8_8_8_8_REV && LAYOUT_TYPE[sdlFormat] == GL11.GL_UNSIGNED_BYTE && (format == GL11.GL_RGBA || format == GL12.GL_BGRA);
+    }
+
+    private static int layoutOf(int format, int type) {
+        for (int sdlFormat = 0; sdlFormat < LAYOUT_FORMAT.length; sdlFormat++) {
+            if (layoutMatches(sdlFormat, format, type)) return sdlFormat;
+        }
+        return SDL_GPU_TEXTUREFORMAT_INVALID;
     }
 
     private static int packedBits(int type, int i) {
@@ -784,15 +875,6 @@ public final class PixelPack {
 
     private static boolean isColorFormat(int format) {
         return format != GL11.GL_DEPTH_COMPONENT && format != GL11.GL_STENCIL_INDEX && format != GL30.GL_DEPTH_STENCIL;
-    }
-
-    private static int formatComponents(int format) {
-        return switch (format) {
-            case GL30.GL_RG, GL30.GL_RG_INTEGER, GL11.GL_LUMINANCE_ALPHA -> 2;
-            case GL11.GL_RGB, GL12.GL_BGR, GL30.GL_RGB_INTEGER, GL30.GL_BGR_INTEGER -> 3;
-            case GL11.GL_RGBA, GL12.GL_BGRA, GL30.GL_RGBA_INTEGER, GL30.GL_BGRA_INTEGER -> 4;
-            default -> 1;
-        };
     }
 
     public static int glBaseFormat(int internalFormat) {

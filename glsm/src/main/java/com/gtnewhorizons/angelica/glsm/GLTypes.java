@@ -33,6 +33,22 @@ public final class GLTypes {
         };
     }
 
+    public static int pixelBytes(int format, int type) {
+        final int packed = packedTexelBytes(type);
+        return packed != 0 ? packed : formatComponents(format) * sizeBytes(type);
+    }
+
+    public static int formatComponents(int format) {
+        return switch (format) {
+            case GL11.GL_RED, GL11.GL_GREEN, GL11.GL_BLUE, GL11.GL_ALPHA, GL11.GL_LUMINANCE,
+                 GL30.GL_RED_INTEGER, GL30.GL_GREEN_INTEGER, GL30.GL_BLUE_INTEGER, GL30.GL_ALPHA_INTEGER,
+                 GL11.GL_DEPTH_COMPONENT, GL11.GL_STENCIL_INDEX -> 1;
+            case GL11.GL_LUMINANCE_ALPHA, GL30.GL_RG, GL30.GL_RG_INTEGER -> 2;
+            case GL11.GL_RGB, GL12.GL_BGR, GL30.GL_RGB_INTEGER, GL30.GL_BGR_INTEGER -> 3;
+            default -> 4;
+        };
+    }
+
     public static String name(int glType) {
         return switch (glType) {
             case GL11.GL_BYTE -> "BYTE";

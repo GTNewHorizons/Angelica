@@ -61,9 +61,6 @@ public final class ContextState {
         public int packSkipPixels = 0;
         public int packSkipRows = 0;
         public boolean packSwapBytes;
-        public boolean isDefault() {
-            return unpackAlignment == 4 && unpackRowLength == 0 && unpackSkipPixels == 0 && unpackSkipRows == 0 && packAlignment == 4;
-        }
     }
 
     public final PixelStoreState pixelStore = new PixelStoreState();

@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.sdlgpu.glsm;
 
+import com.gtnewhorizons.angelica.glsm.GLSMBuffers;
 import com.gtnewhorizons.angelica.glsm.GLSMFramebuffer;
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
 import com.gtnewhorizons.angelica.glsm.backend.BackendManager;
@@ -11,12 +12,14 @@ import com.gtnewhorizons.angelica.sdlgpu.resource.TransferThread;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.system.MemoryUtil;
 
@@ -141,6 +144,34 @@ class GlsmSdlTextureStagingTest {
         }
         if (fbo != 0) GLSMFramebuffer.glDeleteFramebuffers(fbo);
         GLSMTextures.glDeleteTextures(tex);
+    }
+
+    @Test
+    void pixelBufferUploadsReadTheirOwnOffsets() {
+        final int[] texels = {0xFF102030, 0, 0xFF405060, 0, 0xFF708090};
+        final int pbo = GLSMBuffers.glGenBuffers();
+        GLSMBuffers.glBindBuffer(GL30.GL_PIXEL_UNPACK_BUFFER, pbo);
+        GLSMBuffers.glBufferData(GL30.GL_PIXEL_UNPACK_BUFFER, texels.length * 4L, GL15.GL_STREAM_DRAW);
+        final ByteBuffer mapped = GLSMBuffers.glMapBufferRange(GL30.GL_PIXEL_UNPACK_BUFFER, 0, texels.length * 4L, GL30.GL_MAP_WRITE_BIT);
+        for (int i = 0; i < texels.length; i++) GlsmSdlHeadlessRig.putArgb(mapped, i, texels[i]);
+        GLSMBuffers.glUnmapBuffer(GL30.GL_PIXEL_UNPACK_BUFFER);
+
+        final int tex = GlsmSdlHeadlessRig.newNearestTexture();
+        final int second = GlsmSdlHeadlessRig.newNearestTexture();
+        try {
+            GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, tex);
+            GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, 1, 1, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, 0L);
+            GLSMTextures.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, 1, 1, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, 8L);
+            GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, second);
+            GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, 1, 1, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, 16L);
+        } finally {
+            GLSMBuffers.glBindBuffer(GL30.GL_PIXEL_UNPACK_BUFFER, 0);
+            GLSMBuffers.glDeleteBuffers(pbo);
+        }
+        assertEquals(texels[2], GlsmSdlHeadlessRig.readTextureLevel(tex, 0)[0]);
+        assertEquals(texels[4], GlsmSdlHeadlessRig.readTextureLevel(second, 0)[0]);
+        GLSMTextures.glDeleteTextures(tex);
+        GLSMTextures.glDeleteTextures(second);
     }
 
     private static void stageBand(int tex, int level, int y0, int w, int h) {

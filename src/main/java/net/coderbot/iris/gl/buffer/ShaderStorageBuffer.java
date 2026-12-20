@@ -10,10 +10,10 @@ import org.lwjgl.opengl.GL43;
 
 public class ShaderStorageBuffer {
 	protected final int index;
-	protected final ShaderStorageInfo info;
+	protected final BuiltShaderStorageInfo info;
 	@Getter protected int id;
 
-	public ShaderStorageBuffer(int index, ShaderStorageInfo info) {
+	public ShaderStorageBuffer(int index, BuiltShaderStorageInfo info) {
 		this.id = RenderSystem.createBuffers();
 		GLDebug.nameObject(GL43.GL_BUFFER, id, "SSBO " + index);
 		this.index = index;

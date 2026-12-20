@@ -249,18 +249,12 @@ public class IrisSamplers {
 	}
 
 	public static int addWorldDepthSamplers(SamplerHolder samplers, RenderTargets renderTargets) {
-		int usage = 0;
 		samplers.addDynamicSampler(renderTargets::getDepthTexture, "depthtex0");
-		// TODO: Should depthtex2 be made available to gbuffer / shadow programs?
-		if (samplers.addDynamicSampler(renderTargets.getDepthTextureNoTranslucents()::getTextureId, "depthtex1")) {
-			usage |= USAGE_DEPTHTEX1;
-		}
-		return usage;
+		return addDepthCopySamplers(samplers, renderTargets);
 	}
 
-	public static int addCompositeSamplers(SamplerHolder samplers, RenderTargets renderTargets) {
+	private static int addDepthCopySamplers(SamplerHolder samplers, RenderTargets renderTargets) {
 		int usage = 0;
-		samplers.addDynamicSampler(renderTargets::getDepthTexture, "gdepthtex", "depthtex0");
 		if (samplers.addDynamicSampler(renderTargets.getDepthTextureNoTranslucents()::getTextureId, "depthtex1")) {
 			usage |= USAGE_DEPTHTEX1;
 		}
@@ -268,6 +262,11 @@ public class IrisSamplers {
 			usage |= USAGE_DEPTHTEX2;
 		}
 		return usage;
+	}
+
+	public static int addCompositeSamplers(SamplerHolder samplers, RenderTargets renderTargets) {
+		samplers.addDynamicSampler(renderTargets::getDepthTexture, "gdepthtex", "depthtex0");
+		return addDepthCopySamplers(samplers, renderTargets);
 	}
 
 	public static void addCustomTextures(SamplerHolder samplers, Object2ObjectMap<String, TextureAccess> irisCustomTextures) {

@@ -1,7 +1,12 @@
 package com.gtnewhorizons.angelica.sdlgpu.resource;
 
+import com.gtnewhorizons.angelica.glsm.GLTypes;
+import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL21;
@@ -10,10 +15,12 @@ import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.lwjgl.sdl.SDLGPU.*;
@@ -80,7 +87,7 @@ class PixelPackTest {
 
     private static byte[] pack1(int sdlFormat, byte[] texel, boolean readPixels, int format, int type) {
         final ByteBuffer src = direct(texel, texel.length);
-        final int outSize = PixelOps.glPixelSize(format, type);
+        final int outSize = GLTypes.pixelBytes(format, type);
         final ByteBuffer dst = direct(new byte[0], outSize + 8);
         PixelPack.packColor(MemoryUtil.memAddress(src), sdlFormat, storageBase(sdlFormat), texel.length, 1, 1, false, readPixels, format, type, ps(1), MemoryUtil.memAddress(dst));
         for (int i = outSize; i < outSize + 8; i++) assertEquals((byte) SENTINEL, dst.get(i), "wrote past pixel");
@@ -105,7 +112,7 @@ class PixelPackTest {
 
     private static byte[] packBase(int sdlFormat, int base, byte[] texel, boolean readPixels, int format, int type) {
         final ByteBuffer src = direct(texel, texel.length);
-        final int outSize = PixelOps.glPixelSize(format, type);
+        final int outSize = GLTypes.pixelBytes(format, type);
         final ByteBuffer dst = direct(new byte[0], outSize);
         PixelPack.packColor(MemoryUtil.memAddress(src), sdlFormat, base, texel.length, 1, 1, false, readPixels, format, type, ps(1), MemoryUtil.memAddress(dst));
         return read(dst, outSize);
@@ -583,5 +590,58 @@ class PixelPackTest {
         assertEquals(true, PixelPack.isStencilFormat(GL11.GL_STENCIL_INDEX));
         assertEquals(true, PixelPack.isDepthStencilFormat(GL30.GL_DEPTH_STENCIL));
         assertEquals(false, PixelPack.isDepthFormat(GL11.GL_RGBA));
+    }
+
+    static Stream<Arguments> uploads() {
+        final byte[] quarterHalfQuarter = le16(0x3400, 0x3800, 0x3400, 0x3C00);
+        return Stream.of(
+            Arguments.of("RGB bytes", GL11.GL_RGB, GL11.GL_UNSIGNED_BYTE, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, b(1, 2, 3, 4, 5, 6), b(1, 2, 3, 255, 4, 5, 6, 255)),
+            Arguments.of("BGR bytes", GL12.GL_BGR, GL11.GL_UNSIGNED_BYTE, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, b(1, 2, 3, 4, 5, 6), b(3, 2, 1, 255, 6, 5, 4, 255)),
+            Arguments.of("BGRA packed bytes", GL12.GL_BGRA, GL12.GL_UNSIGNED_INT_8_8_8_8_REV, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, b(1, 2, 3, 4, 5, 6, 7, 8), b(3, 2, 1, 4, 7, 6, 5, 8)),
+            Arguments.of("BGRA half floats", GL12.GL_BGRA, GL30.GL_HALF_FLOAT, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, le16(0x3400, 0x3800, 0x3C00, 0), le16(0x3C00, 0x3800, 0x3400, 0)),
+            Arguments.of("RGB bytes into BGRA", GL11.GL_RGB, GL11.GL_UNSIGNED_BYTE, SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM, b(1, 2, 3, 4, 5, 6), b(3, 2, 1, 255, 6, 5, 4, 255)),
+            Arguments.of("RGB integers", GL30.GL_RGB_INTEGER, GL11.GL_UNSIGNED_BYTE, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UINT, b(1, 2, 3, 4, 5, 6), b(1, 2, 3, 1, 4, 5, 6, 1)),
+            Arguments.of("RGB half floats", GL11.GL_RGB, GL30.GL_HALF_FLOAT, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, le16(0x3400, 0x3800, 0x3400, 0x3C00, 0x3800, 0), le16(0x3400, 0x3800, 0x3400, 0x3C00, 0x3C00, 0x3800, 0, 0x3C00)),
+            Arguments.of("RGB floats into half floats", GL11.GL_RGB, GL11.GL_FLOAT, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, f32(0.25f, 0.5f, 0.25f), quarterHalfQuarter),
+            Arguments.of("10F_11F_11F into half floats", GL11.GL_RGB, GL30.GL_UNSIGNED_INT_10F_11F_11F_REV, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, le32(832 | 896 << 11 | 416 << 22), quarterHalfQuarter),
+            Arguments.of("5_9_9_9 into half floats", GL11.GL_RGB, GL30.GL_UNSIGNED_INT_5_9_9_9_REV, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, le32(128 | 256 << 9 | 128 << 18 | 15 << 27), quarterHalfQuarter),
+            Arguments.of("BGRA bytes into RGB10_A2", GL12.GL_BGRA, GL11.GL_UNSIGNED_BYTE, SDL_GPU_TEXTUREFORMAT_R10G10B10A2_UNORM, b(51, 0, 255, 85), le32(1023 | 205 << 20 | 1 << 30)),
+            Arguments.of("RGB bytes into RGB10_A2", GL11.GL_RGB, GL11.GL_UNSIGNED_BYTE, SDL_GPU_TEXTUREFORMAT_R10G10B10A2_UNORM, b(255, 0, 51), le32(1023 | 205 << 20 | 3 << 30)),
+            Arguments.of("RGBA floats into RGB10_A2", GL11.GL_RGBA, GL11.GL_FLOAT, SDL_GPU_TEXTUREFORMAT_R10G10B10A2_UNORM, f32(1.0f, 0.0f, 0.2f, 1.0f), le32(1023 | 205 << 20 | 3 << 30)),
+            Arguments.of("luminance into RGB10_A2", GL11.GL_LUMINANCE, GL11.GL_UNSIGNED_BYTE, SDL_GPU_TEXTUREFORMAT_R10G10B10A2_UNORM, b(51), le32(205 | 205 << 10 | 205 << 20 | 3 << 30)),
+            Arguments.of("red floats into bytes", GL11.GL_RED, GL11.GL_FLOAT, SDL_GPU_TEXTUREFORMAT_R8_UNORM, f32(1.0f, 2.0f), b(255, 255)));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("uploads")
+    void uploadsConvertToTheStorageLayout(String name, int format, int type, int storage, byte[] source, byte[] expected) {
+        final int width = expected.length / PixelOps.sdlFormatTexelBytes(storage);
+        final ByteBuffer out = PixelOps.prepareUploadBuffer(format, type, storage, direct(source, source.length), width, 1);
+        assertEquals(expected.length, out.remaining());
+        assertArrayEquals(expected, read(out, expected.length));
+        MemoryUtil.memFree(out);
+    }
+
+    @Test
+    void uploadsRejectShortBuffers() {
+        final ByteBuffer src = direct(b(1, 2, 3), 3);
+        assertThrows(IndexOutOfBoundsException.class, () -> PixelOps.prepareUploadBuffer(GL12.GL_BGRA, GL11.GL_UNSIGNED_BYTE, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, src, 1, 1));
+    }
+
+    @Test
+    void emptyUploadsNeedNoBytes() {
+        assertEquals(0, PixelOps.unpackedBytes(5, 0, GL11.GL_RED, GL11.GL_UNSIGNED_BYTE, new ContextState.PixelStoreState()));
+    }
+
+    @Test
+    void unpackAlignmentPadsRows() {
+        final ByteBuffer src = direct(b(1, 2, 3, 4, 5, 0, 0, 0, 6, 7, 8, 9, 10), 13);
+        final ContextState.PixelStoreState store = new ContextState.PixelStoreState();
+        final ByteBuffer out = PixelOps.applyUnpackPixelStore(src, 5, 2, GL11.GL_RED, GL11.GL_UNSIGNED_BYTE, store);
+        assertArrayEquals(b(1, 2, 3, 4, 5, 6, 7, 8, 9, 10), read(out, 10));
+        MemoryUtil.memFree(out);
+
+        store.unpackAlignment = 1;
+        assertSame(src, PixelOps.applyUnpackPixelStore(src, 5, 2, GL11.GL_RED, GL11.GL_UNSIGNED_BYTE, store));
     }
 }

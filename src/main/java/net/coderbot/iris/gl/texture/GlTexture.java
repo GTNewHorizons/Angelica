@@ -3,6 +3,7 @@ package net.coderbot.iris.gl.texture;
 import com.gtnewhorizons.angelica.glsm.texture.TextureType;
 
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
+import com.gtnewhorizons.angelica.glsm.GLTypes;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
 import net.coderbot.iris.shaderpack.texture.TextureFilteringData;
 import org.embeddedt.embeddium.impl.gl.GlObject;
@@ -13,7 +14,7 @@ import org.lwjgl.opengl.GL14;
 import java.nio.ByteBuffer;
 import java.util.function.IntSupplier;
 
-import static com.gtnewhorizon.gtnhlib.bytebuf.MemoryUtilities.memAlloc;
+import static com.gtnewhorizon.gtnhlib.bytebuf.MemoryUtilities.memCalloc;
 import static com.gtnewhorizon.gtnhlib.bytebuf.MemoryUtilities.memFree;
 
 public class GlTexture extends GlObject implements TextureAccess {
@@ -25,9 +26,10 @@ public class GlTexture extends GlObject implements TextureAccess {
 
 		TextureUploadHelper.resetTextureUploadState();
 
-		final ByteBuffer buffer = memAlloc(pixels.length);
+		final int paddedSize = (sizeX * GLTypes.pixelBytes(format, pixelType) + 3 & ~3) * Math.max(sizeY, 1) * Math.max(sizeZ, 1);
+		final ByteBuffer buffer = memCalloc(Math.max(pixels.length, paddedSize));
 		buffer.put(pixels);
-		buffer.flip();
+		buffer.rewind();
 		target.apply(this.handle(), sizeX, sizeY, sizeZ, internalFormat, format, pixelType, buffer);
 		memFree(buffer);
 

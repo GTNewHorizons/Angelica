@@ -9,6 +9,7 @@ import com.gtnewhorizons.angelica.glsm.GLContextState;
 import com.gtnewhorizons.angelica.glsm.GLSMAttribStack;
 import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
 import com.gtnewhorizons.angelica.glsm.GLStateManager;
+import com.gtnewhorizons.angelica.glsm.GLTypes;
 import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
 import com.gtnewhorizons.angelica.glsm.backend.BackendOptions;
 import com.gtnewhorizons.angelica.glsm.backend.GLDebugMessageListener;
@@ -1744,12 +1745,11 @@ public class SDLGPURenderBackend extends RenderBackend {
         final ByteBuffer staging = resourceManager.getPboStaging(st.boundPixelUnpackBuffer);
         if (staging == null) return;
         final int offset = (int) pixelBufferOffset;
-        final int dataLen = width * height * PixelOps.glPixelSize(format, type);
+        final int dataLen = PixelOps.unpackedBytes(width, height, format, type, st.pixelStore);
         if (offset + dataLen > staging.capacity()) return;
-        staging.position(offset).limit(offset + dataLen);
         textureOps.uploadTextureRegion(st, glId, resourceManager.getTextureMeta(glId),
             resourceManager.getTextureHandle(glId),
-            staging.slice(), 0, 0, width, height, level, format, type);
+            staging.slice(offset, dataLen), 0, 0, width, height, level, format, type);
     }
 
     @Override public void texSubImage2D(int target, int level, int xoffset, int yoffset, int width, int height, int format, int type, ByteBuffer pixels) {
@@ -1769,12 +1769,11 @@ public class SDLGPURenderBackend extends RenderBackend {
         final ByteBuffer staging = resourceManager.getPboStaging(st.boundPixelUnpackBuffer);
         if (staging == null) return;
         final int offset = (int) pboOffset;
-        final int dataLen = width * height * PixelOps.glPixelSize(format, type);
+        final int dataLen = PixelOps.unpackedBytes(width, height, format, type, st.pixelStore);
         if (offset + dataLen > staging.capacity()) return;
-        staging.position(offset).limit(offset + dataLen);
         textureOps.uploadTextureRegion(st, glId, resourceManager.getTextureMeta(glId),
             resourceManager.getTextureHandle(glId),
-            staging.slice(), xoffset, yoffset, width, height, level, format, type);
+            staging.slice(offset, dataLen), xoffset, yoffset, width, height, level, format, type);
     }
     @Override public TextureStaging beginTextureStaging(int level, int x, int y, int width, int height) {
         final int glId = boundTextureFor(s(), GL11.GL_TEXTURE_2D);
@@ -2351,7 +2350,7 @@ public class SDLGPURenderBackend extends RenderBackend {
 
         final PackState ps = cs.packState;
         final ContextState.PixelStoreState store = cs.pixelStore;
-        final int pixelBytes = PixelOps.glPixelSize(format, type);
+        final int pixelBytes = GLTypes.pixelBytes(format, type);
         ps.alignment = store.packAlignment;
         ps.rowLength = store.packRowLength > 0 ? store.packRowLength : width;
         ps.skipPixels = store.packSkipPixels + colOffset;
@@ -4538,7 +4537,7 @@ public class SDLGPURenderBackend extends RenderBackend {
             warnInvalidBufferOp("glClearBufferSubData out of range", glId);
             return;
         }
-        final int elemBytes = Math.max(1, PixelOps.glPixelSize(format, type));
+        final int elemBytes = Math.max(1, GLTypes.pixelBytes(format, type));
         final ByteBuffer uboShadow = resourceManager.getUboShadow(glId);
         if (uboShadow != null) {
             for (int i = 0; i < (int) size; i++) {

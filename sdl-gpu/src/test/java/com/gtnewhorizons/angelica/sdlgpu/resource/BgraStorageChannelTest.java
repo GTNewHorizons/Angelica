@@ -45,20 +45,6 @@ class BgraStorageChannelTest {
         assertFalse(PixelOps.isBgraSdlFormat(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB));
     }
 
-    @Test
-    void swapRedBlueIfNeeded_noOpWhenFalse() {
-        final ByteBuffer p = pixel(1, 2, 3, 4);
-        PixelOps.swapRedBlueIfNeeded(p, 1, 1, false);
-        assertArrayEquals(new byte[]{1, 2, 3, 4}, toArray(p, 4));
-    }
-
-    @Test
-    void swapRedBlueIfNeeded_swapsWhenTrue() {
-        final ByteBuffer p = pixel(1, 2, 3, 4);
-        PixelOps.swapRedBlueIfNeeded(p, 1, 1, true);
-        assertArrayEquals(new byte[]{3, 2, 1, 4}, toArray(p, 4));
-    }
-
     static Stream<Arguments> matchingLayouts() {
         return Stream.of(
             Arguments.of("RGBA source, RGBA storage", GL11.GL_RGBA, RGBA),
@@ -82,8 +68,8 @@ class BgraStorageChannelTest {
             converted("RGBA source, BGRA storage: swaps", GL11.GL_RGBA, BGRA, rgba, (byte) 0x33, (byte) 0x22, (byte) 0x11, (byte) 0x44),
             converted("BGRA source, RGBA storage: swaps", GL12.GL_BGRA, RGBA, rgba, (byte) 0x33, (byte) 0x22, (byte) 0x11, (byte) 0x44),
             converted("luminance source, RGBA storage: expands", GL11.GL_LUMINANCE, RGBA, new byte[]{0x77}, (byte) 0x77, (byte) 0x77, (byte) 0x77, (byte) 0xFF),
-            converted("luminance source, BGRA storage: expands and swaps", GL11.GL_LUMINANCE, BGRA, new byte[]{0x77}, (byte) 0x77, (byte) 0x77, (byte) 0x77, (byte) 0xFF),
-            converted("luminance-alpha source, BGRA storage: expands and swaps", GL11.GL_LUMINANCE_ALPHA, BGRA, new byte[]{0x42, (byte) 0x88}, (byte) 0x42, (byte) 0x42, (byte) 0x42, (byte) 0x88));
+            converted("luminance source, BGRA storage: expands", GL11.GL_LUMINANCE, BGRA, new byte[]{0x77}, (byte) 0x77, (byte) 0x77, (byte) 0x77, (byte) 0xFF),
+            converted("luminance-alpha source, BGRA storage: expands", GL11.GL_LUMINANCE_ALPHA, BGRA, new byte[]{0x42, (byte) 0x88}, (byte) 0x42, (byte) 0x42, (byte) 0x42, (byte) 0x88));
     }
 
     @ParameterizedTest(name = "{0}")
@@ -101,10 +87,10 @@ class BgraStorageChannelTest {
     }
 
     @Test
-    void swapRedBlueCopy_independentOfSourcePosition() {
+    void upload_independentOfSourcePosition() {
         final ByteBuffer src = ByteBuffer.allocateDirect(8).order(ByteOrder.nativeOrder());
         src.put(new byte[]{(byte) 0xDE, (byte) 0xAD, (byte) 0xBE, (byte) 0xEF, 0x11, 0x22, 0x33, 0x44}).position(4);
-        final ByteBuffer out = PixelOps.swapRedBlueCopy(src, 1, 1);
+        final ByteBuffer out = PixelOps.prepareUploadBuffer(GL12.GL_BGRA, GL11.GL_UNSIGNED_BYTE, RGBA, src, 1, 1);
         try {
             assertArrayEquals(new byte[]{0x33, 0x22, 0x11, 0x44}, toArray(out, 4));
             assertEquals(4, src.position(), "source position must be preserved");

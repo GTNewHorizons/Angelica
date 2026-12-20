@@ -5,14 +5,16 @@ import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.stream.JsonReader;
+import com.gtnewhorizons.angelica.glsm.GLTypes;
 import com.gtnewhorizons.angelica.glsm.threading.AngelicaWorkers;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import lombok.Getter;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.features.FeatureFlags;
-import net.coderbot.iris.gl.buffer.ShaderStorageInfo;
+import net.coderbot.iris.gl.buffer.BuiltShaderStorageInfo;
 import net.coderbot.iris.gl.image.ImageInformation;
 import net.coderbot.iris.gl.texture.TextureDefinition;
 import net.coderbot.iris.pipeline.transform.SamplerToStorageImageRewriter;
@@ -66,6 +68,7 @@ import java.util.stream.Collectors;
 public class ShaderPack {
 	private static final Gson GSON = new Gson();
 	private static final Set<String> PINNED_DIMENSIONS = Set.of("Overworld", "Nether", "The End");
+	private static final List<String> COLOR_SPACES = List.of("SRGB", "DCI_P3", "DISPLAY_P3", "REC2020", "ADOBE_RGB");
 	// Configurable via -Diris.dimensionCacheSize=X (default: 12)
 	// Set to 0 to disable caching entirely (only vanilla dimensions kept)
 	// Minimum effective cache size is 3
@@ -96,7 +99,7 @@ public class ShaderPack {
 	@Getter private final Object2ObjectMap<String, CustomTextureData> irisCustomTextureDataMap = new Object2ObjectOpenHashMap<>();
 	private final CustomTextureData customNoiseTexture;
 	@Getter private final Object2ObjectMap<String, ImageInformation> customImages;
-	@Getter private final Int2ObjectMap<ShaderStorageInfo> bufferObjects;
+	@Getter private final Int2ObjectMap<BuiltShaderStorageInfo> bufferObjects = new Int2ObjectOpenHashMap<>();
 	@Getter private final ShaderPackOptions shaderPackOptions;
 	private final ProfileSet profiles;
 	private OptionMenuContainer menuContainer;
@@ -279,6 +282,12 @@ public class ShaderPack {
 				.map(source -> new ShaderProperties(source, shaderPackOptions, finalEnvironmentDefines))
 				.orElseGet(ShaderProperties::empty);
 
+		if (shaderProperties.getSupportsColorCorrection().orElse(false)) {
+			for (int i = 0; i < COLOR_SPACES.size(); i++) {
+				finalEnvironmentDefines.add(new StringPair("COLOR_SPACE_" + COLOR_SPACES.get(i), String.valueOf(i)));
+			}
+		}
+
 		// Build the set of active feature flags from required and optional flags
 		this.activeFeatures = new HashSet<>();
 		for (String flag : shaderProperties.getRequiredFeatureFlags()) {
@@ -409,7 +418,22 @@ public class ShaderPack {
 
         this.customUniforms = shaderProperties.getCustomUniforms();
 		this.customImages = shaderProperties.getCustomImages();
-		this.bufferObjects = shaderProperties.getBufferObjects();
+
+		shaderProperties.getBufferObjects().forEach((index, info) -> {
+			byte[] content = null;
+			if (info.name() != null) {
+				try {
+					content = Files.readAllBytes(root.resolve(stripLeadingSlash(info.name())));
+				} catch (IOException e) {
+					Iris.logger.error("Unable to read {} for bufferObject.{}", info.name(), index, e);
+					return;
+				}
+				if (content.length > info.size()) {
+					throw new IllegalStateException("bufferObject." + index + " holds " + info.size() + " bytes, but " + info.name() + " has " + content.length);
+				}
+			}
+			bufferObjects.put(index, new BuiltShaderStorageInfo(info.size(), info.relative(), info.scaleX(), info.scaleY(), content));
+		});
 
 		this.idMap = await(idMapFuture);
 		this.languageMap = await(languageMapFuture);
@@ -549,15 +573,17 @@ public class ShaderPack {
 		}
 	}
 
+	// NB: This does not guarantee the resulting path is in the shaderpack as a double slash could be used,
+	// this just fixes shaderpacks like Continuum 2.0.4 that use a leading slash in texture paths
+	private static String stripLeadingSlash(String path) {
+		return path.startsWith("/") ? path.substring(1) : path;
+	}
+
 	/**
 	 * Reads a raw texture from a RawDefinition.
 	 */
 	private CustomTextureData readRawTexture(Path root, TextureDefinition.RawDefinition rawDef) throws IOException {
-		String path = rawDef.getName();
-
-		if (path.startsWith("/")) {
-			path = path.substring(1);
-		}
+		String path = stripLeadingSlash(rawDef.getName());
 
 		// Read mcmeta for filtering data.
 		// Upstream Iris semantics: raw textures default to bilinear filtering and clamping
@@ -587,6 +613,7 @@ public class ShaderPack {
 		}
 
 		byte[] content = Files.readAllBytes(root.resolve(path));
+		requireRawTextureSize(rawDef, content.length);
 		TextureFilteringData filteringData = new TextureFilteringData(blur, clamp);
 
 		return switch (rawDef.getTarget()) {
@@ -603,6 +630,14 @@ public class ShaderPack {
 					rawDef.getInternalFormat(), rawDef.getFormat(), rawDef.getPixelType(),
 					rawDef.getSizeX(), rawDef.getSizeY());
 		};
+	}
+
+	static void requireRawTextureSize(TextureDefinition.RawDefinition rawDef, long actual) throws IOException {
+		final long needed = (long) rawDef.getSizeX() * Math.max(rawDef.getSizeY(), 1) * Math.max(rawDef.getSizeZ(), 1)
+			* GLTypes.pixelBytes(rawDef.getFormat().getGlFormat(), rawDef.getPixelType().getGlFormat());
+		if (actual < needed) {
+			throw new IOException("Custom texture " + rawDef.getName() + " has " + actual + " bytes, but its size and format need " + needed);
+		}
 	}
 
 	/**
@@ -623,11 +658,7 @@ public class ShaderPack {
 				customTextureData = new CustomTextureData.ResourceData(parts[0], parts[1]);
 			}
 		} else {
-			if (path.startsWith("/")) {
-				// NB: This does not guarantee the resulting path is in the shaderpack as a double slash could be used,
-				// this just fixes shaderpacks like Continuum 2.0.4 that use a leading slash in texture paths
-				path = path.substring(1);
-			}
+			path = stripLeadingSlash(path);
 
 			boolean blur = false;
 			boolean clamp = false;

@@ -15,6 +15,7 @@ import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
 import lombok.Getter;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.features.FeatureFlags;
+import net.coderbot.iris.gl.blending.BlendModeOverride;
 import net.coderbot.iris.gl.framebuffer.GlFramebuffer;
 import net.coderbot.iris.gl.framebuffer.ViewportData;
 import net.coderbot.iris.gl.image.GlImage;
@@ -190,6 +191,7 @@ public class CompositeRenderer {
 				}
 			});
 
+			pass.blendModeOverride = directives.getBlendModeOverride().orElse(null);
 			pass.drawBuffers = directives.getDrawBuffers();
 			pass.viewWidth = passWidth;
 			pass.viewHeight = passHeight;
@@ -272,6 +274,7 @@ public class CompositeRenderer {
 		@Nullable ComputeProgram preRasterCompute;
 		@Nullable RwImageStoreExtractor.RwExtractMode preRasterMode;
 		int preRasterTargetSizeLoc = -2;
+		@Nullable BlendModeOverride blendModeOverride;
 		GlFramebuffer framebuffer;
 		ImmutableSet<Integer> stageReadsFromAlt;
 		ImmutableSet<Integer> mipmappedBuffers;
@@ -363,7 +366,9 @@ public class CompositeRenderer {
 	            this.customUniforms.push(renderPass.program);
 				FullScreenQuadRenderer.uploadCompositeMatrices();
 
+				if (renderPass.blendModeOverride != null) renderPass.blendModeOverride.apply();
 				FullScreenQuadRenderer.INSTANCE.renderQuad();
+				if (renderPass.blendModeOverride != null) BlendModeOverride.restore();
 
 				for (int buffer : renderPass.drawBuffers) {
 					final boolean writeIsAlt = !readsFromAlt.contains(buffer);
