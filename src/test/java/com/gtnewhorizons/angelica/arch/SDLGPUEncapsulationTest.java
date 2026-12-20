@@ -21,6 +21,7 @@ class SDLGPUEncapsulationTest {
     private static final String SDLGPU_ROOT = "com.gtnewhorizons.angelica.sdlgpu";
 
     private static final String SPIRV_ROOT = "com.gtnewhorizons.angelica.spirv";
+    private static final String GPU_COMMON_ROOT = "com.gtnewhorizons.angelica.gpu";
 
     private static final String GATE = SDLGPU_ROOT + ".SDLGPUGate";
 
@@ -36,6 +37,12 @@ class SDLGPUEncapsulationTest {
     void spirvShaderIsNotReachedFromMainMixinOrGlsm() {
         final List<String> violations = referencesOutsideSdlGpu(name -> name.startsWith(SPIRV_ROOT + "."));
         assertTrue(violations.isEmpty(), "main, mixin and glsm load on an LWJGL2 launch, where :spirv-shader cannot:\n" + String.join("\n", violations));
+    }
+
+    @Test
+    void gpuCommonIsNotReachedFromMainMixinOrGlsm() {
+        final List<String> violations = referencesOutsideSdlGpu(name -> name.startsWith(GPU_COMMON_ROOT + "."));
+        assertTrue(violations.isEmpty(), "main, mixin and glsm load on an LWJGL2 launch, where :gpu-common cannot:\n" + String.join("\n", violations));
     }
 
     @Test

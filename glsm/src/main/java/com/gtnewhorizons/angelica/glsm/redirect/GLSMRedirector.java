@@ -137,7 +137,7 @@ public class GLSMRedirector {
         return owner.startsWith(Drawable) || owner.equals(SharedDrawable);
     }
     private static final String GLStateManager = "com/gtnewhorizons/angelica/glsm/GLStateManager";
-    private static final String AwareGLDebugShim = "com/gtnewhorizons/angelica/sdlgpu/compat/AwareGLDebugShim";
+    private static final String AwareGLDebugShim = "com/gtnewhorizons/angelica/gpu/compat/AwareGLDebugShim";
     private static final Map<String, String> awareOwnerRedirects = new HashMap<>();
     private static final String GL_PREFIX = "org/lwjgl/opengl/GL";
     private static final String ARBVertexArrayObject = "org/lwjgl/opengl/ARBVertexArrayObject";

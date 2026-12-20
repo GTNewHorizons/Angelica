@@ -99,6 +99,7 @@ public final class EcosystemNarrowRules {
         "com.gtnewhorizons.angelica.lwjgl3",
         "com.gtnewhorizons.angelica.sdlgpu",
         "com.gtnewhorizons.angelica.spirv",
+        "com.gtnewhorizons.angelica.gpu.",
     };
 
     public static final String[] EARLY_REDIRECTOR_TARGETS = {

@@ -1,6 +1,7 @@
 package com.gtnewhorizons.angelica.sdlgpu.compat;
 
 import com.gtnewhorizons.angelica.glsm.testutil.TestThreads;
+import com.gtnewhorizons.angelica.gpu.compat.Lwjgl3GLCapabilitiesShim;
 import com.gtnewhorizons.angelica.sdlgpu.SDLGPURenderBackend;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.GL;

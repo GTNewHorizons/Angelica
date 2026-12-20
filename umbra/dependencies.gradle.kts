@@ -35,6 +35,7 @@ DependencyHandlerScope.of(dependencies).apply {
     shadowImplementation(project(":glsm")) { isTransitive = false }
     shadowImplementation(project(":lwjgl3-backend")) { isTransitive = false }
     shadowImplementation(project(":spirv-shader")) { isTransitive = false }
+    shadowImplementation(project(":gpu-common")) { isTransitive = false }
     shadowImplementation(project(":sdl-gpu")) { isTransitive = false }
     shadowImplementation(libs.eventbus)
 

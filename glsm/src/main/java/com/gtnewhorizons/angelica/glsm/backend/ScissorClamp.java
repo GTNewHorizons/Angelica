@@ -1,4 +1,4 @@
-package com.gtnewhorizons.angelica.sdlgpu.pipeline;
+package com.gtnewhorizons.angelica.glsm.backend;
 
 public final class ScissorClamp {
 

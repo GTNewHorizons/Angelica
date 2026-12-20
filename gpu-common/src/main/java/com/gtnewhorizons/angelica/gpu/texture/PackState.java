@@ -1,4 +1,4 @@
-package com.gtnewhorizons.angelica.sdlgpu.resource;
+package com.gtnewhorizons.angelica.gpu.texture;
 
 public final class PackState {
     public int alignment = 4;

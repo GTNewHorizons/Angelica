@@ -1,4 +1,4 @@
-package com.gtnewhorizons.angelica.sdlgpu.resource;
+package com.gtnewhorizons.angelica.glsm.backend;
 
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -35,16 +35,14 @@ class CopyRectClipTest {
     void clipsAsExpected(String label, int srcX, int srcY, int dstX, int dstY, int width, int height,
         int srcW, int srcH, int dstW, int dstH, boolean expectEmpty,
         int expectedSrcX, int expectedSrcY, int expectedDstX, int expectedDstY, int expectedW, int expectedH) {
-        final long clip = CopyRectClip.clipCopyRect(srcX, srcY, dstX, dstY, width, height, srcW, srcH, dstW, dstH);
-        if (expectEmpty) {
-            assertEquals(CopyRectClip.EMPTY, clip, label);
-            return;
-        }
-        assertEquals(expectedSrcX, CopyRectClip.srcX(clip), label + " srcX");
-        assertEquals(expectedSrcY, CopyRectClip.srcY(clip), label + " srcY");
-        assertEquals(expectedDstX, CopyRectClip.dstX(clip, srcX, dstX), label + " dstX");
-        assertEquals(expectedDstY, CopyRectClip.dstY(clip, srcY, dstY), label + " dstY");
-        assertEquals(expectedW, CopyRectClip.width(clip), label + " width");
-        assertEquals(expectedH, CopyRectClip.height(clip), label + " height");
+        final CopyRectClip.Rect r = new CopyRectClip.Rect();
+        assertEquals(!expectEmpty, CopyRectClip.clip(srcX, srcY, dstX, dstY, width, height, srcW, srcH, dstW, dstH, r), label);
+        if (expectEmpty) return;
+        assertEquals(expectedSrcX, r.srcX, label + " srcX");
+        assertEquals(expectedSrcY, r.srcY, label + " srcY");
+        assertEquals(expectedDstX, r.dstX, label + " dstX");
+        assertEquals(expectedDstY, r.dstY, label + " dstY");
+        assertEquals(expectedW, r.width, label + " width");
+        assertEquals(expectedH, r.height, label + " height");
     }
 }

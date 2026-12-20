@@ -1,34 +1,53 @@
 package com.gtnewhorizons.angelica.sdlgpu.frame;
 
 import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
+import com.gtnewhorizons.angelica.glsm.testutil.TestThreads;
 import com.gtnewhorizons.angelica.sdlgpu.SDLGPURenderBackend;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import com.gtnewhorizons.angelica.sdlgpu.util.ThreadRegistry;
+import com.gtnewhorizons.angelica.glsm.threading.ThreadRegistry;
+
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ContextCounterAggregationTest {
 
-    private ThreadRegistry<ContextState> registered;
+    private final CountDownLatch done = new CountDownLatch(1);
+    private final TestThreads.Worker[] workers = new TestThreads.Worker[2];
     private ContextState a;
     private ContextState b;
 
     @BeforeEach
-    void register() {
-        registered = Reflect.getStatic(SDLGPURenderBackend.class, "registeredStates");
-        a = new ContextState();
-        b = new ContextState();
-        registered.add(a);
-        registered.add(b);
+    void register() throws InterruptedException {
+        final ThreadRegistry<ContextState> registered = Reflect.getStatic(SDLGPURenderBackend.class, "registeredStates");
+        final ContextState[] states = new ContextState[workers.length];
+        final CountDownLatch ready = new CountDownLatch(workers.length);
+        for (int i = 0; i < workers.length; i++) {
+            final int slot = i;
+            workers[i] = TestThreads.start("ContextCounterAggregation-" + i, () -> {
+                states[slot] = registered.register(new ContextState());
+                try {
+                    ready.countDown();
+                    done.await();
+                } finally {
+                    registered.release();
+                }
+            });
+        }
+        assertTrue(ready.await(10, TimeUnit.SECONDS), "context threads did not register");
+        a = states[0];
+        b = states[1];
     }
 
     @AfterEach
-    void unregister() {
-        registered.remove(a);
-        registered.remove(b);
+    void unregister() throws InterruptedException {
+        done.countDown();
+        for (TestThreads.Worker w : workers) w.join();
     }
 
     @Test

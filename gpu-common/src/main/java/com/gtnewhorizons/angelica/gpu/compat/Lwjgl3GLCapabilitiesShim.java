@@ -1,4 +1,4 @@
-package com.gtnewhorizons.angelica.sdlgpu.compat;
+package com.gtnewhorizons.angelica.gpu.compat;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -15,7 +15,7 @@ import java.util.function.IntFunction;
 /** {@link GLCapabilities} shim for Lwjgl3ify-Aware mods */
 public final class Lwjgl3GLCapabilitiesShim {
 
-    private static final Logger LOG = LogManager.getLogger("SDLGPU");
+    private static final Logger LOG = LogManager.getLogger("Angelica/GPU");
 
     private static final long SENTINEL_ADDRESS = 0xDEAD_0000_0000_0001L;
 

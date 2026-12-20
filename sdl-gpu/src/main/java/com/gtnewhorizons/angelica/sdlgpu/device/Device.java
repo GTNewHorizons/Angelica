@@ -6,7 +6,7 @@ import com.gtnewhorizons.angelica.glsm.backend.MacVulkanDriver;
 import com.gtnewhorizons.angelica.glsm.backend.VSyncMode;
 import com.gtnewhorizons.angelica.glsm.backend.RenderBackend;
 import com.gtnewhorizons.angelica.sdlgpu.compute.ImageAtomicsProbe;
-import com.gtnewhorizons.angelica.sdlgpu.util.DebugMessageRelay;
+import com.gtnewhorizons.angelica.sdlgpu.util.SdlDebugMessages;
 import it.unimi.dsi.fastutil.longs.Long2BooleanOpenHashMap;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -665,7 +665,7 @@ public final class Device {
                 case SDLLog.SDL_LOG_PRIORITY_INFO -> LOG.info("[SDL] {}", msg);
                 default -> LOG.debug("[SDL] {}", msg);
             }
-            DebugMessageRelay.onSdlMessage(priority, message);
+            SdlDebugMessages.onSdlMessage(priority, message);
         });
         SDLLog.SDL_SetLogOutputFunction(logCallback, 0);
         SDLLog.SDL_SetLogPriorities(SDLLog.SDL_LOG_PRIORITY_VERBOSE);

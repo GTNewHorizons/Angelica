@@ -1,4 +1,4 @@
-package com.gtnewhorizons.angelica.sdlgpu.resource;
+package com.gtnewhorizons.angelica.glsm.backend;
 
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL15;

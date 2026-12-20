@@ -21,6 +21,10 @@ public class TextureInfo {
         return Math.max(1, base >> level);
     }
 
+    public static int defaultMipLevels(int width, int height) {
+        return 32 - Integer.numberOfLeadingZeros(Math.max(1, Math.max(width, height)));
+    }
+
     @Getter protected final int id;
     @Getter @Setter protected int target = GL11.GL_TEXTURE_2D;
     protected int internalFormat = -1;

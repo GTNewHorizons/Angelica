@@ -1,6 +1,6 @@
-package com.gtnewhorizons.angelica.sdlgpu.device;
+package com.gtnewhorizons.angelica.gpu.lwjgl;
 
-import org.taumc.celeritas.lwjgl.MemoryStack;
+import org.lwjgl.system.MemoryStack;
 
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
@@ -8,11 +8,20 @@ import java.nio.IntBuffer;
 import java.nio.LongBuffer;
 import java.nio.ShortBuffer;
 
-public class MemoryStackWrapper extends MemoryStack {
-    private final org.lwjgl.system.MemoryStack delegate;
+public final class MemoryStackWrapper extends org.taumc.celeritas.lwjgl.MemoryStack {
+    private final MemoryStack delegate;
 
-    public MemoryStackWrapper(org.lwjgl.system.MemoryStack delegate) {
+    private MemoryStackWrapper(MemoryStack delegate) {
         this.delegate = delegate;
+    }
+
+    public static MemoryStackWrapper current() {
+        return new MemoryStackWrapper(MemoryStack.stackGet());
+    }
+
+    public MemoryStackWrapper pushNative() {
+        delegate.push();
+        return this;
     }
 
     @Override public void close() { delegate.close(); }

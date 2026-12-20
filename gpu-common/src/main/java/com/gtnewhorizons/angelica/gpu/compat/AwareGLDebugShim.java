@@ -1,4 +1,4 @@
-package com.gtnewhorizons.angelica.sdlgpu.compat;
+package com.gtnewhorizons.angelica.gpu.compat;
 
 import com.gtnewhorizons.angelica.glsm.GLSMDraws;
 import com.gtnewhorizons.angelica.glsm.backend.BackendManager;
@@ -13,7 +13,7 @@ import java.io.PrintStream;
 /** Redirect targets for Lwjgl3ify-Aware callers - redirect to GLStateManager */
 public final class AwareGLDebugShim {
 
-    private static final Logger LOG = LogManager.getLogger("SDLGPU");
+    private static final Logger LOG = LogManager.getLogger("Angelica/GPU");
 
     private AwareGLDebugShim() {}
 

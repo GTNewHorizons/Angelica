@@ -39,6 +39,7 @@ final class ArchScan {
         GLSM("glsm/build/classes/java/main"),
         LWJGL3_BACKEND("lwjgl3-backend/build/classes/java/main"),
         SPIRV_SHADER("spirv-shader/build/classes/java/main"),
+        GPU_COMMON("gpu-common/build/classes/java/main"),
         SDL_GPU("sdl-gpu/build/classes/java/main");
 
         final String path;

@@ -498,7 +498,7 @@ class GLSMRedirectorTest {
         assertTrue(unmappedSeen().isEmpty());
     }
 
-    private static final String AWARE_SHIM = "com/gtnewhorizons/angelica/sdlgpu/compat/AwareGLDebugShim";
+    private static final String AWARE_SHIM = "com/gtnewhorizons/angelica/gpu/compat/AwareGLDebugShim";
     private static final String CALLBACK_I = "Lorg/lwjgl/opengl/GLDebugMessageCallbackI;";
 
     @ParameterizedTest(name = "{0}.{1}{2}")

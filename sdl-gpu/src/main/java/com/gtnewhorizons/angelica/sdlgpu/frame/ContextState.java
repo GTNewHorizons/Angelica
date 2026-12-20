@@ -2,11 +2,12 @@ package com.gtnewhorizons.angelica.sdlgpu.frame;
 
 import com.gtnewhorizons.angelica.glsm.GLContextState;
 import com.gtnewhorizons.angelica.glsm.texture.ProxyTexture;
+import com.gtnewhorizons.angelica.glsm.threading.ThreadRegistry;
 import com.gtnewhorizons.angelica.sdlgpu.SDLGPURenderBackend;
 import com.gtnewhorizons.angelica.sdlgpu.pipeline.PipelineCache;
 import com.gtnewhorizons.angelica.sdlgpu.resource.ColorSource;
 import com.gtnewhorizons.angelica.sdlgpu.resource.MappedRange;
-import com.gtnewhorizons.angelica.sdlgpu.resource.PackState;
+import com.gtnewhorizons.angelica.gpu.texture.PackState;
 import com.gtnewhorizons.angelica.sdlgpu.shader.LogicOpVariant;
 import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager;
 import com.gtnewhorizons.angelica.sdlgpu.shader.UniformStaging;
@@ -39,9 +40,7 @@ import java.util.Arrays;
 /**
  * Per-thread (per-GL-context) client state for {@link SDLGPURenderBackend}.
  */
-public final class ContextState {
-
-    public final Thread owner = Thread.currentThread();
+public final class ContextState extends ThreadRegistry.Owned {
 
     public static final int MAX_INDEXED_BUFFERS = 32;
     public static final int MAX_IMAGE_UNITS = 8;
@@ -123,6 +122,7 @@ public final class ContextState {
     public long appliedLogicOpKey;
     public LogicOpVariant activeLogicOpVariant;
     public final int[] blitRect = new int[8];
+    public final CopyRectClip.Rect copyRect = new CopyRectClip.Rect();
     public final long[] logicOpScratch = new long[MAX_COLOR_ATTACHMENTS];
     public final int[] logicOpScratchFormat = new int[MAX_COLOR_ATTACHMENTS];
     public final int[] logicOpScratchWidth = new int[MAX_COLOR_ATTACHMENTS];

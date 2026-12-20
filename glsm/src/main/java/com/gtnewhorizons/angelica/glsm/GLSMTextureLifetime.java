@@ -229,7 +229,7 @@ public final class GLSMTextureLifetime {
     private static void releaseBoundStorage2D() {
         if (RenderSystem.supportsTextureStorage() && RENDER_BACKEND.getTexParameteri(GL11.GL_TEXTURE_2D, GL42.GL_TEXTURE_IMMUTABLE_FORMAT) != 0) return;
         final int size = Math.max(RENDER_BACKEND.getTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_WIDTH), RENDER_BACKEND.getTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_HEIGHT));
-        final int levels = Math.max(1, 32 - Integer.numberOfLeadingZeros(size));
+        final int levels = TextureInfo.defaultMipLevels(size, size);
         GLSMBuffers.suspendPixelUnpackBuffer();
         for (int level = 0; level < levels; level++) {
             RENDER_BACKEND.texImage2D(GL11.GL_TEXTURE_2D, level, GL11.GL_RGBA8, 0, 0, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (ByteBuffer) null);

@@ -2,6 +2,8 @@ package com.gtnewhorizons.angelica.sdlgpu.resource;
 
 import java.util.function.LongConsumer;
 import com.gtnewhorizons.angelica.glsm.texture.TextureInfo;
+import com.gtnewhorizons.angelica.glsm.GLTypes;
+import com.gtnewhorizons.angelica.glsm.backend.BufferParams;
 import com.gtnewhorizons.angelica.sdlgpu.pipeline.Hashing;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -33,7 +35,6 @@ import java.nio.FloatBuffer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
@@ -233,7 +234,7 @@ public final class ResourceManager {
         if (PixelOps.isDepthFormat(sdlFormat)) {
             return SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
         }
-        if (isIntegerFormat(sdlFormat)) {
+        if (PixelOps.isSdlFormatInteger(sdlFormat)) {
             return SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_READ
                  | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE
                  | SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ;
@@ -1455,7 +1456,6 @@ public final class ResourceManager {
         if (existing != null) memFree(existing);
         eboShadowVersions.remove(bufferGlId);
         eboShadowWanted.remove(bufferGlId);
-        return existing != null;
     }
 
     public boolean canShadowArrayBuffer(int size) {
@@ -2842,27 +2842,6 @@ public final class ResourceManager {
             case GL31.GL_RGB16_SNORM -> SDL_GPU_TEXTUREFORMAT_R16G16B16A16_SNORM; // RGB SNORM -> RGBA SNORM promotion
             default -> SDL_GPU_TEXTUREFORMAT_INVALID;
         };
-    }
-
-    static boolean isIntegerFormat(int sdlFormat) {
-        return sdlFormat == SDL_GPU_TEXTUREFORMAT_R8_UINT
-            || sdlFormat == SDL_GPU_TEXTUREFORMAT_R8G8_UINT
-            || sdlFormat == SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UINT
-            || sdlFormat == SDL_GPU_TEXTUREFORMAT_R16_UINT
-            || sdlFormat == SDL_GPU_TEXTUREFORMAT_R16G16_UINT
-            || sdlFormat == SDL_GPU_TEXTUREFORMAT_R16G16B16A16_UINT
-            || sdlFormat == SDL_GPU_TEXTUREFORMAT_R32_UINT
-            || sdlFormat == SDL_GPU_TEXTUREFORMAT_R32G32_UINT
-            || sdlFormat == SDL_GPU_TEXTUREFORMAT_R32G32B32A32_UINT
-            || sdlFormat == SDL_GPU_TEXTUREFORMAT_R8_INT
-            || sdlFormat == SDL_GPU_TEXTUREFORMAT_R8G8_INT
-            || sdlFormat == SDL_GPU_TEXTUREFORMAT_R8G8B8A8_INT
-            || sdlFormat == SDL_GPU_TEXTUREFORMAT_R16_INT
-            || sdlFormat == SDL_GPU_TEXTUREFORMAT_R16G16_INT
-            || sdlFormat == SDL_GPU_TEXTUREFORMAT_R16G16B16A16_INT
-            || sdlFormat == SDL_GPU_TEXTUREFORMAT_R32_INT
-            || sdlFormat == SDL_GPU_TEXTUREFORMAT_R32G32_INT
-            || sdlFormat == SDL_GPU_TEXTUREFORMAT_R32G32B32A32_INT;
     }
 
     private static int mapTextureType(int glTarget) {

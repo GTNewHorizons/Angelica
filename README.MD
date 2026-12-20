@@ -76,7 +76,7 @@ Targets GL 3.3+ core profile
 
 # Building
 * `./gradlew build`, `./gradlew test`
-* Subprojects: `glsm` (state manager, FFP emulation, backends), `lwjgl3-backend`, `sdl-gpu`, `tracy-client`, `moltenvk`, `kosmickrisp`
+* Subprojects: `glsm` (state manager, FFP emulation, backends), `lwjgl3-backend`, `spirv-shader`, `gpu-common`, `sdl-gpu`, `tracy-client`, `moltenvk`, `kosmickrisp`
 * Read the [AI policy](AI_POLICY.md) before opening a PR
 
 # Credits
