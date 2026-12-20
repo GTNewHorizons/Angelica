@@ -238,7 +238,7 @@ public class ShaderPack {
 			propertiesSources.put("shaders.properties", shadersPropertiesSource);
 		}
 		if (!realtimeProperties.isEmpty()) {
-			for (String name : List.of("block.properties", "item.properties", "entity.properties")) {
+			for (String name : List.of("block.properties", "item.properties", "entity.properties", "particle.properties")) {
 				final String source = readProperties(root, name);
 				if (source != null) {
 					propertiesSources.put(name, source);

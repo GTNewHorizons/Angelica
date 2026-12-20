@@ -20,6 +20,7 @@ import com.gtnewhorizons.angelica.glsm.ffp.WeatherParams;
 import com.gtnewhorizons.angelica.glsm.ffp.WeatherQuadMesh;
 import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
 import com.gtnewhorizons.angelica.mixins.interfaces.EntityRendererAccessor;
+import com.gtnewhorizons.angelica.rendering.particles.ParticleIds;
 import jss.notfine.core.SettingsManager;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.pipeline.DeferredWorldRenderingPipeline;
@@ -56,8 +57,8 @@ import java.util.Random;
  */
 public final class WeatherRenderer {
 
-    private static final ResourceLocation RAIN_TEXTURE = new ResourceLocation("textures/environment/rain.png");
-    private static final ResourceLocation SNOW_TEXTURE = new ResourceLocation("textures/environment/snow.png");
+    public static final ResourceLocation RAIN_TEXTURE = new ResourceLocation("textures/environment/rain.png");
+    public static final ResourceLocation SNOW_TEXTURE = new ResourceLocation("textures/environment/snow.png");
 
     private static final int REBUILD_TICKS = 20;
 
@@ -455,6 +456,7 @@ public final class WeatherRenderer {
                         }
                         bound = 0;
                         mc.getTextureManager().bindTexture(RAIN_TEXTURE);
+                        ParticleIds.bindWeather(RAIN_TEXTURE);
                         tessellator.startDrawingQuads();
                     }
                     final float scroll = ((updateCount + columns.hashAtSlot(slot) & WeatherInstancedAttribs.RAIN_PERIOD - 1) + partialTicks)
@@ -471,6 +473,7 @@ public final class WeatherRenderer {
                         }
                         bound = 1;
                         mc.getTextureManager().bindTexture(SNOW_TEXTURE);
+                        ParticleIds.bindWeather(SNOW_TEXTURE);
                         tessellator.startDrawingQuads();
                     }
                     final float scroll = ((updateCount & WeatherInstancedAttribs.SNOW_PERIOD - 1) + partialTicks)
@@ -606,7 +609,10 @@ public final class WeatherRenderer {
                 final int layerCount = (layer + 1 < layers ? firsts[layer + 1] : count) - first;
                 if (layerCount == 0) continue;
                 mc.getTextureManager().bindTexture(textures[layer]);
-                if (deferred != null) deferred.bindInstancedVariant(Instancing.WEATHER);
+                if (deferred != null) {
+                    deferred.bindInstancedVariant(Instancing.WEATHER);
+                    ParticleIds.bindWeather(textures[layer]);
+                }
                 GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, buffer);
                 WeatherInstancedAttribs.pointInstanceAttribs((long) first * STRIDE);
                 GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);

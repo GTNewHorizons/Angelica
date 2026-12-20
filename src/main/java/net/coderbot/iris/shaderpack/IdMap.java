@@ -39,7 +39,7 @@ import java.util.Properties;
 import java.util.regex.Pattern;
 
 /**
- * A utility class for parsing entries in item.properties, block.properties, and entities.properties files in shaderpacks
+ * A utility class for parsing entries in item.properties, block.properties, entity.properties and particle.properties files in shaderpacks
  */
 public class IdMap {
 	/**
@@ -55,6 +55,8 @@ public class IdMap {
 	private final Object2IntMap<NamespacedId> entityIdMap;
 	@Getter
     private final Int2ObjectMap<List<BlockEntry>> entityNbtEntries;
+
+	private final Object2IntMap<NamespacedId> particleIdMap;
 
 	/**
 	 * Maps block states to block ids defined in block.properties
@@ -140,6 +142,10 @@ public class IdMap {
 			.orElse(new ParsedIdMap(Object2IntMaps.emptyMap(), new Int2ObjectOpenHashMap<>()));
 		entityIdMap = augmentEntityIdMap(parsedEntities.simpleMap(), parsedEntities.nbtEntries());
 		entityNbtEntries = parsedEntities.nbtEntries();
+
+		particleIdMap = loadProperties(shaderPath, "particle.properties", shaderPackOptions, resolvedDefines)
+			.map(p -> parseIdMap(p, "particle.", "particle.properties").simpleMap())
+			.orElse(Object2IntMaps.emptyMap());
 
 		// TODO: Properly override block render layers
 
@@ -421,6 +427,10 @@ public class IdMap {
 		return entityIdMap;
 	}
 
+	public Object2IntFunction<NamespacedId> getParticleIdMap() {
+		return particleIdMap;
+	}
+
     @Override
 	public boolean equals(Object o) {
 		if (this == o) {
@@ -435,12 +445,13 @@ public class IdMap {
 
 		return Objects.equals(itemIdMap, idMap.itemIdMap)
 				&& Objects.equals(entityIdMap, idMap.entityIdMap)
+				&& Objects.equals(particleIdMap, idMap.particleIdMap)
 				&& Objects.equals(blockPropertiesMap, idMap.blockPropertiesMap)
 				&& Objects.equals(blockRenderTypeMap, idMap.blockRenderTypeMap);
 	}
 
 	@Override
 	public int hashCode() {
-		return Objects.hash(itemIdMap, entityIdMap, blockPropertiesMap, blockRenderTypeMap);
+		return Objects.hash(itemIdMap, entityIdMap, particleIdMap, blockPropertiesMap, blockRenderTypeMap);
 	}
 }

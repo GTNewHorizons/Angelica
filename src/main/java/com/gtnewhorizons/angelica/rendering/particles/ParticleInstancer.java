@@ -19,6 +19,7 @@ import com.gtnewhorizons.angelica.glsm.ffp.VAOManager;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMHooks;
 import com.gtnewhorizons.angelica.glsm.hooks.ImmediateExtendedAttribHandler;
 import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
+import com.gtnewhorizons.angelica.mixins.interfaces.ParticleExtension;
 import com.gtnewhorizons.angelica.profiling.BailClassCounts;
 import com.gtnewhorizons.angelica.proxy.ClientProxy;
 import com.gtnewhorizons.angelica.rendering.ParticleRunSplitter;
@@ -66,6 +67,8 @@ public final class ParticleInstancer {
     private static DeferredWorldRenderingPipeline unavailableFor;
     private static DeferredWorldRenderingPipeline deferred;
     private static Tessellator run;
+    private static boolean packActive;
+    private static int boundIds;
 
     private static float rotX;
     private static float rotXZ;
@@ -104,10 +107,13 @@ public final class ParticleInstancer {
     private static void beginLayer() {
         layerActive = false;
         layerStarted = true;
+        final DeferredWorldRenderingPipeline pack = pipeline();
+        packActive = pack != null;
+        if (packActive) ParticleIds.bind(boundIds = 0);
         final SodiumGameOptions options = ClientProxy.options();
         if (options == null || !options.advanced.enableDeferredBatching) return;
 
-        deferred = pipeline();
+        deferred = pack;
         if (available()) {
             layerActive = true;
             groupCount = 0;
@@ -120,9 +126,21 @@ public final class ParticleInstancer {
 
     public static boolean renderParticle(EntityFX fx, Tessellator runTessellator, float partialTicks, float rotationX, float rotationXZ, float rotationZ, float rotationYZ, float rotationXY) {
         if (!layerStarted) beginLayer();
-        if (!layerActive) return renderScaled(fx, runTessellator, partialTicks, rotationX, rotationXZ, rotationZ, rotationYZ, rotationXY);
+        if (!layerActive) {
+            if (packActive) bindIds(((ParticleExtension) fx).angelica$getParticleIds(), runTessellator);
+            return renderScaled(fx, runTessellator, partialTicks, rotationX, rotationXZ, rotationZ, rotationYZ, rotationXY);
+        }
         renderActive(fx, runTessellator, partialTicks, rotationX, rotationXZ, rotationZ, rotationYZ, rotationXY);
         return true;
+    }
+
+    private static void bindIds(int packedIds, Tessellator tessellator) {
+        if (packedIds == boundIds) return;
+        final boolean pending = tessellator.vertexCount > 0 || DeferredDrawBatcher.isActive();
+        final int brightness = tessellator.brightness;
+        final boolean batcherWasActive = pending && ParticleRunSplitter.endRun(tessellator);
+        ParticleIds.bind(boundIds = packedIds);
+        if (pending) ParticleRunSplitter.startRun(tessellator, brightness, batcherWasActive);
     }
 
     /// Mod size factor without instancing, for the particles the instanced path would scale. Their quad is centre plus
@@ -145,6 +163,7 @@ public final class ParticleInstancer {
         rotZ = rotationZ;
         rotYZ = rotationYZ;
         rotXY = rotationXY;
+        SCRATCH.packedIds = packActive ? ((ParticleExtension) fx).angelica$getParticleIds() : 0;
 
         final ParticleDescriptor descriptor = ParticleDescriptorRegistry.forClass(fx.getClass());
         if (descriptor != ParticleDescriptorRegistry.CAPTURE) {
@@ -161,6 +180,7 @@ public final class ParticleInstancer {
             return;
         }
 
+        if (packActive) bindIds(SCRATCH.packedIds, runTessellator);
         CAPTURE.begin(runTessellator.brightness, runTessellator, LAYER_MV);
         fx.renderParticle(CAPTURE, partialTicks, rotationX, rotationXZ, rotationZ, rotationYZ, rotationXY);
         CAPTURE.propagateColor();
@@ -187,7 +207,7 @@ public final class ParticleInstancer {
     private static void emit(Group group) {
         final ByteBuffer list = MeshBuffer.ensureCapacity(group.list, STRIDE, true);
         group.list = list;
-        ParticleInstancedAttribs.writeInstance(memAddress0(list) + list.position(), SCRATCH.centerX, SCRATCH.centerY, SCRATCH.centerZ, SCRATCH.half, SCRATCH.u0, SCRATCH.v0, SCRATCH.u1, SCRATCH.v1, SCRATCH.colorABGR, SCRATCH.brightness);
+        ParticleInstancedAttribs.writeInstance(memAddress0(list) + list.position(), SCRATCH.centerX, SCRATCH.centerY, SCRATCH.centerZ, SCRATCH.half, SCRATCH.u0, SCRATCH.v0, SCRATCH.u1, SCRATCH.v1, SCRATCH.colorABGR, SCRATCH.brightness, SCRATCH.packedIds);
         list.position(list.position() + STRIDE);
     }
 
@@ -312,6 +332,7 @@ public final class ParticleInstancer {
         if (deferred != null) {
             deferred.bindInstancedVariant(Instancing.PARTICLE);
             issueDraw(base, count, false);
+            ParticleIds.bind(boundIds);
             deferred.rebindCurrentPass();
         } else {
             issueDraw(base, count, true);
@@ -361,6 +382,7 @@ public final class ParticleInstancer {
             final int color = list.getInt(base + ParticleInstancedAttribs.OFFSET_COLOR);
             final int light = (int) list.getFloat(base + ParticleInstancedAttribs.OFFSET_LIGHTMAP) | ((int) list.getFloat(base + ParticleInstancedAttribs.OFFSET_LIGHTMAP + 4) << 16);
 
+            bindIds(list.getInt(base + ParticleInstancedAttribs.OFFSET_IDS), t);
             t.setBrightness(light);
             t.setColorRGBA(color & 255, (color >> 8) & 255, (color >> 16) & 255, (color >>> 24) & 255);
             for (int c = 0; c < ParticleQuadMesh.VERTEX_COUNT; c++) {

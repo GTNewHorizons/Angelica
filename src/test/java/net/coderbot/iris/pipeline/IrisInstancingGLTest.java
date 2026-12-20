@@ -17,6 +17,8 @@ import com.gtnewhorizons.angelica.glsm.GlTestSupport;
 import com.gtnewhorizons.angelica.glsm.ffp.Instancing;
 import com.gtnewhorizons.angelica.glsm.ffp.InstancedAttribs;
 import com.gtnewhorizons.angelica.glsm.ffp.FfpFixture;
+import com.gtnewhorizons.angelica.glsm.ffp.ParticleInstancedAttribs;
+import com.gtnewhorizons.angelica.glsm.ffp.ParticleQuadMesh;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMHooks;
 import com.gtnewhorizons.angelica.glsm.hooks.ImmediateExtendedAttribHandler;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
@@ -54,6 +56,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.function.Consumer;
 
+import static com.gtnewhorizon.gtnhlib.bytebuf.MemoryUtilities.memAddress0;
 import static net.coderbot.iris.pipeline.transform.TransformTestSupport.TEX_LM;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -504,6 +507,64 @@ class IrisInstancingGLTest {
             GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
             GLSMBuffers.glDeleteBuffers(buffer);
             GLSMVertexInput.glDeleteVertexArrays(vao);
+            GLSMAttribStack.glPopAttrib();
+        }
+    }
+
+    @Test
+    void particleAndBlockIdsReachMcEntity() {
+        final String vertexSource = """
+            #version 120
+            attribute vec4 mc_Entity;
+            uniform vec2 expectedIds;
+            varying float matches;
+            void main() {
+                matches = mc_Entity.x == expectedIds.x && mc_Entity.y == expectedIds.y ? 1.0 : 0.0;
+                gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0);
+            }
+            """;
+        final String fragmentSource = """
+            #version 120
+            varying float matches;
+            void main() {
+                gl_FragData[0] = vec4(1.0 - matches, matches, 0.0, 1.0);
+            }
+            """;
+        final int[] ids = { -1, 0, 32767, 32768, 65534 };
+        final int program = linkProgram("particleIds", TransformPatcher.patchAttributesInstanced(vertexSource, null, null, null, fragmentSource, TEX_LM, false, Instancing.PARTICLE));
+        final int buffer = GLSMBuffers.glGenBuffers();
+        GLSMAttribStack.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
+        try {
+            GLSMDepthStencilAlpha.disableDepthTest();
+            GLSMRasterizer.disableCull();
+            GLSMBlend.glColorMask(true, true, true, true);
+            GLSMRasterizer.glViewport(0, 0, 8, 8);
+            GLSMPrograms.glUseProgram(program);
+            GLSMPrograms.glUniform1i(GLSMPrograms.glGetUniformLocation(program, "iris_currentAlphaFunc"), 7);
+            GLSMVertexInput.glBindVertexArray(ParticleQuadMesh.vao());
+            GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, buffer);
+            ParticleInstancedAttribs.pointInstanceAttribs(0L);
+            final ByteBuffer data = BufferUtils.createByteBuffer(ParticleInstancedAttribs.STRIDE);
+            for (int i = 0; i < ids.length; i++) {
+                final int particleId = ids[i];
+                final int blockId = ids[ids.length - 1 - i];
+                ParticleInstancedAttribs.writeInstance(memAddress0(data), 0, 0, 0, 1, 0, 0, 1, 1, -1, 0, (particleId + 1) | (blockId + 1) << 16);
+                GLSMBuffers.glBufferData(GL15.GL_ARRAY_BUFFER, data, GL15.GL_STREAM_DRAW);
+                GLSMPrograms.glUniform2f(GLSMPrograms.glGetUniformLocation(program, "expectedIds"), particleId, blockId);
+                GLSMBlend.glClearColor(0, 0, 0, 1);
+                GLSMFramebuffer.glClear(GL11.GL_COLOR_BUFFER_BIT);
+                GLSMDraws.glDrawArraysInstanced(GL11.GL_TRIANGLES, 0, 3, 1);
+                assertEquals(GL11.GL_NO_ERROR, GL11.glGetError(), "draw error");
+                final int[] pixel = FfpFixture.readPixel(0, 0);
+                assertEquals(255, pixel[1], "particle " + particleId + " block " + blockId + " pixel " + Arrays.toString(pixel));
+            }
+        } finally {
+            GLSMPrograms.glUseProgram(0);
+            GLSMVertexInput.glBindVertexArray(0);
+            GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
+            GLSMBuffers.glDeleteBuffers(buffer);
+            ParticleQuadMesh.delete();
+            GLSMPrograms.glDeleteProgram(program);
             GLSMAttribStack.glPopAttrib();
         }
     }

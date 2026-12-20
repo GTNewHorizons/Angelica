@@ -178,7 +178,7 @@ public final class ParticleParityFixture {
         for (int i = 0; i < particles.length; i++) {
             final Particle p = particles[i];
             final long ptr = records0 + (long) i * ParticleInstancedAttribs.STRIDE;
-            ParticleInstancedAttribs.writeInstance(ptr, p.cx(), p.cy(), p.cz(), p.half(), p.u0(), p.v0(), p.u1(), p.v1(), p.colorABGR(), 0);
+            ParticleInstancedAttribs.writeInstance(ptr, p.cx(), p.cy(), p.cz(), p.half(), p.u0(), p.v0(), p.u1(), p.v1(), p.colorABGR(), 0, 0);
         }
         records.position(0).limit(particles.length * ParticleInstancedAttribs.STRIDE);
 

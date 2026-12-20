@@ -557,6 +557,8 @@ public enum Mixins implements IMixins {
               "shaders.MixinDroppedItemGlintEdges"
             , "shaders.MixinHeldItemGlintEdges"
             , "shaders.MixinEffectRenderer_Particles"
+            , "shaders.MixinEntityDiggingFX"
+            , "shaders.MixinEntityFX_ParticleIds"
             , "shaders.MixinEntityPickupFX"
             , "shaders.MixinEntityRenderer"
             , "shaders.MixinGuiIngameForge"

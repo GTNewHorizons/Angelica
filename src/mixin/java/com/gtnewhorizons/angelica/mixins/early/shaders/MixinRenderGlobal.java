@@ -3,11 +3,13 @@ package com.gtnewhorizons.angelica.mixins.early.shaders;
 import com.gtnewhorizon.gtnhlib.client.renderer.ITessellatorInstance;
 import com.gtnewhorizons.angelica.experimental.surround.Surround;
 import com.gtnewhorizons.angelica.glsm.GLSMMatrices;
+import com.gtnewhorizons.angelica.rendering.particles.ParticleIds;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.layer.GbufferPrograms;
 import net.coderbot.iris.pipeline.WorldRenderingPhase;
 import net.coderbot.iris.pipeline.WorldRenderingPipeline;
 import net.minecraft.client.multiplayer.WorldClient;
+import net.minecraft.client.particle.EntityFX;
 import net.minecraft.client.renderer.RenderGlobal;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.entity.player.EntityPlayer;
@@ -17,6 +19,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Slice;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(RenderGlobal.class)
 public class MixinRenderGlobal {
@@ -24,6 +27,12 @@ public class MixinRenderGlobal {
     @Inject(method = "setWorldAndLoadRenderers", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/RenderGlobal;loadRenderers()V"))
     private void iris$preparePipelineForNewWorld(WorldClient world, CallbackInfo ci) {
         Iris.getPipelineManager().preparePipeline(Iris.getCurrentDimensionName());
+    }
+
+    @Inject(method = "doSpawnParticle", at = @At("RETURN"))
+    private void angelica$tagByName(String name, double x, double y, double z, double motionX, double motionY, double motionZ, CallbackInfoReturnable<EntityFX> cir) {
+        final EntityFX particle = cir.getReturnValue();
+        if (particle != null) ParticleIds.tagSpawned(particle, name);
     }
 
     @Inject(method = "renderSky", at = @At(value = "FIELD", target = "Lnet/minecraft/client/renderer/Tessellator;instance:Lnet/minecraft/client/renderer/Tessellator;"))
