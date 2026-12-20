@@ -1170,7 +1170,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 		}
 		final Program program = pass.select(Instancing.NONE, GLSMRasterizer.clipEmulationActive());
 		final GlFramebuffer expected = isBeforeTranslucent ? pass.framebufferBeforeTranslucents : pass.framebufferAfterTranslucents;
-		if (program != null && GLSMPrograms.getActiveProgram() == program.getProgramId() && GLSMFramebuffer.getDrawFramebuffer() == expected.getId()) {
+		if (GLSMPrograms.getActiveProgram() == (program != null ? program.getProgramId() : 0) && GLSMFramebuffer.getDrawFramebuffer() == expected.getId()) {
 			return;
 		}
 		pass.use();
@@ -1500,7 +1500,11 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 			final Program selected = select(activeInstancing, GLSMRasterizer.clipEmulationActive());
 			liveProgram = selected;
 			if (activeInstancing == Instancing.NONE) boundProgram = selected;
-			if (selected != null) selected.use();
+			if (selected != null) {
+				selected.use();
+			} else {
+				Program.unbind();
+			}
 			DeferredWorldRenderingPipeline.this.customUniforms.push(selected == null || selected == program ? this : selected);
 		}
 
