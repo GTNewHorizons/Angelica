@@ -37,7 +37,7 @@ layout(std140, binding = 1) uniform Frustum {
     vec4 planes[6];     // planes from `proj * mv`; .w has the padded section box and camera fraction folded in
     //   control.x = visibleCount (iteration bound)
     //   control.y = indexPointerMask (0 non-sorted -> firstIndex masked to 0; 0xFFFFFFFF sorted)
-    //   control.z = bypassFrustum (shadow passes; renderLists already carry the caster set)
+    //   control.z = bypassFrustum (shadow passes, or a pack with frustum.culling=false; draws all of renderLists)
     uvec4 control;
     //   cameraBlock.xyz = integer part of the current-frame camera (subtract from section origin for frustum test)
     ivec4 cameraBlock;
