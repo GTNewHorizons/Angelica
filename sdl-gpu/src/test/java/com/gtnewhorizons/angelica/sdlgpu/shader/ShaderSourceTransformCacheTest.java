@@ -5,6 +5,7 @@ import com.gtnewhorizons.angelica.glsm.hooks.PerFrameUniformBlock;
 import com.gtnewhorizons.angelica.glsm.hooks.PerFrameUniformBlock.Member;
 import com.gtnewhorizons.angelica.glsm.shader.GlslVulkanPreprocess;
 import com.gtnewhorizons.angelica.glsm.shader.UniformType;
+import com.gtnewhorizons.angelica.sdlgpu.device.Device;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -87,7 +88,7 @@ class ShaderSourceTransformCacheTest {
         final String expected = ShaderManager.applyPrewarmTransformsFull(FRAG, GL20.GL_FRAGMENT_SHADER, GLSMHooks.perFrameUniformBlock, GLSMHooks.perPassUniformBlock).source();
         GlslVulkanPreprocess.clearCache();
 
-        final ShaderManager sm = new ShaderManager(null);
+        final ShaderManager sm = new ShaderManager(new Device());
         final int a = sm.createShader(GL20.GL_FRAGMENT_SHADER);
         final int b = sm.createShader(GL20.GL_FRAGMENT_SHADER);
         sm.shaderSource(a, FRAG);
@@ -102,7 +103,7 @@ class ShaderSourceTransformCacheTest {
         final String expected = ShaderManager.applyPrewarmTransformsFull(VERT, GL20.GL_VERTEX_SHADER, GLSMHooks.perFrameUniformBlock, GLSMHooks.perPassUniformBlock).source();
         GlslVulkanPreprocess.clearCache();
 
-        final ShaderManager sm = new ShaderManager(null);
+        final ShaderManager sm = new ShaderManager(new Device());
         final int v = sm.createShader(GL20.GL_VERTEX_SHADER);
         sm.shaderSource(v, VERT);
 
@@ -112,7 +113,7 @@ class ShaderSourceTransformCacheTest {
 
     @Test
     void mainInsideConditionalBlocksIsPreprocessedAndCarriesClipZOnce() {
-        final ShaderManager sm = new ShaderManager(null);
+        final ShaderManager sm = new ShaderManager(new Device());
         final int v = sm.createShader(GL20.GL_VERTEX_SHADER);
         sm.shaderSource(v, CONDITIONAL_MAIN_VERT);
 
@@ -126,7 +127,7 @@ class ShaderSourceTransformCacheTest {
     void blockChangeMissesTheCache() {
         GLSMHooks.perFrameUniformBlock = new PerFrameUniformBlock(List.of(new Member("frameTimeCounter", UniformType.FLOAT)));
 
-        final ShaderManager sm = new ShaderManager(null);
+        final ShaderManager sm = new ShaderManager(new Device());
         final int withBlock = sm.createShader(GL20.GL_FRAGMENT_SHADER);
         sm.shaderSource(withBlock, PFB_FRAG);
         assertTrue(sm.getShaderSource(withBlock).contains("AngelicaPerFrame"));

@@ -23,6 +23,7 @@ import java.util.stream.Stream;
 import static net.coderbot.iris.pipeline.transform.TransformTestSupport.format;
 import static net.coderbot.iris.pipeline.transform.TransformTestSupport.occurrences;
 import static net.coderbot.iris.pipeline.transform.TransformTestSupport.parse;
+import static net.coderbot.iris.pipeline.transform.TransformTestSupport.squash;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -59,7 +60,8 @@ class SamplerToStorageImageRewriterTest {
             "out vec4 fragColor;\n" +
             "void main() {\n" +
             "    uint v = texelFetch(wsr_sampler, ivec3(1,2,3), 0).r;\n" +
-            "    fragColor = vec4(float(v));\n" +
+            "    ivec3 size = textureSize(wsr_sampler, 0);\n" +
+            "    fragColor = vec4(float(v) + float(size.x));\n" +
             "}\n";
 
         String out = transformFragment(src);
@@ -70,6 +72,8 @@ class SamplerToStorageImageRewriterTest {
         assertTrue(out.contains("imageLoad(wsr_img,"), "texelFetch must be rewritten to imageLoad: " + out);
         assertFalse(out.contains("texelFetch(wsr_img"), "texelFetch must not remain on image: " + out);
         assertFalse(out.contains("wsr_sampler"), "no reference to the old sampler name: " + out);
+        assertTrue(out.contains("imageSize(wsr_img)"), "textureSize lod 0 must be rewritten to imageSize: " + out);
+        assertFalse(out.contains("textureSize"), "textureSize must not remain: " + out);
     }
 
     static Stream<Arguments> abortingReads() {
@@ -99,7 +103,22 @@ class SamplerToStorageImageRewriterTest {
                 "void main() {\n" +
                 "    fragColor = vec4(float(texture3D(voxel_sampler, vec3(0.5)).r));\n" +
                 "}\n",
-                "usampler3D voxel_sampler", "voxel_img"));
+                "usampler3D voxel_sampler", "voxel_img"),
+            lodRow("texelFetch lod 1", "texelFetch(lod_sampler, ivec3(0), 1).r"),
+            lodRow("textureSize lod 1", "textureSize(lod_sampler, 1).x"),
+            lodRow("texelFetchOffset", "texelFetchOffset(lod_sampler, ivec3(0), 0, ivec3(1)).r"),
+            lodRow("textureQueryLevels", "textureQueryLevels(lod_sampler)"));
+    }
+
+    private static Arguments lodRow(String name, String read) {
+        return Arguments.of(name, new SamplerToStorageImageRewriter.Candidate("lod_sampler", "lod_img", "r16ui", 3, false),
+            "#version 460 core\n" +
+            "uniform usampler3D lod_sampler;\n" +
+            "out vec4 fragColor;\n" +
+            "void main() {\n" +
+            "    fragColor = vec4(float(" + read + "));\n" +
+            "}\n",
+            "usampler3D lod_sampler", "lod_img");
     }
 
     @ParameterizedTest(name = "{0}")
@@ -203,8 +222,17 @@ class SamplerToStorageImageRewriterTest {
         assertTrue(out.contains("imageLoad(voxel_img,"), out);
     }
 
-    @Test
-    void imageAlreadyDeclared_skipsRewrite() {
+    static Stream<Arguments> declaredImages() {
+        final String fetch = "    uvec4 v = texelFetch(wsr_sampler, ivec3(0), 0);\n    fragColor = vec4(float(v.r));\n";
+        return Stream.of(
+            Arguments.of("written in the stage", "layout(r16ui) writeonly uniform uimage3D wsr_img;", fetch + "    imageStore(wsr_img, ivec3(0), v);\n", "layout(r16ui)uniformuimage3Dwsr_img;", "imageLoad(wsr_img,"),
+            Arguments.of("declared without a write or format", "writeonly uniform uimage3D wsr_img;", fetch, "layout(r16ui)readonlyuniformuimage3Dwsr_img;", "imageLoad(wsr_img,"),
+            Arguments.of("a binding and only textureSize", "layout(binding = 3) writeonly uniform uimage3D wsr_img;", "    fragColor = vec4(float(textureSize(wsr_sampler, 0).x));\n", "layout(r16ui,binding=3)readonlyuniformuimage3Dwsr_img;", "imageSize(wsr_img)"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("declaredImages")
+    void imageAlreadyDeclared_samplerMovesOntoIt(String name, String imageDecl, String body, String expectedDecl, String expectedRead) {
         SamplerToStorageImageRewriter.setActiveCandidates(Set.of(
             new SamplerToStorageImageRewriter.Candidate("wsr_sampler", "wsr_img", "r16ui", 3, false)
         ));
@@ -212,21 +240,21 @@ class SamplerToStorageImageRewriterTest {
         String src =
             "#version 460 core\n" +
             "uniform usampler3D wsr_sampler;\n" +
-            "layout(r16ui) writeonly uniform uimage3D wsr_img;\n" +
+            imageDecl + "\n" +
             "out vec4 fragColor;\n" +
             "void main() {\n" +
-            "    uvec4 v = texelFetch(wsr_sampler, ivec3(0), 0);\n" +
-            "    imageStore(wsr_img, ivec3(0), v);\n" +
-            "    fragColor = vec4(float(v.r));\n" +
+            body +
             "}\n";
 
         String out = transformFragment(src);
-        assertTrue(out.contains("usampler3D wsr_sampler"), "sampler decl must remain: " + out);
-        assertTrue(out.contains("writeonly"), "writeonly image decl must remain: " + out);
-        assertEquals(1, occurrences(out, "uniform uimage3D wsr_img"), "exactly one uimage3D wsr_img declaration (no second readonly injected): " + out);
-        assertFalse(out.contains("readonly"), "no readonly decl injected: " + out);
-        assertTrue(out.contains("texelFetch(wsr_sampler"), "texelFetch must NOT be rewritten to imageLoad: " + out);
-        assertTrue(out.contains("imageStore(wsr_img"), "imageStore on writer must survive: " + out);
+        String squashed = squash(out);
+        assertFalse(out.contains("wsr_sampler"), "the sampler is gone: " + out);
+        assertFalse(out.contains("writeonly"), "the image is read now: " + out);
+        assertFalse(out.contains("texelFetch") || out.contains("textureSize"), "every read moved onto the image: " + out);
+        assertEquals(1, occurrences(out, "uimage3D wsr_img"), "the existing declaration is reused, not duplicated: " + out);
+        assertTrue(squashed.contains(expectedDecl), out);
+        assertTrue(squashed.contains(expectedRead), out);
+        assertEquals(body.contains("imageStore"), squashed.contains("imageStore(wsr_img,"), out);
     }
 
     @Test

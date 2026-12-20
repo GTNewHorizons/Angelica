@@ -546,6 +546,7 @@ public class GLSM_ClientArrays_GLTest {
             assertEquals(other, GLSMVertexInput.getBoundVAO(), "replaying the list must not rebind the vertex array that was bound while compiling");
             assertEquals(other, GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING), "driver vertex array unchanged by replay");
         } finally {
+            FfpFixture.resetFfpState();
             drainClientAttribStack();
             GLSMDraws.glDeleteLists(list, 1);
             GLSMVertexInput.glDeleteVertexArrays(other);

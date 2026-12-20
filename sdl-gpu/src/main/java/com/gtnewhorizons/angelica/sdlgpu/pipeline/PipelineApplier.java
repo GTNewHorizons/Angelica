@@ -160,6 +160,8 @@ public final class PipelineApplier {
             if (Tracy.ENABLED) frameManager.notePerFrameBlockPassBreak();
         }
 
+        if (draw) samplerBinder.promoteSampledTextures(st, f);
+
         if (st.boundFboId == 0) {
             if (draw) movedSamplerCopies.prepare(st, f, FrameManager.fbo0PassStaysOpen(st, f));
             if (frameManager.ensureFbo0RenderPass(f, st)) {

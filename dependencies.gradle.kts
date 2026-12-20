@@ -96,6 +96,7 @@ DependencyHandlerScope.of(dependencies).apply {
     runtimeOnlyNonPublishable(project(":tracy-client")) { isTransitive = false }
     if (System.getProperty("os.name").lowercase().contains("mac")) {
         runtimeOnlyNonPublishable(project(":moltenvk")) { isTransitive = false }
+        runtimeOnlyNonPublishable(project(":kosmickrisp")) { isTransitive = false }
     }
     devOnlyNonPublishable(libs.async.profiler)
     shadowImplementation(libs.eventbus)

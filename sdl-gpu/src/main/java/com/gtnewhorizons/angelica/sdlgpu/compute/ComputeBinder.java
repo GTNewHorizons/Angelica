@@ -1,6 +1,7 @@
 package com.gtnewhorizons.angelica.sdlgpu.compute;
 
 import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
+import com.gtnewhorizons.angelica.sdlgpu.device.Device;
 import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
 import com.gtnewhorizons.angelica.sdlgpu.frame.FrameManager;
 import com.gtnewhorizons.angelica.sdlgpu.pipeline.Hashing;
@@ -42,6 +43,7 @@ public final class ComputeBinder implements ComputeDispatchSink {
         LOG.warn("[ComputeBinder] program " + st.boundProgram + " has nothing bound at " + kind + " " + slotOrUnit + (dropped ? "; skipping the dispatch" : "; substituting a zeroed stand-in"), new Throwable("binding site"));
     }
 
+    private final Device device;
     private final FrameManager frameManager;
     private final ResourceManager resourceManager;
     private final ShaderManager shaderManager;
@@ -69,7 +71,8 @@ public final class ComputeBinder implements ComputeDispatchSink {
         return samplerBinder.getSampler(samplerObject, glTexId);
     }
 
-    public ComputeBinder(FrameManager frameManager, ResourceManager resourceManager, ShaderManager shaderManager, SamplerBinder samplerBinder) {
+    public ComputeBinder(Device device, FrameManager frameManager, ResourceManager resourceManager, ShaderManager shaderManager, SamplerBinder samplerBinder) {
+        this.device = device;
         this.frameManager = frameManager;
         this.resourceManager = resourceManager;
         this.shaderManager = shaderManager;
@@ -99,28 +102,33 @@ public final class ComputeBinder implements ComputeDispatchSink {
     }
 
     private void executeInBatchScope(ContextState st, int gx, int gy, int gz, long indirectHandle, boolean indirect, int indirectOffset) {
-        final ShaderManager.ProgramObject prog = shaderManager.getProgram(st.boundProgram);
-        if (st.computeBatchPass != 0 && canJoinBatch(st, prog)) {
-            frameManager.noteComputeBatchJoin();
-            final long pass = st.computeBatchPass;
-            final ShaderManager.ComputeBindingMap map = prog.computeBindingMap;
-            try (MemoryStack stack = MemoryStack.stackPush()) {
-                final boolean ok = bindComputeSamplers(st, prog, pass, map.samplerGlSlots(), map.samplerNames(), stack)
-                    && bindRoStorageTextures(st, prog, pass, map, stack)
-                    && bindRoStorageBuffers(st, pass, map.roSsboGlSlots(), stack);
-                if (!ok) return;
+        final ShaderManager.ProgramObject prog = computeProgram(st);
+        final ShaderManager.ComputeAliasVariant variant = prog != null ? aliasVariant(st, prog) : null;
+        if (st.computeBatchPass != 0 && variant == st.computeBatchVariant && canJoinBatch(st, prog)) {
+            final ShaderManager.ComputeBindingMap map = variant != null ? variant.bindingMap : prog.computeBindingMap;
+            if (!needsSamplerPromotion(st, prog, map)) {
+                frameManager.noteComputeBatchJoin();
+                final long pass = st.computeBatchPass;
+                try (MemoryStack stack = MemoryStack.stackPush()) {
+                    final boolean ok = bindComputeSamplers(st, prog, pass, map.samplerGlSlots(), map.samplerNames(), stack)
+                        && bindRoStorageTextures(st, prog, pass, map, stack)
+                        && bindRoStorageBuffers(st, pass, map.roSsboGlSlots(), stack);
+                    if (!ok) return;
+                }
+                pushComputeUboData(st, frameManager.getCommandBuffer(), prog, map.uboGlSlots());
+                if (indirect) SDL_DispatchGPUComputeIndirect(pass, indirectHandle, indirectOffset);
+                else SDL_DispatchGPUCompute(pass, gx, gy, gz);
+                return;
             }
-            pushComputeUboData(st, frameManager.getCommandBuffer(), prog, map.uboGlSlots());
-            if (indirect) SDL_DispatchGPUComputeIndirect(pass, indirectHandle, indirectOffset);
-            else SDL_DispatchGPUCompute(pass, gx, gy, gz);
-            return;
         }
 
         endBatchPassIfOpen(st);
-        final long pass = beginBatchedComputeDispatch(st, true);
+        if (prog == null) return;
+        final long pass = beginComputePass(st, prog, variant, true, true);
         if (pass == 0) return;
         st.computeBatchPass = pass;
         st.computeBatchProgram = st.boundProgram;
+        st.computeBatchVariant = variant;
         snapshotRwBindings(st, prog);
         if (indirect) SDL_DispatchGPUComputeIndirect(pass, indirectHandle, indirectOffset);
         else SDL_DispatchGPUCompute(pass, gx, gy, gz);
@@ -134,6 +142,7 @@ public final class ComputeBinder implements ComputeDispatchSink {
             st.computeBatchProgram = 0;
             st.computeBatchRwBufCount = -1;
             st.computeBatchRwTexCount = -1;
+            st.computeBatchVariant = null;
         }
     }
 
@@ -176,11 +185,24 @@ public final class ComputeBinder implements ComputeDispatchSink {
 
     @Override
     public long beginBatchedComputeDispatch(ContextState st, boolean cycleRwBuffers) {
-        return beginComputePass(st, cycleRwBuffers, true);
+        final ShaderManager.ProgramObject prog = computeProgram(st);
+        return prog != null ? beginComputePass(st, prog, aliasVariant(st, prog), cycleRwBuffers, true) : 0;
     }
 
-    public long beginComputePassWithoutStorageBuffers(ContextState st) {
-        return beginComputePass(st, false, false);
+    public long beginComputePassWithoutStorageBuffers(ContextState st, ShaderManager.ComputeAliasVariant variant) {
+        final ShaderManager.ProgramObject prog = computeProgram(st);
+        return prog != null ? beginComputePass(st, prog, variant, false, false) : 0;
+    }
+
+    public ShaderManager.ComputeAliasVariant aliasVariant(ContextState st) {
+        final ShaderManager.ProgramObject prog = computeProgram(st);
+        return prog != null ? aliasVariant(st, prog) : null;
+    }
+
+    private ShaderManager.ProgramObject computeProgram(ContextState st) {
+        if (st.boundProgram == 0) return null;
+        final ShaderManager.ProgramObject prog = shaderManager.getProgram(st.boundProgram);
+        return prog != null && prog.linked && prog.sdlComputePipeline != 0 ? prog : null;
     }
 
     public boolean bindRoStorageBufferHandles(long pass, ContextState st, long[] handlesByGlSlot) {
@@ -202,21 +224,101 @@ public final class ComputeBinder implements ComputeDispatchSink {
         return true;
     }
 
-    public boolean rebindSamplers(long pass, ContextState st) {
+    public boolean rebindSamplers(long pass, ContextState st, ShaderManager.ComputeAliasVariant variant) {
         if (pass == 0) return false;
         final ShaderManager.ProgramObject prog = shaderManager.getProgram(st.boundProgram);
         if (prog == null || !prog.linked) return false;
-        final ShaderManager.ComputeBindingMap map = prog.computeBindingMap;
+        final ShaderManager.ComputeBindingMap map = variant != null ? variant.bindingMap : prog.computeBindingMap;
         try (MemoryStack stack = MemoryStack.stackPush()) {
             return bindComputeSamplers(st, prog, pass, map.samplerGlSlots(), map.samplerNames(), stack);
         }
     }
 
-    private long beginComputePass(ContextState st, boolean cycleRwBuffers, boolean bindRoBuffers) {
-        final int programId = st.boundProgram;
-        if (programId == 0) return 0;
-        final ShaderManager.ProgramObject prog = shaderManager.getProgram(programId);
-        if (prog == null || !prog.linked || prog.sdlComputePipeline == 0) return 0;
+    public void promoteToSamplers(ContextState st, int[] glTextures) {
+        if (samplerBinder.promoteTextures(glTextures)) st.samplerBindGen++;
+    }
+
+    private static int samplerTexture(ContextState st, ShaderManager.ProgramObject prog, ShaderManager.ComputeBindingMap map, int i) {
+        return st.boundTexture(resolveUnit(prog.samplerTextureUnits, map.samplerNames(), i, map.samplerGlSlots()[i]));
+    }
+
+    private boolean needsSamplerPromotion(ContextState st, ShaderManager.ProgramObject prog, ShaderManager.ComputeBindingMap map) {
+        for (int i = 0; i < map.samplerGlSlots().length; i++) {
+            if (samplerBinder.needsSamplerUsage(samplerTexture(st, prog, map, i))) return true;
+        }
+        return false;
+    }
+
+    private void promoteSamplers(ContextState st, ShaderManager.ProgramObject prog, ShaderManager.ComputeBindingMap map) {
+        boolean promoted = false;
+        for (int i = 0; i < map.samplerGlSlots().length; i++) promoted |= samplerBinder.promoteToSampler(samplerTexture(st, prog, map, i));
+        if (promoted) st.samplerBindGen++;
+    }
+
+    private ShaderManager.ComputeAliasVariant aliasVariant(ContextState st, ShaderManager.ProgramObject prog) {
+        if (!device.isVulkan()) return null;
+        final ShaderManager.ComputeBindingMap map = prog.computeBindingMap;
+        if (st.computeAliasMap != map || st.computeAliasSamplerGen != st.samplerBindGen || st.computeAliasImageGen != st.imageBindGen || !aliasFormatsCurrent(st, st.computeAliasVariant)) {
+            st.computeAliasVariant = scanAliases(st, prog, map);
+            st.computeAliasSamplerGen = st.samplerBindGen;
+            st.computeAliasImageGen = st.imageBindGen;
+        }
+        final ShaderManager.ComputeAliasVariant v = st.computeAliasVariant;
+        return v != null && v.pipeline != 0 ? v : null;
+    }
+
+    private boolean aliasFormatsCurrent(ContextState st, ShaderManager.ComputeAliasVariant v) {
+        if (v == null) return true;
+        for (int j = 0; j < v.formatByImage.length; j++) {
+            if (v.formatByImage[j] == 0) continue;
+            final ResourceManager.TextureMeta meta = resourceManager.getTextureMeta(st.boundStorageTextureByUnit[st.computeAliasImageUnits[j]]);
+            if (meta == null || meta.glFormat() != v.formatByImage[j]) return false;
+        }
+        return true;
+    }
+
+    private ShaderManager.ComputeAliasVariant scanAliases(ContextState st, ShaderManager.ProgramObject prog, ShaderManager.ComputeBindingMap map) {
+        st.computeAliasMap = map;
+        final int[] samplerSlots = map.samplerGlSlots();
+        final int[] imageSlots = map.rwStorageTextureGlSlots();
+        final int[] imageBySampler = st.computeAliasImageBySampler;
+        final int[] formatByImage = st.computeAliasFormatByImage;
+        final int[] imageUnits = st.computeAliasImageUnits;
+        if (samplerSlots.length == 0 || imageSlots.length == 0 || samplerSlots.length > imageBySampler.length || imageSlots.length > imageUnits.length) return null;
+        for (int j = 0; j < imageSlots.length; j++) {
+            final int unit = resolveUnit(prog.imageTextureUnits, map.rwStorageTextureNames(), j, imageSlots[j]);
+            imageUnits[j] = unit >= 0 && unit < ContextState.MAX_IMAGE_UNITS ? unit : -1;
+            formatByImage[j] = 0;
+        }
+        boolean any = false;
+        for (int i = 0; i < samplerSlots.length; i++) {
+            imageBySampler[i] = -1;
+            final int texGlId = samplerTexture(st, prog, map, i);
+            if (texGlId == 0) continue;
+            for (int j = 0; j < imageSlots.length; j++) {
+                final int unit = imageUnits[j];
+                if (unit < 0 || st.boundStorageTextureByUnit[unit] != texGlId) continue;
+                final ResourceManager.TextureMeta meta = resourceManager.getTextureMeta(texGlId);
+                if (meta == null) {
+                    st.computeAliasMap = null;
+                    break;
+                }
+                if (st.boundStorageTextureLevel[unit] != 0) {
+                    shaderManager.warnComputeAlias(st.boundProgram, map, i, "it binds the image at mip level " + st.boundStorageTextureLevel[unit]);
+                    break;
+                }
+                imageBySampler[i] = j;
+                formatByImage[j] = meta.glFormat();
+                any = true;
+                break;
+            }
+        }
+        return any ? shaderManager.getOrBuildComputeAliasVariant(st.boundProgram, prog, imageBySampler, samplerSlots.length, formatByImage, imageSlots.length) : null;
+    }
+
+    private long beginComputePass(ContextState st, ShaderManager.ProgramObject prog, ShaderManager.ComputeAliasVariant variant, boolean cycleRwBuffers, boolean bindRoBuffers) {
+        final ShaderManager.ComputeBindingMap map = variant != null ? variant.bindingMap : prog.computeBindingMap;
+        promoteSamplers(st, prog, map);
 
         frameManager.endRenderPassIfActive(FrameManager.PASS_END_COMPUTE);
         frameManager.endCopyPassIfActive();
@@ -227,7 +329,6 @@ public final class ComputeBinder implements ComputeDispatchSink {
             return 0;
         }
 
-        final ShaderManager.ComputeBindingMap map = prog.computeBindingMap;
         final int[] samplerSlots = map.samplerGlSlots();
         final int[] rwTexSlots = map.rwStorageTextureGlSlots();
         final int[] roBufSlots = map.roSsboGlSlots();
@@ -269,7 +370,7 @@ public final class ComputeBinder implements ComputeDispatchSink {
             }
             pushComputeUboData(st, cb, prog, uboSlots);
 
-            SDL_BindGPUComputePipeline(pass, prog.sdlComputePipeline);
+            SDL_BindGPUComputePipeline(pass, variant != null ? variant.pipeline : prog.sdlComputePipeline);
             return pass;
         }
     }

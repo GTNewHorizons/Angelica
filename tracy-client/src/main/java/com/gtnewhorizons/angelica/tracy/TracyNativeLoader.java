@@ -1,19 +1,15 @@
 package com.gtnewhorizons.angelica.tracy;
 
 import com.gtnewhorizons.angelica.config.SystemProperties;
+import com.gtnewhorizons.angelica.glsm.backend.NativeExtract;
 import me.eigenraven.lwjgl3ify.api.Lwjgl3Aware;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.lwjgl.system.APIUtil;
 import org.lwjgl.system.SharedLibrary;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
-import java.util.Arrays;
 
 @Lwjgl3Aware
 final class TracyNativeLoader {
@@ -49,28 +45,10 @@ final class TracyNativeLoader {
         };
         final String resource = "/natives/tracy/" + TRACY_VERSION + "/" + platform + "/" + libName;
 
-        final byte[] lib;
-        try (InputStream in = TracyNativeLoader.class.getResourceAsStream(resource)) {
-            if (in == null) {
-                LOGGER.warn("Tracy: native resource {} not present in jar", resource);
-                return null;
-            }
-            lib = readAll(in);
-        } catch (IOException e) {
-            LOGGER.warn("Tracy: failed reading native resource {}: {}", resource, e.toString());
-            return null;
-        }
-
         final String ext = libName.substring(libName.lastIndexOf('.') + 1);
-        final File dir = new File(SystemProperties.TRACY_DIR);
-        final File target = new File(dir, "lib" + baseName + "-" + TRACY_VERSION + "-" + platform + "." + ext);
+        final File target = new File(SystemProperties.TRACY_DIR, "lib" + baseName + "-" + TRACY_VERSION + "-" + platform + "." + ext);
         try {
-            if (!target.isFile() || target.length() != lib.length || !Arrays.equals(Files.readAllBytes(target.toPath()), lib)) {
-                if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("cannot create " + dir);
-                final File tmp = File.createTempFile("lib" + baseName, "." + ext, dir);
-                Files.write(tmp.toPath(), lib);
-                Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            }
+            NativeExtract.extractIfChanged(TracyNativeLoader.class, resource, target);
         } catch (IOException e) {
             LOGGER.warn("Tracy: failed extracting native to {}: {}", target, e.toString());
             return null;
@@ -82,13 +60,5 @@ final class TracyNativeLoader {
             LOGGER.warn("Tracy: failed loading {}: {}", target, t.toString());
             return null;
         }
-    }
-
-    private static byte[] readAll(InputStream in) throws IOException {
-        final ByteArrayOutputStream out = new ByteArrayOutputStream(1 << 20);
-        final byte[] buf = new byte[16384];
-        int n;
-        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-        return out.toByteArray();
     }
 }

@@ -274,14 +274,16 @@ class RwImageStoreExtractorTest {
         "}",
         "");
 
-    @Test void nonWriteonlyImage_stripsFromRaster() {
+    @Test void nonWriteonlyImage_rasterKeepsReadonlyLoads() {
         final var result = RwImageStoreExtractor.tryExtract(NON_WRITEONLY_PREPARE_VSH, PatchShaderType.VERTEX, "prepare");
         assertNotNull(result);
         assertEquals(RwImageStoreExtractor.RwExtractMode.COMPOSITE_VSH, result.mode(), "no chunk attrs -> composite-vsh");
         final String r = result.strippedSource();
-        assertFalse(r.contains("iimage2D"), "raster must have no iimage2D decl\n\n" + r);
+        assertTrue(r.contains("layout(r32i) readonly uniform iimage2D endcrystal_img;"), "raster keeps a readonly binding for its loads\n\n" + r);
+        assertTrue(r.contains("imageLoad(endcrystal_img, ivec2(0, 0))"), "raster keeps the load\n\n" + r);
+        assertFalse(r.contains("ivec4(0)"), "the load must not become a zero literal\n\n" + r);
         assertFalse(r.contains("imageStore("), "raster must have no imageStore call");
-        assertTrue(r.contains("ivec4(0)"), "imageLoad must be replaced by ivec4(0)\n\n" + r);
+        assertTrue(result.computeSource().contains("imageStore"), result.computeSource());
     }
 
     private static final String COMPOSITE_VSH = String.join("\n",

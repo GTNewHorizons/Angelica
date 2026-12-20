@@ -84,6 +84,7 @@ dependencies {
     }
     testImplementation(libs.celeritas.common) { isTransitive = false }
     testImplementation(libs.lwjgl3.opengl)
+    testImplementation(libs.lwjgl3.vulkan)
     // GL.<clinit> loads liblwjgl_opengl.so. Test scope only: a root-level runtimeOnly collides with lwjgl3Bindings.
     testRuntimeOnly(libs.lwjgl3.opengl) { artifact { classifier = lwjglNatives } }
     testRuntimeOnly(libs.junit.platform.launcher)

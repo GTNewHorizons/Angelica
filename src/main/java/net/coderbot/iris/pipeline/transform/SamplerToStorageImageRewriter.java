@@ -1,15 +1,16 @@
 package net.coderbot.iris.pipeline.transform;
 
 import net.coderbot.iris.gl.image.ImageInformation;
-import com.gtnewhorizons.angelica.glsm.GlslTransformUtils;
 import com.gtnewhorizons.angelica.glsm.backend.BackendManager;
 import com.gtnewhorizons.angelica.glsm.texture.InternalTextureFormat;
+import com.gtnewhorizons.angelica.glsm.texture.StorageImageReads;
 import net.coderbot.iris.pipeline.transform.parameter.Parameters;
 import org.taumc.glsl.ShaderParser;
 import org.taumc.glsl.Transformer;
 import org.taumc.glsl.grammar.GLSLLexer;
 import org.taumc.glsl.grammar.GLSLParser;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -73,17 +74,67 @@ public final class SamplerToStorageImageRewriter {
             : lexerTypeForUSampler(c.dim);
         if (expectedType == 0) return;
 
+        final String imageType = (c.signedInt ? "iimage" : "uimage") + c.dim + "D";
         for (Transformer t : trees.values()) {
             if (t == null) continue;
             if (t.findType(c.samplerName) != expectedType) continue;
-            if (t.findType(c.imageName) != 0) continue;
+            final String declaration;
+            if (t.findType(c.imageName) == 0) {
+                declaration = "layout(" + c.layoutQualifier + ") readonly uniform " + imageType + " " + c.imageName + ";";
+            } else {
+                declaration = readableDeclaration(t, c, imageType);
+                if (declaration == null) continue;
+                t.removeVariable(c.imageName);
+            }
             t.removeVariable(c.samplerName);
-            final String imageType = (c.signedInt ? "iimage" : "uimage") + c.dim + "D";
             t.variable = null;
-            t.injectVariable("layout(" + c.layoutQualifier + ") readonly uniform " + imageType + " " + c.imageName + ";");
+            t.injectVariable(declaration);
             t.rename(c.samplerName, c.imageName);
             rewriteTexelFetchToImageLoad(t, c.imageName);
         }
+    }
+
+    private static String readableDeclaration(Transformer t, Candidate c, String imageType) {
+        final String[] out = new String[1];
+        t.mutateTree(tree -> {
+            boolean written = false;
+            for (GLSLParser.Postfix_expressionContext expr : GlslAstHelpers.collectAll(tree, GLSLParser.Postfix_expressionContext.class)) {
+                final String fname = GlslAstHelpers.extractCallName(expr);
+                if (fname != null && RwImageStoreExtractor.RW_CALLS.contains(fname) && c.imageName.equals(GlslAstHelpers.firstArgIdentifier(expr))) written = true;
+            }
+            for (GLSLParser.Single_declarationContext decl : GlslAstHelpers.collectAll(tree, GLSLParser.Single_declarationContext.class)) {
+                final GLSLParser.Typeless_declarationContext td = decl.typeless_declaration();
+                if (td == null || td.IDENTIFIER() == null || !c.imageName.equals(td.IDENTIFIER().getText())) continue;
+                final GLSLParser.Fully_specified_typeContext fst = decl.fully_specified_type();
+                if (td.array_specifier() != null || fst.type_specifier().array_specifier() != null || !imageType.equals(fst.type_specifier().getText())) return;
+                final List<String> qualifiers = new ArrayList<>();
+                boolean format = StorageImageReads.formatQualifier(fst.type_qualifier()) != null;
+                boolean hasReadonly = false;
+                int uniformAt = -1;
+                if (fst.type_qualifier() != null) {
+                    for (GLSLParser.Single_type_qualifierContext q : fst.type_qualifier().single_type_qualifier()) {
+                        final GLSLParser.Storage_qualifierContext storage = q.storage_qualifier();
+                        if (storage != null && storage.WRITEONLY() != null) continue;
+                        if (storage != null && storage.READONLY() != null) hasReadonly = true;
+                        if (storage != null && storage.UNIFORM() != null && uniformAt < 0) uniformAt = qualifiers.size();
+                        if (!format && q.layout_qualifier() != null) {
+                            qualifiers.add("layout(" + c.layoutQualifier + ", " + q.layout_qualifier().layout_qualifier_id_list().getText() + ")");
+                            format = true;
+                        } else {
+                            qualifiers.add(q.getText());
+                        }
+                    }
+                }
+                if (!format) {
+                    qualifiers.add(0, "layout(" + c.layoutQualifier + ")");
+                    if (uniformAt >= 0) uniformAt++;
+                }
+                if (!written && !hasReadonly) qualifiers.add(uniformAt >= 0 ? uniformAt : qualifiers.size(), "readonly");
+                out[0] = String.join(" ", qualifiers) + " " + imageType + " " + c.imageName + ";";
+                return;
+            }
+        });
+        return out[0];
     }
 
     private static int lexerTypeForUSampler(int dim) {
@@ -104,17 +155,6 @@ public final class SamplerToStorageImageRewriter {
         };
     }
 
-    private static final Set<String> FILTERED_CALL_NAMES = buildFilteredCallNames();
-
-    private static Set<String> buildFilteredCallNames() {
-        final Set<String> modernNames = new HashSet<>(Set.of("texture", "textureLod", "textureGrad", "textureProj", "textureGather", "textureOffset", "textureProjLod"));
-        final Set<String> names = new HashSet<>(modernNames);
-        GlslTransformUtils.TEXTURE_RENAMES.forEach((legacy, modern) -> {
-            if (modernNames.contains(modern)) names.add(legacy);
-        });
-        return Set.copyOf(names);
-    }
-
     private static Set<String> collectFilteredSamplers(Map<PatchShaderType, Transformer> trees, Set<String> samplerNames) {
         final Set<String> filtered = new HashSet<>();
         if (samplerNames.isEmpty()) return filtered;
@@ -124,18 +164,12 @@ public final class SamplerToStorageImageRewriter {
                 for (GLSLParser.Postfix_expressionContext expr : GlslAstHelpers.collectAll(tree, GLSLParser.Postfix_expressionContext.class)) {
                     final String fname = GlslAstHelpers.extractCallName(expr);
                     if (fname == null) continue;
-                    if (!isFilteredCallName(fname)) continue;
                     final String first = GlslAstHelpers.firstArgIdentifier(expr);
-                    if (samplerNames.contains(first)) filtered.add(first);
+                    if (samplerNames.contains(first) && !StorageImageReads.isLevelZeroRead(fname, GlslAstHelpers.argsOf(expr))) filtered.add(first);
                 }
             });
         }
         return filtered;
-    }
-
-    private static boolean isFilteredCallName(String fname) {
-        for (String n : FILTERED_CALL_NAMES) if (n.equals(fname)) return true;
-        return false;
     }
 
     private static void rewriteTexelFetchToImageLoad(Transformer transformer, String imageName) {
@@ -143,11 +177,11 @@ public final class SamplerToStorageImageRewriter {
             final List<GLSLParser.Postfix_expressionContext> all = GlslAstHelpers.collectAll(tree, GLSLParser.Postfix_expressionContext.class);
             for (GLSLParser.Postfix_expressionContext expr : all) {
                 final String fname = GlslAstHelpers.extractCallName(expr);
-                if (!"texelFetch".equals(fname)) continue;
+                if (!"texelFetch".equals(fname) && !"textureSize".equals(fname)) continue;
                 if (!GlslAstHelpers.firstArgIdentifier(expr).equals(imageName)) continue;
                 final String secondArg = GlslAstHelpers.secondArgText(expr);
                 if (secondArg == null) continue;
-                final String replacement = "imageLoad(" + imageName + ", " + secondArg + ")";
+                final String replacement = "texelFetch".equals(fname) ? "imageLoad(" + imageName + ", " + secondArg + ")" : "imageSize(" + imageName + ")";
                 final GLSLParser.Postfix_expressionContext parsed = ShaderParser.parseSnippet(replacement, GLSLParser::postfix_expression);
                 GlslAstHelpers.replaceNode(expr, parsed);
             }

@@ -33,7 +33,7 @@ Optional, OpenGL is the default
 * Vulkan, Metal (macOS) and Direct3D 12 (Windows) through SDL3
 * Needs [LWJGL3ify](https://github.com/GTNewHorizons/lwjgl3ify/releases/) 3.0.25+
 * Falls back to OpenGL when no device can be created
-* Vulkan on macOS via MoltenVK from the optional `angelica-moltenvk` jar
+* Vulkan on macOS via KosmicKrisp (macOS 26+, Apple Silicon) or MoltenVK, from the optional `angelica-kosmickrisp` or `angelica-moltenvk` jar
 
 ## Core Profile
 Targets GL 3.3+ core profile
@@ -76,7 +76,7 @@ Targets GL 3.3+ core profile
 
 # Building
 * `./gradlew build`, `./gradlew test`
-* Subprojects: `glsm` (state manager, FFP emulation, backends), `lwjgl3-backend`, `sdl-gpu`, `tracy-client`, `moltenvk`
+* Subprojects: `glsm` (state manager, FFP emulation, backends), `lwjgl3-backend`, `sdl-gpu`, `tracy-client`, `moltenvk`, `kosmickrisp`
 * Read the [AI policy](AI_POLICY.md) before opening a PR
 
 # Credits

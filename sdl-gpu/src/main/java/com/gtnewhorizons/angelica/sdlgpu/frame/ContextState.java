@@ -297,6 +297,7 @@ public final class ContextState {
     public final int[] boundStorageTextureLayer = new int[MAX_IMAGE_UNITS];
     public final int[] boundStorageTextureAccess = new int[MAX_IMAGE_UNITS];
     public final int[] boundStorageTextureFormat = new int[MAX_IMAGE_UNITS];
+    public int imageBindGen;
     public final int[] boundTextures = new int[32];
     public final int[] boundBufferTextures = new int[32];
     public int boundTextureBuffer;
@@ -314,6 +315,14 @@ public final class ContextState {
     public final long[] computeBatchRwBufs = new long[MAX_INDEXED_BUFFERS];
     public final long[] computeBatchRwTexs = new long[MAX_IMAGE_UNITS];
     public final int[] computeBatchRwTexLevels = new int[MAX_IMAGE_UNITS];
+    public ShaderManager.ComputeAliasVariant computeBatchVariant;
+    public ShaderManager.ComputeBindingMap computeAliasMap;
+    public int computeAliasSamplerGen;
+    public int computeAliasImageGen;
+    public ShaderManager.ComputeAliasVariant computeAliasVariant;
+    public final int[] computeAliasImageUnits = new int[MAX_IMAGE_UNITS];
+    public final int[] computeAliasImageBySampler = new int[boundTextures.length];
+    public final int[] computeAliasFormatByImage = new int[MAX_IMAGE_UNITS];
 
     public final MappedRange mappingScratch = new MappedRange();
 
@@ -447,6 +456,8 @@ public final class ContextState {
         lastAppliedSamplerCb = 0;
         lastFragSamplerProgram = 0;
         lastFragSamplerVariant = null;
+        computeAliasVariant = null;
+        computeAliasMap = null;
         lastVertSamplerProgram = 0;
         lastAppliedStorageTexBindGen = -1;
         lastAppliedStorageTexProgram = 0;

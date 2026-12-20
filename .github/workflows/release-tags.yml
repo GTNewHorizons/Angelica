@@ -3,7 +3,7 @@ name: Release tagged build
 
 on:
   push:
-    tags: [ '*', '!tracy-v*', '!moltenvk-v*' ]
+    tags: [ '*', '!tracy-v*', '!moltenvk-v*', '!kosmickrisp-v*' ]
 
 permissions:
   contents: write

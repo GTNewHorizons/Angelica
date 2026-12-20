@@ -8,12 +8,14 @@ public final class BackendOptions {
     private static String configDriver = "";
     private static int configGlVersion;
     private static boolean configPrecisePosition = true;
+    private static MacVulkanDriver.Driver configMacVulkanDriver;
 
     private BackendOptions() {}
 
-    public static void latch(boolean sdlGpu, String driver, int glVersion, boolean precisePosition) {
+    public static void latch(boolean sdlGpu, String driver, MacVulkanDriver.Driver macVulkanDriver, int glVersion, boolean precisePosition) {
         configSdlGpu = sdlGpu;
         configDriver = driver;
+        configMacVulkanDriver = macVulkanDriver;
         configGlVersion = glVersion;
         configPrecisePosition = precisePosition;
     }
@@ -40,6 +42,10 @@ public final class BackendOptions {
 
     public static int configGlVersion() {
         return configGlVersion;
+    }
+
+    public static MacVulkanDriver.Driver configMacVulkanDriver() {
+        return configMacVulkanDriver;
     }
 
     public static boolean precisePosition() {

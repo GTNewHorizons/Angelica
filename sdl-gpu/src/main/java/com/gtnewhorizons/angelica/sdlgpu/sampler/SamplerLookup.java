@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.sdlgpu.sampler;
 
+import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
 import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 
@@ -18,12 +19,27 @@ public final class SamplerLookup {
         return fragment ? prog.fragmentMovedSamplerUnits : prog.vertexMovedSamplerUnits;
     }
 
+    public static int imageSlotUnit(ShaderManager.ProgramObject prog, boolean fragment, int slot) {
+        if ((fragment ? prog.fragmentImageIsMovedSampler : prog.vertexImageIsMovedSampler)[slot]) return movedSamplerUnits(prog, fragment)[slot];
+        refresh(prog);
+        return (fragment ? prog.fragmentImageUnits : prog.vertexImageUnits)[slot];
+    }
+
+    public static int imageSlotTexture(ContextState st, ShaderManager.ProgramObject prog, boolean fragment, int slot) {
+        if ((fragment ? prog.fragmentImageIsMovedSampler : prog.vertexImageIsMovedSampler)[slot]) return st.boundTexture(movedSamplerUnits(prog, fragment)[slot]);
+        refresh(prog);
+        final int unit = (fragment ? prog.fragmentImageUnits : prog.vertexImageUnits)[slot];
+        return unit >= 0 && unit < ContextState.MAX_IMAGE_UNITS ? st.boundStorageTextureByUnit[unit] : 0;
+    }
+
     private static void refresh(ShaderManager.ProgramObject prog) {
         if (!prog.samplerUnitsDirty) return;
         prog.vertexSamplerUnits = resolveStage(prog.vertexSamplerNames, prog.samplerTextureUnits, prog.vertexResources.numSamplers());
         prog.fragmentSamplerUnits = resolveStage(prog.fragmentSamplerNames, prog.samplerTextureUnits, prog.fragmentResources.numSamplers());
         prog.vertexMovedSamplerUnits = resolveMoved(prog.vertexImageNames, prog.vertexMovedSamplerRead, prog.samplerTextureUnits);
         prog.fragmentMovedSamplerUnits = resolveMoved(prog.fragmentImageNames, prog.fragmentMovedSamplerRead, prog.samplerTextureUnits);
+        prog.vertexImageUnits = resolveImages(prog.vertexImageNames, prog.vertexImageIsMovedSampler, prog.imageTextureUnits);
+        prog.fragmentImageUnits = resolveImages(prog.fragmentImageNames, prog.fragmentImageIsMovedSampler, prog.imageTextureUnits);
         prog.samplerUnitsDirty = false;
         prog.samplerUnitsGeneration++;
     }
@@ -43,6 +59,13 @@ public final class SamplerLookup {
         for (int i = 0; i < units.length; i++) {
             units[i] = read[i] ? getSamplerTextureUnit(imageNames, textureUnits, i) : -1;
         }
+        return units;
+    }
+
+    private static int[] resolveImages(List<String> imageNames, boolean[] moved, Object2IntMap<String> imageUnits) {
+        if (imageNames.isEmpty()) return ShaderManager.ProgramObject.EMPTY_UNITS;
+        final int[] units = new int[imageNames.size()];
+        for (int i = 0; i < units.length; i++) units[i] = moved[i] ? -1 : imageUnits.getInt(imageNames.get(i));
         return units;
     }
 
