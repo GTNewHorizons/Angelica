@@ -9,7 +9,6 @@ import com.gtnewhorizons.angelica.config.SdlGpuDriver;
 import com.gtnewhorizons.angelica.config.SystemProperties;
 import com.gtnewhorizons.angelica.glsm.GLStateManager;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
-import com.gtnewhorizons.angelica.glsm.backend.BackendManager;
 import com.gtnewhorizons.angelica.glsm.backend.BackendOptions;
 import com.gtnewhorizons.angelica.glsm.backend.BackendStartGuard;
 import com.gtnewhorizons.angelica.glsm.backend.MacVulkanDriver;
@@ -188,14 +187,14 @@ public class RendererOptionPages {
                 return restartLabel;
             }
             if (BackendStartGuard.tripped() && !AngelicaConfig.sdlGpuConfigured()) return resetLabel;
-            if (BackendOptions.sdlGpuRequested() && !BackendManager.RENDER_BACKEND.isSDLGPU()) return failedLabel;
+            if (BackendOptions.sdlGpuRequested() && RenderSystem.isOpenGL()) return failedLabel;
             return SystemProperties.SDL_GPU_OVERRIDE != null || SystemProperties.SDL_GPU_DRIVER_OVERRIDE != null ? forcedLabel : activeLabel;
         };
     }
 
     private static String activeLabel() {
         final String name = GLStateManager.getRenderBackendName();
-        return BackendManager.RENDER_BACKEND.isSDLGPU() ? name : name + " " + RenderSystem.getGlMajor() + "." + RenderSystem.getGlMinor();
+        return RenderSystem.isOpenGL() ? name + " " + RenderSystem.getGlMajor() + "." + RenderSystem.getGlMinor() : name;
     }
 
     static String overrideTooltip(String base, String flag, boolean overridden) {

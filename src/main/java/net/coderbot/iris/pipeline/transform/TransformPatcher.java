@@ -3,7 +3,6 @@ package net.coderbot.iris.pipeline.transform;
 import com.gtnewhorizons.angelica.glsm.CompatShaderTransformer;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
 import java.util.EnumMap;
-import com.gtnewhorizons.angelica.glsm.backend.BackendManager;
 import com.gtnewhorizons.angelica.glsm.ffp.Instancing;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMHooks;
 import com.gtnewhorizons.angelica.glsm.hooks.ShaderTransformPostProcessor;
@@ -121,7 +120,7 @@ public class TransformPatcher {
             }
         }
 
-        if (result != null && BackendManager.RENDER_BACKEND.isSDLGPU()) {
+        if (result != null && RenderSystem.requiresSpirvShaders()) {
             final ShaderTransformPostProcessor processor = GLSMHooks.postTransformProcessor;
             if (processor != null) {
                 for (Map.Entry<PatchShaderType, String> entry : result.entrySet()) {
@@ -204,7 +203,7 @@ public class TransformPatcher {
         final EnumMap<PatchShaderType, ShaderTransformer.StageArtifact> artifacts = new EnumMap<>(PatchShaderType.class);
         Map<PatchShaderType, String> result = ShaderTransformer.transformCompute(compute, new ComputeParameters(Patch.COMPUTE, stage, textureMap), artifacts);
         final String transformed = result != null ? result.get(PatchShaderType.COMPUTE) : null;
-        if (transformed != null && BackendManager.RENDER_BACKEND.isSDLGPU()) {
+        if (transformed != null && RenderSystem.requiresSpirvShaders()) {
             final ShaderTransformPostProcessor processor = GLSMHooks.postTransformProcessor;
             if (processor != null) {
                 final ShaderTransformer.StageArtifact art = artifacts.get(PatchShaderType.COMPUTE);

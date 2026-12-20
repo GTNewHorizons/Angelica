@@ -1,7 +1,7 @@
 package net.coderbot.iris.pipeline.transform;
 
 import net.coderbot.iris.gl.image.ImageInformation;
-import com.gtnewhorizons.angelica.glsm.backend.BackendManager;
+import com.gtnewhorizons.angelica.glsm.RenderSystem;
 import com.gtnewhorizons.angelica.glsm.texture.InternalTextureFormat;
 import com.gtnewhorizons.angelica.glsm.texture.StorageImageReads;
 import net.coderbot.iris.pipeline.transform.parameter.Parameters;
@@ -34,7 +34,7 @@ public final class SamplerToStorageImageRewriter {
 
     /** SDL_GPU forbids sampler usage on integer formats */
     public static Set<Candidate> buildCandidates(Iterable<ImageInformation> infos) {
-        if (!BackendManager.RENDER_BACKEND.isSDLGPU()) return Set.of();
+        if (RenderSystem.supportsIntegerTextureSampling()) return Set.of();
         final HashSet<Candidate> out = new HashSet<>();
         for (ImageInformation info : infos) {
             if (info.samplerName() == null || info.samplerName().isEmpty()) continue;

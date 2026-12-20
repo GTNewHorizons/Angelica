@@ -247,7 +247,7 @@ public class ShaderTransformer {
         final ShaderDiskCache.Key k = ShaderDiskCache.key("iris-transform").str(patch.name());
         parameters.appendDiskKey(k);
         k.i(RenderSystem.getMaxGlslVersion()).b(RenderSystem.supportsSSBO()).b(RenderSystem.supportsImageLoadStore())
-            .b(RenderSystem.isGLES()).b(RenderSystem.isClipDistanceEmulated()).b(BackendManager.RENDER_BACKEND.isSDLGPU()).b(BackendManager.RENDER_BACKEND.supportsComputeImageAtomics()).str(RwImageStoreExtractor.atomicCustomImagesKey())
+            .b(RenderSystem.isGLES()).b(RenderSystem.isClipDistanceEmulated()).b(RenderSystem.requiresSamplerAliasDedup()).b(RenderSystem.requiresLocalZeroInit()).b(RenderSystem.supportsGraphicsStageStorageWrites()).b(BackendManager.RENDER_BACKEND.supportsComputeImageAtomics()).str(RwImageStoreExtractor.atomicCustomImagesKey())
             .i(maxSupportedHoistVersion);
         if (enabledRequirements == null) {
             k.i(-1);
@@ -438,7 +438,7 @@ public class ShaderTransformer {
         if (canEmitImageOps()) {
             SamplerToStorageImageRewriter.transformGrouped(computeTypes, parameters);
         }
-        if (BackendManager.RENDER_BACKEND.isSDLGPU()) {
+        if (RenderSystem.requiresLocalZeroInit()) {
             LocalZeroInitTransformer.transformGrouped(computeTypes);
         }
 
@@ -538,13 +538,13 @@ public class ShaderTransformer {
             prepatched.put(type, new StageHeader(versionInt, extensions.isEmpty() ? "" : "\n" + extensions));
         }
         CompatibilityTransformer.transformGrouped(types, parameters);
-        if (BackendManager.RENDER_BACKEND.isSDLGPU()) {
+        if (RenderSystem.requiresSamplerAliasDedup()) {
             SamplerAliasDeduplicator.transformGrouped(types, parameters);
         }
         if (canEmitImageOps()) {
             SamplerToStorageImageRewriter.transformGrouped(types, parameters);
         }
-        if (BackendManager.RENDER_BACKEND.isSDLGPU()) {
+        if (RenderSystem.requiresLocalZeroInit()) {
             LocalZeroInitTransformer.transformGrouped(types);
         }
         for (var entry : types.entrySet()) {
@@ -575,7 +575,7 @@ public class ShaderTransformer {
                 artifactsOut.put(shaderType, new StageArtifact(treeHolder[0], formattedShader.length() - printedBody.length()));
             }
         }
-        if (BackendManager.RENDER_BACKEND.isSDLGPU()) extractRwImageStores(result, patchType, artifactsOut, RwImageStoreExtractor::supportsAtomics);
+        if (!RenderSystem.supportsGraphicsStageStorageWrites()) extractRwImageStores(result, patchType, artifactsOut, RwImageStoreExtractor::supportsAtomics);
         watch.stop();
         Iris.logger.info("[Load #{}] Transformed shader for {} in {}", Iris.getShaderPackLoadId(), patchType.name(), watch);
         return result;

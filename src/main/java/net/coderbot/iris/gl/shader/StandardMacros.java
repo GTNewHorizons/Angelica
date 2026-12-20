@@ -16,7 +16,6 @@ import net.coderbot.iris.texture.format.TextureFormatLoader;
 import net.coderbot.iris.uniforms.VanillaBiomeList;
 import com.gtnewhorizons.angelica.glsm.GLSMQueries;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
-import com.gtnewhorizons.angelica.glsm.backend.BackendManager;
 import org.lwjgl.LWJGLUtil;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL20;
@@ -91,8 +90,8 @@ public class StandardMacros {
 			define(standardDefines, "IRIS_PARTICLE_PROPERTIES_SUPPORT");
 			define(standardDefines, "MAX_COLOR_BUFFERS", String.valueOf(IrisLimits.MAX_COLOR_BUFFERS));
 		}
-		if (BackendManager.RENDER_BACKEND.isSDLGPU()) {
-			define(standardDefines, "IS_ANGELICA_SDLGPU");
+		for (String macro : RenderSystem.shaderPackMacros()) {
+			define(standardDefines, macro);
 		}
 
 		if (DHCompat.hasRenderingEnabled()) {
@@ -202,7 +201,7 @@ public class StandardMacros {
 	 */
 	public static String getOsString() {
         // Force MC_OS_LINUX under SDL_GPU on Mac to avoid shaderpack gates!
-        if (BackendManager.RENDER_BACKEND.isSDLGPU() && LWJGLUtil.getPlatform() == LWJGLUtil.PLATFORM_MACOSX) {
+        if (RenderSystem.hidesMacOsFromShaderPacks() && LWJGLUtil.getPlatform() == LWJGLUtil.PLATFORM_MACOSX) {
             return "MC_OS_LINUX";
         }
         return switch (LWJGLUtil.getPlatform()) {

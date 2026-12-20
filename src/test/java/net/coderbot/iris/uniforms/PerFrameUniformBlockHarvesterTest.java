@@ -77,7 +77,7 @@ class PerFrameUniformBlockHarvesterTest {
 
     @Test
     void noBlockIsHarvestedOffTheSdlBackend() {
-        assertFalse(BackendManager.RENDER_BACKEND.isSDLGPU(), "test backend must not be SDL-GPU for this guard to mean anything");
+        assertFalse(BackendManager.RENDER_BACKEND.wantsPerFrameUniformBlocks(), "test backend must not want per-frame uniform blocks for this guard to mean anything");
         GLSMHooks.perFrameUniformBlock = new PerFrameUniformBlock(List.of());
         GLSMHooks.perPassUniformBlock = new PerFrameUniformBlock(List.of());
         PerFrameUniformBlockHarvester.harvest(null);

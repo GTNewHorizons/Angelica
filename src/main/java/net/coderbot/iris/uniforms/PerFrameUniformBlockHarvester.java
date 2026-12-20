@@ -1,6 +1,6 @@
 package net.coderbot.iris.uniforms;
 
-import com.gtnewhorizons.angelica.glsm.backend.BackendManager;
+import com.gtnewhorizons.angelica.glsm.RenderSystem;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMHooks;
 import com.gtnewhorizons.angelica.glsm.hooks.PerFrameUniformBlock;
 import com.gtnewhorizons.angelica.glsm.hooks.PerFrameUniformBlock.Member;
@@ -26,7 +26,7 @@ public final class PerFrameUniformBlockHarvester {
     }
 
     public static void harvest(ProgramSet programs) {
-        if (!BackendManager.RENDER_BACKEND.isSDLGPU()) {
+        if (!RenderSystem.wantsPerFrameUniformBlocks()) {
             clear();
             return;
         }

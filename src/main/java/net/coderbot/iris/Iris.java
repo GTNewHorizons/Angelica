@@ -6,7 +6,6 @@ import com.gtnewhorizons.angelica.Tags;
 import com.gtnewhorizons.angelica.config.AngelicaConfig;
 import com.gtnewhorizons.angelica.debug.screen.DebugScreen;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
-import com.gtnewhorizons.angelica.glsm.backend.BackendManager;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMHooks;
 import com.gtnewhorizons.angelica.glsm.shader.GlslVulkanPreprocess;
 import com.gtnewhorizons.angelica.glsm.shader.ProgramBinaryCache;
@@ -175,7 +174,7 @@ public class Iris {
                 TransformPatcher.clearCache();
                 ShaderTransformer.clearCache();
                 GlslVulkanPreprocess.clearCache();
-                if (RenderSystem.isGLES() || BackendManager.RENDER_BACKEND.isSDLGPU()) SpirvCompiler.clearCache();
+                if (RenderSystem.isGLES() || RenderSystem.requiresSpirvShaders()) SpirvCompiler.clearCache();
                 SDLGPUGate.clearShaderPrewarmCache();
             });
         }
@@ -428,7 +427,7 @@ public class Iris {
         final ShaderPack pack = currentPack;
         if (pack == null) return;
         try {
-            if (BackendManager.RENDER_BACKEND.isSDLGPU()) {
+            if (RenderSystem.requiresSpirvShaders()) {
                 IrisGLSMBridge.installPostTransformHook();
             }
             final String dimensionName = lastDimensionName != null ? lastDimensionName : "Overworld";

@@ -10,7 +10,10 @@ import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL31;
 import org.lwjgl.opengl.GL43;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SDLGPUBufferQueryTest {
@@ -83,5 +86,22 @@ class SDLGPUBufferQueryTest {
         final SDLGPURenderBackend backend = new SDLGPURenderBackend();
         assertEquals(-1, backend.deviceLimit(GL11.GL_DRAW_BUFFER));
         assertEquals(-1, backend.deviceLimit(0x1234));
+    }
+
+    @Test
+    void capabilityOverridesDescribeSdlGpu() {
+        final SDLGPURenderBackend backend = new SDLGPURenderBackend();
+        assertTrue(backend.requiresSpirvShaders());
+        assertTrue(backend.requiresSamplerAliasDedup());
+        assertTrue(backend.requiresLocalZeroInit());
+        assertFalse(backend.supportsGraphicsStageStorageWrites());
+        assertFalse(backend.supportsIntegerTextureSampling());
+        assertTrue(backend.wantsPerFrameUniformBlocks());
+        assertFalse(backend.isOpenGL());
+        assertEquals(List.of("IS_ANGELICA_SDLGPU"), backend.shaderPackMacros());
+        assertTrue(backend.hidesMacOsFromShaderPacks());
+        assertTrue(backend.prefersUnorderedBufferWrites());
+        assertTrue(backend.bufferTexturesAreStorageBuffers());
+        assertFalse(backend.supportsOcclusionQueries());
     }
 }
