@@ -2,6 +2,7 @@ package com.gtnewhorizons.angelica.sdlgpu.sampler;
 
 import com.gtnewhorizons.angelica.sdlgpu.device.Device;
 import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
+import com.gtnewhorizons.angelica.sdlgpu.frame.FrameManager.FrameState;
 import com.gtnewhorizons.angelica.sdlgpu.resource.FormatMap;
 import com.gtnewhorizons.angelica.sdlgpu.resource.ResourceManager;
 import com.gtnewhorizons.angelica.sdlgpu.resource.TextureSamplerState;
@@ -91,6 +92,40 @@ public final class SamplerBinder {
 
             return SDL_CreateGPUSampler(device.getDevice(), ci);
         }
+    }
+
+    public boolean needsSamplerUsage(int glTexId) {
+        if (glTexId == 0 || !device.isVulkan()) return false;
+        final ResourceManager.TextureMeta meta = resourceManager.getTextureMeta(glTexId);
+        return meta != null && (meta.usage() & SDL_GPU_TEXTUREUSAGE_SAMPLER) == 0;
+    }
+
+    // Vulkan sampler descriptors need SAMPLER usage: recreate the texture with it
+    public boolean promoteToSampler(int glTexId) {
+        if (!needsSamplerUsage(glTexId)) return false;
+        final long before = resourceManager.getTextureHandle(glTexId);
+        return resourceManager.ensureTextureUsage(glTexId, SDL_GPU_TEXTUREUSAGE_SAMPLER) != before;
+    }
+
+    public boolean promoteTextures(int[] glTexIds) {
+        boolean promoted = false;
+        for (int glTexId : glTexIds) promoted |= promoteToSampler(glTexId);
+        return promoted;
+    }
+
+    public void promoteSampledTextures(ContextState st, FrameState f) {
+        if (!device.isVulkan() || st.boundProgram == 0) return;
+        if (f.renderPass != 0 && st.lastAppliedRenderPassGen == f.renderPassGeneration && st.boundProgram == st.lastAppliedSamplerProgram
+            && st.samplerBindGen == st.lastAppliedSamplerBindGen) return;
+        final ShaderManager.ProgramObject prog = st.boundProgramObj;
+        if (prog == null || !prog.linked) return;
+        if (promoteUnits(st, SamplerLookup.resolvedUnits(prog, false)) | promoteUnits(st, SamplerLookup.resolvedUnits(prog, true))) st.samplerBindGen++;
+    }
+
+    private boolean promoteUnits(ContextState st, int[] units) {
+        boolean promoted = false;
+        for (int unit : units) promoted |= promoteToSampler(st.boundTexture(unit));
+        return promoted;
     }
 
     public void bindSamplers(long renderPass, ContextState st, long bindCb) {

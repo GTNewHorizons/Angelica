@@ -1,6 +1,7 @@
 package com.gtnewhorizons.angelica.config;
 
 import com.gtnewhorizon.gtnhlib.config.Config;
+import com.gtnewhorizons.angelica.glsm.backend.MacVulkanDriver;
 import com.gtnewhorizons.angelica.rendering.culling.GpuCulling;
 import net.coderbot.iris.shadows.ShadowGraphGate;
 
@@ -522,10 +523,15 @@ public class AngelicaConfig {
     @Config.RequiresMcRestart
     public static RenderBackendChoice renderBackend;
 
-    @Config.Comment("SDL GPU driver: AUTO, VULKAN, METAL (macOS), D3D12 (Windows). Vulkan on macOS needs MoltenVK and uses Metal without it. -Dangelica.sdlgpu.driver overrides this.")
+    @Config.Comment("SDL GPU driver: AUTO, VULKAN, METAL (macOS), D3D12 (Windows). Vulkan on macOS falls back to Metal when it can't start. -Dangelica.sdlgpu.driver overrides this.")
     @Config.DefaultEnum("AUTO")
     @Config.RequiresMcRestart
     public static SdlGpuDriver sdlGpuDriver;
+
+    @Config.Comment("Vulkan driver on macOS: AUTO, KOSMICKRISP, MOLTENVK. AUTO uses KosmicKrisp on macOS 26+ with Apple Silicon, otherwise MoltenVK.")
+    @Config.DefaultEnum("AUTO")
+    @Config.RequiresMcRestart
+    public static MacVulkanDriverChoice macVulkanDriver;
 
     @Config.Comment("Fixes flickering overlays on SDL GPU. Disable if clouds or terrain look stretched.")
     @Config.DefaultBoolean(true)
@@ -619,6 +625,10 @@ public class AngelicaConfig {
 
     public static String sdlGpuDriverName() {
         return sdlGpuDriver == null ? "" : sdlGpuDriver.sdlName();
+    }
+
+    public static MacVulkanDriver.Driver macVulkanDriver() {
+        return macVulkanDriver == null ? null : macVulkanDriver.driver();
     }
 
     public static GLProfile getEffectiveGlProfile() {

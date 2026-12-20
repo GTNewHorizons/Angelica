@@ -1,0 +1,28 @@
+name: Build angelica-kosmickrisp
+
+on:
+  push:
+    tags:
+      - "kosmickrisp-v*"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish angelica-kosmickrisp.jar to the GTNH maven
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    uses: ./.github/workflows/build-companion.yml
+    with:
+      name: kosmickrisp
+      catalog-key: vulkanSdk
+      runs-on: macos-15
+      pre-build: .github/scripts/install-vulkan-sdk.sh
+      notes: "KosmicKrisp Vulkan driver for SDL GPU on macOS 26+ with Apple Silicon. Put the jar in the mods folder."
+      publish: ${{ inputs.publish || false }}
+    secrets: inherit

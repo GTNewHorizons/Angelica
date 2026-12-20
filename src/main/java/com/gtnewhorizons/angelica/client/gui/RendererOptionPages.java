@@ -3,6 +3,7 @@ package com.gtnewhorizons.angelica.client.gui;
 import com.google.common.collect.ImmutableList;
 import com.gtnewhorizons.angelica.config.AngelicaConfig;
 import com.gtnewhorizons.angelica.config.GLVersionChoice;
+import com.gtnewhorizons.angelica.config.MacVulkanDriverChoice;
 import com.gtnewhorizons.angelica.config.RenderBackendChoice;
 import com.gtnewhorizons.angelica.config.SdlGpuDriver;
 import com.gtnewhorizons.angelica.config.SystemProperties;
@@ -11,7 +12,7 @@ import com.gtnewhorizons.angelica.glsm.RenderSystem;
 import com.gtnewhorizons.angelica.glsm.backend.BackendManager;
 import com.gtnewhorizons.angelica.glsm.backend.BackendOptions;
 import com.gtnewhorizons.angelica.glsm.backend.BackendStartGuard;
-import com.gtnewhorizons.angelica.glsm.backend.MoltenVK;
+import com.gtnewhorizons.angelica.glsm.backend.MacVulkanDriver;
 import com.gtnewhorizons.angelica.sdlgpu.SDLGPUGate;
 import me.flashyreese.mods.reeses_sodium_options.client.gui.ReeseSodiumVideoOptionsScreen;
 import me.jellysquid.mods.sodium.client.gui.options.ActionOption;
@@ -28,6 +29,7 @@ import net.minecraft.util.Util;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Supplier;
 
 public class RendererOptionPages {
@@ -45,13 +47,13 @@ public class RendererOptionPages {
         final OptionGroup.Builder status = OptionGroup.createBuilder()
             .add(ActionOption.label(I18n.format("options.angelica.renderer.status"), I18n.format("options.angelica.renderer.status.tooltip"), statusLabel()))
             .add(ActionOption.label(I18n.format("options.angelica.renderer.active"), I18n.format("options.angelica.renderer.active.tooltip"), () -> active));
-        if (os == Util.EnumOS.OSX) {
-            final String moltenVk = I18n.format("options.angelica.renderer.moltenvk." + MoltenVK.source().name().toLowerCase());
-            status.add(ActionOption.label(I18n.format("options.angelica.renderer.moltenvk"), I18n.format("options.angelica.renderer.moltenvk.tooltip"), () -> moltenVk));
+        final MacVulkanDriver.Located macVulkan = os == Util.EnumOS.OSX ? MacVulkanDriver.selected() : null;
+        if (macVulkan != null) {
+            final String found = macVulkanLabel(macVulkan);
+            status.add(ActionOption.label(I18n.format("options.angelica.renderer.macvulkan"), I18n.format("options.angelica.renderer.macvulkan.tooltip"), () -> found));
         }
 
-        return new OptionPage(I18n.format("options.angelica.renderer.page"), ImmutableList.of(
-            OptionGroup.createBuilder()
+        final OptionGroup.Builder settings = OptionGroup.createBuilder()
                 .add(OptionImpl.createBuilder(RenderBackendChoice.class, angelicaOpts)
                         .setName(I18n.format("options.angelica.renderer.backend"))
                         .setTooltip(overrideTooltip(backendTooltip(sdlAvailable), SystemProperties.KEY_USE_SDL_GPU, SystemProperties.SDL_GPU_OVERRIDE != null))
@@ -67,17 +69,41 @@ public class RendererOptionPages {
                         .setBinding((opts, value) -> AngelicaConfig.sdlGpuDriver = value, opts -> shownDriver())
                         .setEnabled(SystemProperties.SDL_GPU_DRIVER_OVERRIDE == null)
                         .setFlags(OptionFlag.REQUIRES_GAME_RESTART)
-                        .build())
-                .add(OptionImpl.createBuilder(GLVersionChoice.class, angelicaOpts)
+                        .build());
+        if (macVulkan != null) {
+            final boolean envOverride = macVulkan.source() == MacVulkanDriver.Source.ENV;
+            final MacVulkanDriverChoice[] macVulkanChoices = MacVulkanDriver.kosmicKrispSupported()
+                ? MacVulkanDriverChoice.values()
+                : new MacVulkanDriverChoice[] { MacVulkanDriverChoice.AUTO, MacVulkanDriverChoice.MOLTENVK };
+            settings.add(OptionImpl.createBuilder(MacVulkanDriverChoice.class, angelicaOpts)
+                        .setName(I18n.format("options.angelica.renderer.macvulkan.choice"))
+                        .setTooltip(overrideTooltip(I18n.format("options.angelica.renderer.macvulkan.choice.tooltip"), MacVulkanDriver.ENV_VULKAN_LIBRARY, envOverride))
+                        .setControl(o -> new CyclingControl<>(o, MacVulkanDriverChoice.class, macVulkanChoices))
+                        .setBinding((opts, value) -> AngelicaConfig.macVulkanDriver = value, opts -> shownMacVulkanDriver())
+                        .setEnabled(!envOverride)
+                        .setFlags(OptionFlag.REQUIRES_GAME_RESTART)
+                        .build());
+        }
+        settings.add(OptionImpl.createBuilder(GLVersionChoice.class, angelicaOpts)
                         .setName(I18n.format("options.angelica.renderer.glVersion"))
                         .setTooltip(I18n.format("options.angelica.renderer.glVersion.tooltip"))
                         .setControl(o -> new CyclingControl<>(o, GLVersionChoice.class, glVersions, glVersionNames()))
                         .setBinding((opts, value) -> AngelicaConfig.glVersion = value.version(), opts -> GLVersionChoice.of(AngelicaConfig.glVersion, GLVersionChoice.GL46.version()))
                         .setFlags(OptionFlag.REQUIRES_GAME_RESTART)
-                        .build())
-                .add(precisePosition)
-                .build(),
-            status.build()));
+                        .build());
+        settings.add(precisePosition);
+
+        return new OptionPage(I18n.format("options.angelica.renderer.page"), ImmutableList.of(settings.build(), status.build()));
+    }
+
+    private static String macVulkanLabel(MacVulkanDriver.Located vk) {
+        final String source = I18n.format("options.angelica.renderer.macvulkan." + vk.source().name().toLowerCase(Locale.ROOT), vk.driver() == null ? "" : vk.driver().jarName);
+        return vk.driver() == null ? source : I18n.format("options.angelica.renderer.macvulkan.found", I18n.format(MacVulkanDriverChoice.of(vk.driver()).getKey()), source);
+    }
+
+    private static MacVulkanDriverChoice shownMacVulkanDriver() {
+        final MacVulkanDriverChoice configured = MacVulkanDriverChoice.of(AngelicaConfig.macVulkanDriver());
+        return configured == MacVulkanDriverChoice.KOSMICKRISP && !MacVulkanDriver.kosmicKrispSupported() ? MacVulkanDriverChoice.AUTO : configured;
     }
 
     public static OptionPage withLink(OptionPage general, ReeseSodiumVideoOptionsScreen gui) {
@@ -157,6 +183,7 @@ public class RendererOptionPages {
             if (AngelicaConfig.sdlGpuConfigured() != BackendOptions.configSdlGpu()
                 || !AngelicaConfig.sdlGpuDriverName().equals(BackendOptions.configDriver())
                 || AngelicaConfig.glVersion != BackendOptions.configGlVersion()
+                || AngelicaConfig.macVulkanDriver() != BackendOptions.configMacVulkanDriver()
                 || AngelicaConfig.precisePosition != BackendOptions.precisePosition()) {
                 return restartLabel;
             }

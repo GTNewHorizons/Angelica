@@ -1,22 +1,45 @@
 package com.gtnewhorizons.angelica.sdlgpu.glsm;
 
 import com.gtnewhorizons.angelica.glsm.GLSMBlend;
+import com.gtnewhorizons.angelica.glsm.GLSMDraws;
 import com.gtnewhorizons.angelica.glsm.GLSMFramebuffer;
+import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
 import com.gtnewhorizons.angelica.glsm.GLSMRasterizer;
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
+import com.gtnewhorizons.angelica.glsm.GLSMVertexInput;
+import com.gtnewhorizons.angelica.glsm.GlTestSupport;
+import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
+import com.gtnewhorizons.angelica.glsm.texture.TextureInfo;
+import com.gtnewhorizons.angelica.sdlgpu.SDLGPUGate;
+import com.gtnewhorizons.angelica.sdlgpu.device.Device;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL12;
+import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL30;
+import org.lwjgl.sdl.SDLGPU;
+import org.lwjgl.sdl.SDLProperties;
 import org.lwjgl.system.MemoryUtil;
+import org.opentest4j.AssertionFailedError;
 
 import java.nio.ByteBuffer;
+import java.util.function.IntUnaryOperator;
+import java.util.stream.Stream;
 
 import static com.gtnewhorizons.angelica.sdlgpu.glsm.GlsmSdlHeadlessRig.RED;
 import static com.gtnewhorizons.angelica.sdlgpu.glsm.GlsmSdlHeadlessRig.assertUniform;
 import static com.gtnewhorizons.angelica.sdlgpu.glsm.GlsmSdlHeadlessRig.createSolidMipTexture;
 import static com.gtnewhorizons.angelica.sdlgpu.glsm.GlsmSdlHeadlessRig.readTextureLevel;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 @Tag("glsm-sdl")
 @ExtendWith(GlsmSdlFrameExtension.class)
@@ -26,6 +49,22 @@ class GlsmSdlMipAttachmentTest {
     private static final int MAX_LEVEL = 6;
     private static final int CLEAR = 0xFF204080;
     private static final int BASE = 0xFF10C030;
+    private static final int SLICE_SIZE = 4;
+    private static final int[] SLICE_COLORS = {0xFFC02010, 0xFF10C030, 0xFF3060E0};
+    private static final String FETCH_SLICE = """
+        #version 330 core
+        uniform %s tex;
+        uniform ivec2 extent;
+        uniform int lod;
+        uniform int slice;
+        out vec4 fragColor;
+        void main() {
+            fragColor = texelFetch(tex, ivec3(min(ivec2(gl_FragCoord.xy), extent - 1), slice), lod);
+        }
+        """;
+
+    private int program;
+    private int vao;
 
     private static void setClearColor(int argb) {
         GLSMBlend.glClearColor(((argb >> 16) & 0xFF) / 255.0f, ((argb >> 8) & 0xFF) / 255.0f, (argb & 0xFF) / 255.0f, ((argb >>> 24) & 0xFF) / 255.0f);
@@ -84,5 +123,206 @@ class GlsmSdlMipAttachmentTest {
 
         GLSMFramebuffer.glDeleteFramebuffers(fbo);
         GLSMTextures.glDeleteTextures(texture);
+    }
+
+    @ParameterizedTest
+    @MethodSource("chains")
+    void generatedMipChainIsComplete(int target, int width, int height, int depth) {
+        assertGeneratedChain(target, width, height, depth);
+    }
+
+    @Test
+    void sdlVulkanMipgenStillBreaksNonSquareOrVolumeChains() {
+        final Device device = SDLGPUGate.device();
+        assumeTrue(device.needsMipBlitChain());
+        final String vulkanDriver = SDLProperties.SDL_GetStringProperty(SDLGPU.SDL_GetGPUDeviceProperties(device.getDevice()), SDLGPU.SDL_PROP_GPU_DEVICE_DRIVER_NAME_STRING, "") + " " + device.getDriverInfo();
+        final boolean blitMasksSdlDepthBug = vulkanDriver.startsWith("MoltenVK");
+        final boolean extentsFixed;
+        final boolean depthFixed;
+        Reflect.set(device, "mipBlitChain", false);
+        try {
+            extentsFixed = holds(() -> assertGeneratedChain(GL11.GL_TEXTURE_2D, 64, 16, 1));
+            depthFixed = !blitMasksSdlDepthBug && holds(this::assertVolumeLevelOneHalvesDepth);
+        } finally {
+            Reflect.set(device, "mipBlitChain", true);
+        }
+        if (blitMasksSdlDepthBug) {
+            assertFalse(extentsFixed, "SDL's Vulkan mipgen fixed non-square extents (3D half skipped: " + vulkanDriver + "'s 3D blit masks SDL's depth bug): add this SDL version as the upper bound in Device.vulkanNeedsMipBlitChain");
+            return;
+        }
+        final String fixed = extentsFixed ? depthFixed ? "non-square extents and 3D depth halving" : "non-square extents only" : "3D depth halving only";
+        assumeFalse(extentsFixed != depthFixed, "SDL's Vulkan mipgen fixed " + fixed + ": split Device.vulkanNeedsMipBlitChain to bound that half");
+        assertFalse(extentsFixed && depthFixed, "SDL's Vulkan mipgen fixed " + fixed + ": add this SDL version as the upper bound in Device.vulkanNeedsMipBlitChain");
+    }
+
+    private static boolean holds(Runnable check) {
+        try {
+            check.run();
+            return true;
+        } catch (AssertionFailedError e) {
+            return false;
+        }
+    }
+
+    private static int mipLevels(int width, int height) {
+        return 32 - Integer.numberOfLeadingZeros(Math.max(width, height));
+    }
+
+    private void assertGeneratedChain(int target, int width, int height, int depth) {
+        final int texture = generatedChain(target, width, height, depth, slice -> BASE);
+        try {
+            final int levels = mipLevels(width, height);
+            for (int level = 0; level < levels; level++) {
+                final int slices = target == GL12.GL_TEXTURE_3D ? TextureInfo.mipLevelSize(depth, level) : depth;
+                for (int slice = 0; slice < slices; slice++) {
+                    assertUniform(levelTexels(target, texture, width, height, level, slice), BASE, width + "x" + height + "x" + depth + " level " + level + " slice " + slice);
+                }
+            }
+        } finally {
+            GLSMTextures.glDeleteTextures(texture);
+        }
+    }
+
+    static Stream<Arguments> chains() {
+        return Stream.of(
+            Arguments.of(GL11.GL_TEXTURE_2D, 64, 16, 1),
+            Arguments.of(GL11.GL_TEXTURE_2D, 16, 64, 1),
+            Arguments.of(GL11.GL_TEXTURE_1D, 64, 1, 1),
+            Arguments.of(GL30.GL_TEXTURE_2D_ARRAY, 64, 16, 3),
+            Arguments.of(GL12.GL_TEXTURE_3D, 64, 16, 4));
+    }
+
+    @Test
+    void generatedMipChainOf3DTextureHalvesDepth() {
+        assertVolumeLevelOneHalvesDepth();
+    }
+
+    private void assertVolumeLevelOneHalvesDepth() {
+        final int texture = generatedChain(GL12.GL_TEXTURE_3D, 4, 4, 4, slice -> slice < 2 ? BASE : CLEAR);
+        try {
+            assertUniform(levelTexels(GL12.GL_TEXTURE_3D, texture, 4, 4, 1, 0), BASE, "level 1 slice 0 from the level 0 slice pair 0-1");
+            assertUniform(levelTexels(GL12.GL_TEXTURE_3D, texture, 4, 4, 1, 1), CLEAR, "level 1 slice 1 from the level 0 slice pair 2-3");
+        } finally {
+            GLSMTextures.glDeleteTextures(texture);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {GL30.GL_TEXTURE_2D_ARRAY, GL12.GL_TEXTURE_3D})
+    void texImage3DUploadsEverySlice(int target) {
+        final int texture = slicedTexture(target, SLICE_SIZE, SLICE_SIZE, SLICE_COLORS.length, 0, slice -> SLICE_COLORS[slice]);
+        try {
+            assertSlices(target, texture, SLICE_COLORS, "glTexImage3D");
+        } finally {
+            GLSMTextures.glDeleteTextures(texture);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {GL30.GL_TEXTURE_2D_ARRAY, GL12.GL_TEXTURE_3D})
+    void texSubImage3DWritesOnlyItsSlices(int target) {
+        final int texture = slicedTexture(target, SLICE_SIZE, SLICE_SIZE, SLICE_COLORS.length, 0, slice -> CLEAR);
+        final int sliceTexels = SLICE_SIZE * SLICE_SIZE;
+        final ByteBuffer texels = MemoryUtil.memAlloc(sliceTexels * 2 * 4);
+        try {
+            for (int i = 0; i < sliceTexels * 2; i++) GlsmSdlHeadlessRig.putArgb(texels, i, SLICE_COLORS[1 + i / sliceTexels]);
+            GLSMTextures.glTexSubImage3D(target, 0, 0, 0, 1, SLICE_SIZE, SLICE_SIZE, 2, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, texels);
+            assertSlices(target, texture, new int[] {CLEAR, SLICE_COLORS[1], SLICE_COLORS[2]}, "glTexSubImage3D into slices 1-2");
+        } finally {
+            MemoryUtil.memFree(texels);
+            GLSMTextures.glDeleteTextures(texture);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {GL30.GL_TEXTURE_2D_ARRAY, GL12.GL_TEXTURE_3D})
+    void copyImageSubDataCopiesEverySlice(int target) {
+        final int src = slicedTexture(target, SLICE_SIZE, SLICE_SIZE, SLICE_COLORS.length, 0, slice -> SLICE_COLORS[slice]);
+        final int dst = slicedTexture(target, SLICE_SIZE, SLICE_SIZE, SLICE_COLORS.length, 0, slice -> CLEAR);
+        try {
+            GLSMTextures.glCopyImageSubData(src, target, 0, 0, 0, 1, dst, target, 0, 0, 0, 0, SLICE_SIZE, SLICE_SIZE, 2);
+            assertSlices(target, dst, new int[] {SLICE_COLORS[1], SLICE_COLORS[2], CLEAR}, "glCopyImageSubData of slices 1-2 to 0-1");
+        } finally {
+            GLSMTextures.glDeleteTextures(src);
+            GLSMTextures.glDeleteTextures(dst);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {GL30.GL_TEXTURE_2D_ARRAY, GL12.GL_TEXTURE_3D})
+    void clearTexImageClearsEverySlice(int target) {
+        final int texture = slicedTexture(target, SLICE_SIZE, SLICE_SIZE, SLICE_COLORS.length, 0, slice -> SLICE_COLORS[slice]);
+        try {
+            GLSMTextures.glClearTexImage(texture, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, null);
+            assertSlices(target, texture, new int[SLICE_COLORS.length], "glClearTexImage");
+        } finally {
+            GLSMTextures.glDeleteTextures(texture);
+        }
+    }
+
+    private void assertSlices(int target, int texture, int[] expected, String label) {
+        for (int slice = 0; slice < expected.length; slice++) {
+            assertUniform(levelTexels(target, texture, SLICE_SIZE, SLICE_SIZE, 0, slice), expected[slice], label + " slice " + slice);
+        }
+    }
+
+    private static int generatedChain(int target, int width, int height, int depth, IntUnaryOperator sliceColor) {
+        final int texture = slicedTexture(target, width, height, depth, mipLevels(width, height) - 1, sliceColor);
+        GLSMTextures.glGenerateMipmap(target);
+        return texture;
+    }
+
+    private static int slicedTexture(int target, int width, int height, int depth, int maxLevel, IntUnaryOperator sliceColor) {
+        final int texture = GLSMTextures.glGenTextures();
+        GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
+        GLSMTextures.glBindTexture(target, texture);
+        GLSMTextures.glTexParameteri(target, GL11.GL_TEXTURE_MIN_FILTER, maxLevel > 0 ? GL11.GL_LINEAR_MIPMAP_LINEAR : GL11.GL_NEAREST);
+        GLSMTextures.glTexParameteri(target, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
+        GLSMTextures.glTexParameteri(target, GL12.GL_TEXTURE_MAX_LEVEL, maxLevel);
+        final int sliceTexels = width * height;
+        final ByteBuffer texels = MemoryUtil.memAlloc(sliceTexels * depth * 4);
+        try {
+            for (int i = 0; i < sliceTexels * depth; i++) GlsmSdlHeadlessRig.putArgb(texels, i, sliceColor.applyAsInt(i / sliceTexels));
+            switch (target) {
+                case GL11.GL_TEXTURE_1D -> GLSMTextures.glTexImage1D(target, 0, GL11.GL_RGBA8, width, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, texels);
+                case GL11.GL_TEXTURE_2D -> GLSMTextures.glTexImage2D(target, 0, GL11.GL_RGBA8, width, height, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, texels);
+                default -> GLSMTextures.glTexImage3D(target, 0, GL11.GL_RGBA8, width, height, depth, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, texels);
+            }
+        } finally {
+            MemoryUtil.memFree(texels);
+        }
+        return texture;
+    }
+
+    private int[] levelTexels(int target, int texture, int width, int height, int level, int slice) {
+        if (target == GL11.GL_TEXTURE_1D || target == GL11.GL_TEXTURE_2D) return readTextureLevel(texture, level);
+        if (program == 0) {
+            program = GlTestSupport.program(GlsmSdlHeadlessRig.FULLSCREEN_VERTEX, FETCH_SLICE.formatted(target == GL12.GL_TEXTURE_3D ? "sampler3D" : "sampler2DArray"));
+            vao = GLSMVertexInput.glGenVertexArrays();
+        }
+        final int w = TextureInfo.mipLevelSize(width, level);
+        final int h = TextureInfo.mipLevelSize(height, level);
+        GlsmSdlHeadlessRig.beginFrame();
+        GlsmSdlHeadlessRig.bindTarget();
+        GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
+        GLSMTextures.glBindTexture(target, texture);
+        GLSMPrograms.glUseProgram(program);
+        GLSMPrograms.glUniform1i(GLSMPrograms.glGetUniformLocation(program, "tex"), 0);
+        GLSMPrograms.glUniform2i(GLSMPrograms.glGetUniformLocation(program, "extent"), w, h);
+        GLSMPrograms.glUniform1i(GLSMPrograms.glGetUniformLocation(program, "lod"), level);
+        GLSMPrograms.glUniform1i(GLSMPrograms.glGetUniformLocation(program, "slice"), slice);
+        GLSMVertexInput.glBindVertexArray(vao);
+        GLSMDraws.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
+        GLSMVertexInput.glBindVertexArray(0);
+        GLSMPrograms.glUseProgram(0);
+        return GlsmSdlHeadlessRig.readTarget(0, 0, w, h);
+    }
+
+    @AfterEach
+    void deleteFetchProgram() {
+        if (vao != 0) GLSMVertexInput.glDeleteVertexArrays(vao);
+        if (program != 0) GLSMPrograms.glDeleteProgram(program);
+        vao = 0;
+        program = 0;
     }
 }

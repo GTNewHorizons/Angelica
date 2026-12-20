@@ -34,7 +34,7 @@ class ComputeBinderFallbackTest {
         rm = SdlTestRig.resourceManager();
         SdlReflect.putComputeStandIn(rm, RGBA8, GL11.GL_TEXTURE_2D, true, STAND_IN_RW);
         SdlReflect.putComputeStandIn(rm, RGBA8, GL11.GL_TEXTURE_2D, false, STAND_IN_RO);
-        binder = new ComputeBinder(null, rm, null, null);
+        binder = new ComputeBinder(null, null, rm, null, null);
         st = new ContextState();
         st.boundProgram = 1;
         prog = new ShaderManager.ProgramObject();

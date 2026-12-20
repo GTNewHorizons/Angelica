@@ -1,0 +1,73 @@
+name: Build companion jar
+
+on:
+  workflow_call:
+    inputs:
+      name:
+        description: Companion name, e.g. moltenvk
+        type: string
+        required: true
+      catalog-key:
+        description: Version catalog key passed to companion-version.sh
+        type: string
+        required: true
+      runs-on:
+        type: string
+        required: true
+      pre-build:
+        description: Optional script run before the Gradle build
+        type: string
+        required: false
+        default: ""
+      notes:
+        description: GitHub release notes
+        type: string
+        required: true
+      publish:
+        description: Publish to the GTNH maven on non-tag runs
+        type: boolean
+        required: false
+        default: false
+
+jobs:
+  build:
+    runs-on: ${{ inputs.runs-on }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Compute version
+        shell: bash
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: |
+          version="$(bash .github/scripts/companion-version.sh "${{ inputs.name }}" "${{ inputs.catalog-key }}")"
+          echo "COMPANION_VERSION=$version" >> "$GITHUB_ENV"
+      - name: Pre-build
+        if: inputs.pre-build != ''
+        env:
+          PRE_BUILD: ${{ inputs.pre-build }}
+        run: bash "$PRE_BUILD"
+      - name: Build angelica-${{ inputs.name }}.jar
+        run: ./gradlew -P${{ inputs.name }}Version="$COMPANION_VERSION" :${{ inputs.name }}:distJar
+      - uses: actions/upload-artifact@v7
+        with:
+          name: angelica-${{ inputs.name }}
+          path: ${{ inputs.name }}/build/libs/angelica-${{ inputs.name }}-*.jar
+          if-no-files-found: error
+      - name: Publish to GTNH maven
+        if: github.ref_type == 'tag' || inputs.publish
+        env:
+          MAVEN_USER: ${{ secrets.MAVEN_USER }}
+          MAVEN_PASSWORD: ${{ secrets.MAVEN_PASSWORD }}
+        run: ./gradlew -PpublishCompanion=true -P${{ inputs.name }}Version="$COMPANION_VERSION" :${{ inputs.name }}:publish
+      - name: Create GitHub release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          NOTES: ${{ inputs.notes }}
+        run: bash .github/scripts/release-companion-jar.sh ${{ inputs.name }}/build/libs/angelica-${{ inputs.name }}-*.jar "$NOTES"

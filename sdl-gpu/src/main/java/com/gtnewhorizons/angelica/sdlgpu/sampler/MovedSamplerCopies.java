@@ -23,10 +23,10 @@ import static org.lwjgl.sdl.SDLGPU.SDL_GPU_TEXTUREUSAGE_SAMPLER;
 
 /**
  * SDL reads texture slots in layout GENERAL, but a sampleable texture sits in SHADER_READ_ONLY_OPTIMAL
- * and SDL won't give one texture both usages. So a moved sampler reads a GRAPHICS_STORAGE_READ copy of its texture,
- * refreshed after the source is written. Formats Vulkan can't storage-read are converted to what texelFetch returns:
- * depth to R32F, anything else (sRGB) to RGBA16F. D3D12 (one resource state for both usages) and Metal (no layouts)
- * bind the texture directly.
+ * and SDL won't give one texture both usages. So a moved sampler, or a graphics storage image whose texture has SAMPLER
+ * usage, reads a GRAPHICS_STORAGE_READ copy of its texture, refreshed after the source is written. Formats Vulkan can't
+ * storage-read are converted to what texelFetch returns: depth to R32F, anything else (sRGB) to RGBA16F. D3D12 (one
+ * resource state for both usages) and Metal (no layouts) bind the texture directly.
  */
 public final class MovedSamplerCopies {
     private static final Logger LOG = LogManager.getLogger("Angelica-SDLGPU");
@@ -68,42 +68,42 @@ public final class MovedSamplerCopies {
     public void prepare(ContextState st, FrameState f, boolean keepsOpenPass) {
         if (!device.isVulkan()) return;
         final ShaderManager.ProgramObject prog = st.boundProgramObj;
-        if (prog == null || !prog.linked || !prog.hasReadMovedSamplers) return;
-        final int[] vertexUnits = SamplerLookup.movedSamplerUnits(prog, false);
-        final int[] fragmentUnits = SamplerLookup.movedSamplerUnits(prog, true);
+        if (prog == null || !prog.linked || !prog.hasReadMovedSamplers && prog.allImageNames.isEmpty()) return;
         final long writeGen = resourceManager.textureWriteGeneration();
         if (keepsOpenPass && st.lastPreparedMovedSamplerPass == f.renderPassGeneration
             && st.lastPreparedMovedSamplerProgram == prog
-            && st.lastPreparedMovedSamplerUnitsGen == prog.samplerUnitsGeneration
             && st.lastPreparedMovedSamplerWriteGen == writeGen
-            && bindingsMatch(st, vertexUnits, st.lastPreparedVertexMovedSamplerTextures)
-            && bindingsMatch(st, fragmentUnits, st.lastPreparedFragmentMovedSamplerTextures)) return;
+            && bindingsMatch(st, prog, false, st.lastPreparedVertexMovedSamplerTextures)
+            && bindingsMatch(st, prog, true, st.lastPreparedFragmentMovedSamplerTextures)
+            && st.lastPreparedMovedSamplerUnitsGen == prog.samplerUnitsGeneration) return;
         synchronized (this) {
-            if (!refresh(st, f, vertexUnits, fragmentUnits, keepsOpenPass)) return;
+            if (!refresh(st, f, prog, keepsOpenPass)) return;
         }
         st.lastPreparedMovedSamplerProgram = prog;
-        snapshotBindings(st, vertexUnits, st.lastPreparedVertexMovedSamplerTextures);
-        snapshotBindings(st, fragmentUnits, st.lastPreparedFragmentMovedSamplerTextures);
+        snapshotBindings(st, prog, false, st.lastPreparedVertexMovedSamplerTextures);
+        snapshotBindings(st, prog, true, st.lastPreparedFragmentMovedSamplerTextures);
         st.lastPreparedMovedSamplerUnitsGen = prog.samplerUnitsGeneration;
         st.lastPreparedMovedSamplerWriteGen = writeGen;
         st.lastPreparedMovedSamplerPass = f.renderPassGeneration;
     }
 
-    private static boolean bindingsMatch(ContextState st, int[] units, int[] textures) {
-        for (int i = 0; i < units.length; i++) {
-            if (textures[i] != st.boundTexture(units[i])) return false;
+    private static boolean bindingsMatch(ContextState st, ShaderManager.ProgramObject prog, boolean fragment, int[] textures) {
+        final int slots = (fragment ? prog.fragmentImageNames : prog.vertexImageNames).size();
+        for (int i = 0; i < slots; i++) {
+            if (textures[i] != SamplerLookup.imageSlotTexture(st, prog, fragment, i)) return false;
         }
         return true;
     }
 
-    private static void snapshotBindings(ContextState st, int[] units, int[] textures) {
-        for (int i = 0; i < units.length; i++) textures[i] = st.boundTexture(units[i]);
+    private static void snapshotBindings(ContextState st, ShaderManager.ProgramObject prog, boolean fragment, int[] textures) {
+        final int slots = (fragment ? prog.fragmentImageNames : prog.vertexImageNames).size();
+        for (int i = 0; i < slots; i++) textures[i] = SamplerLookup.imageSlotTexture(st, prog, fragment, i);
     }
 
-    private boolean refresh(ContextState st, FrameState f, int[] vertexUnits, int[] fragmentUnits, boolean keepsOpenPass) {
+    private boolean refresh(ContextState st, FrameState f, ShaderManager.ProgramObject prog, boolean keepsOpenPass) {
         stale.clear();
-        collectStale(st, f, vertexUnits, keepsOpenPass);
-        collectStale(st, f, fragmentUnits, keepsOpenPass);
+        collectStale(st, f, prog, false, keepsOpenPass);
+        collectStale(st, f, prog, true, keepsOpenPass);
         for (int i = 0; i < stale.size(); i++) {
             final long source = stale.getLong(i);
             final Copy copy = bySource.get(source);
@@ -118,9 +118,10 @@ public final class MovedSamplerCopies {
         return true;
     }
 
-    private void collectStale(ContextState st, FrameState f, int[] units, boolean keepsOpenPass) {
-        for (int unit : units) {
-            final int glTexId = st.boundTexture(unit);
+    private void collectStale(ContextState st, FrameState f, ShaderManager.ProgramObject prog, boolean fragment, boolean keepsOpenPass) {
+        final int slots = (fragment ? prog.fragmentImageNames : prog.vertexImageNames).size();
+        for (int slot = 0; slot < slots; slot++) {
+            final int glTexId = SamplerLookup.imageSlotTexture(st, prog, fragment, slot);
             if (glTexId == 0) continue;
             final ResourceManager.TextureMeta meta = resourceManager.getTextureMeta(glTexId);
             if (!readThroughCopy(meta)) continue;

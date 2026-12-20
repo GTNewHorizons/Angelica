@@ -1886,7 +1886,7 @@ public final class ResourceManager {
         }
     }
 
-    public boolean zeroTexture3D(long copyPass, long gpuTexture, int w, int h, int d, int level, int bytesPerTexel) {
+    public boolean zeroTextureSlices(long copyPass, long gpuTexture, int w, int h, int d, int level, int bytesPerTexel, boolean layered) {
         final long sliceBytes = (long) w * h * bytesPerTexel;
         if (sliceBytes <= 0 || sliceBytes > Integer.MAX_VALUE) return false;
         final long xfer = acquireTransferBuffer(sliceBytes);
@@ -1909,7 +1909,7 @@ public final class ResourceManager {
                     .x(0).y(0)
                     .w(w).h(h).d(1);
                 for (int z = 0; z < d; z++) {
-                    dst.z(z);
+                    if (layered) dst.layer(z); else dst.z(z);
                     SDL_UploadToGPUTexture(copyPass, src, dst, false);
                 }
             }
@@ -2025,56 +2025,62 @@ public final class ResourceManager {
     }
 
     public void uploadToTexture3D(long copyPass, ByteBuffer data, long gpuTexture, int x, int y, int z, int w, int h, int d, int level) {
-        final long size = data.remaining();
-        final long xfer = acquireTransferBuffer(size);
+        final long xfer = stageDirectUpload(data, "uploadToTexture3D");
         if (xfer == 0) return;
+        uploadRegionFromTransfer(copyPass, xfer, data.remaining(), gpuTexture, level, x, y, z, w, h, d, false);
+    }
 
-        final long mapSize = getTransferBufferMapSize(size);
-        final ByteBuffer mapped = SDL_MapGPUTransferBuffer(device.getDevice(), xfer, true, mapSize);
-        if (mapped == null || mapped.capacity() < size) {
-            SDL_UnmapGPUTransferBuffer(device.getDevice(), xfer);
-            returnTransferBuffer(xfer, size);
-            throw new IllegalStateException("uploadToTexture3D: bad mapping size=" + size + " mapSize=" + mapSize + " mapped=" + (mapped == null ? "null" : "cap=" + mapped.capacity()));
-        }
-        copyMappedFromData(mapped, data, (int) size, COPY_CALLSITE_UPLOAD_TEX_DIRECT);
-        SDL_UnmapGPUTransferBuffer(device.getDevice(), xfer);
-        uploadRegionFromTransfer(copyPass, xfer, size, gpuTexture, level, x, y, z, w, h, d);
+    public void uploadToTextureLayers(long copyPass, ByteBuffer data, long gpuTexture, int x, int y, int firstLayer, int w, int h, int layers, int level) {
+        final long xfer = stageDirectUpload(data, "uploadToTextureLayers");
+        if (xfer == 0) return;
+        uploadRegionFromTransfer(copyPass, xfer, data.remaining(), gpuTexture, level, x, y, firstLayer, w, h, layers, true);
     }
 
     private void directUploadToTexture(long copyPass, ByteBuffer data, long gpuTexture, int x, int y, int w, int h, int level) {
+        final long xfer = stageDirectUpload(data, "directUploadToTexture");
+        if (xfer == 0) return;
+        uploadRegionFromTransfer(copyPass, xfer, data.remaining(), gpuTexture, level, x, y, 0, w, h, 1, false);
+    }
+
+    private long stageDirectUpload(ByteBuffer data, String caller) {
         final long size = data.remaining();
         final long xfer = acquireTransferBuffer(size);
-        if (xfer == 0) return;
+        if (xfer == 0) return 0;
 
         final long mapSize = getTransferBufferMapSize(size);
         final ByteBuffer mapped = SDL_MapGPUTransferBuffer(device.getDevice(), xfer, true, mapSize);
         if (mapped == null || mapped.capacity() < size) {
             SDL_UnmapGPUTransferBuffer(device.getDevice(), xfer);
             returnTransferBuffer(xfer, size);
-            throw new IllegalStateException("directUploadToTexture: bad mapping size=" + size + " mapSize=" + mapSize + " mapped=" + (mapped == null ? "null" : "cap=" + mapped.capacity()));
+            throw new IllegalStateException(caller + ": bad mapping size=" + size + " mapSize=" + mapSize + " mapped=" + (mapped == null ? "null" : "cap=" + mapped.capacity()));
         }
         copyMappedFromData(mapped, data, (int) size, COPY_CALLSITE_UPLOAD_TEX_DIRECT);
         SDL_UnmapGPUTransferBuffer(device.getDevice(), xfer);
-        uploadRegionFromTransfer(copyPass, xfer, size, gpuTexture, level, x, y, 0, w, h, 1);
+        return xfer;
     }
 
-    private void uploadRegionFromTransfer(long copyPass, long xfer, long size, long tex, int level, int x, int y, int z, int w, int h, int d) {
+    private void uploadRegionFromTransfer(long copyPass, long xfer, long size, long tex, int level, int x, int y, int z, int w, int h, int d, boolean layered) {
         try {
             flushBatchedUploads(copyPass);
+            final int uploads = layered ? d : 1;
+            final long uploadBytes = size / uploads;
             try (var stack = stackPush()) {
                 final SDL_GPUTextureTransferInfo src = SDL_GPUTextureTransferInfo.calloc(stack)
-                    .transfer_buffer(xfer)
-                    .offset(0);
+                    .transfer_buffer(xfer);
                 final SDL_GPUTextureRegion dst = SDL_GPUTextureRegion.calloc(stack)
                     .texture(tex)
                     .mip_level(level)
-                    .x(x).y(y).z(z)
-                    .w(w).h(h).d(d);
-                SDL_UploadToGPUTexture(copyPass, src, dst, false);
+                    .x(x).y(y).z(layered ? 0 : z)
+                    .w(w).h(h).d(layered ? 1 : d);
+                for (int i = 0; i < uploads; i++) {
+                    src.offset((int) (i * uploadBytes));
+                    dst.layer(layered ? z + i : 0);
+                    SDL_UploadToGPUTexture(copyPass, src, dst, false);
+                }
             }
             markTextureContentDefined(tex);
             markTextureWritten(tex);
-            frameManager.recordUploadCommands(size, 1);
+            frameManager.recordUploadCommands(size, uploads);
         } finally {
             returnTransferBufferThreadSafe(xfer, size);
         }
@@ -2133,7 +2139,7 @@ public final class ResourceManager {
 
     public void commitTextureStagingInline(long copyPass, TextureStagingRegion s) {
         SDL_UnmapGPUTransferBuffer(device.getDevice(), s.transferBuffer());
-        uploadRegionFromTransfer(copyPass, s.transferBuffer(), s.size(), s.texHandle(), s.level(), s.x(), s.y(), 0, s.width(), s.height(), 1);
+        uploadRegionFromTransfer(copyPass, s.transferBuffer(), s.size(), s.texHandle(), s.level(), s.x(), s.y(), 0, s.width(), s.height(), 1, false);
     }
 
     public void abandonTextureStaging(TextureStagingRegion s) {

@@ -9,6 +9,8 @@ import com.gtnewhorizons.angelica.sdlgpu.resource.ResourceManager;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL12;
+import org.lwjgl.opengl.GL30;
 import org.lwjgl.sdl.SDLError;
 import org.lwjgl.sdl.SDL_GPUBlitInfo;
 import org.lwjgl.sdl.SDL_GPUTextureLocation;
@@ -221,17 +223,42 @@ public final class TextureOps {
         frameManager.endRenderPassIfActive(FrameManager.PASS_END_COPY);
         final long cb = frameManager.getCommandBuffer();
         if (cb == 0) return;
+        recordBlit(cb, srcTex, srcLevel, 0, srcX, srcY, srcW, srcH, dstTex, dstLevel, 0, dstX, dstY, dstW, dstH, glFilter, flipMode);
+        resourceManager.markTextureWritten(dstTex);
+    }
 
+    private void recordBlit(long cb, long srcTex, int srcLevel, int srcLayer, int srcX, int srcY, int srcW, int srcH, long dstTex, int dstLevel, int dstLayer, int dstX, int dstY, int dstW, int dstH, int glFilter, int flipMode) {
         try (var stack = MemoryStack.stackPush()) {
             final var info = SDL_GPUBlitInfo.calloc(stack);
-            info.source().texture(srcTex).mip_level(srcLevel).x(srcX).y(srcY).w(srcW).h(srcH);
-            info.destination().texture(dstTex).mip_level(dstLevel).x(dstX).y(dstY).w(dstW).h(dstH);
+            info.source().texture(srcTex).mip_level(srcLevel).layer_or_depth_plane(srcLayer).x(srcX).y(srcY).w(srcW).h(srcH);
+            info.destination().texture(dstTex).mip_level(dstLevel).layer_or_depth_plane(dstLayer).x(dstX).y(dstY).w(dstW).h(dstH);
             info.filter(glFilter == GL11.GL_LINEAR ? SDL_GPU_FILTER_LINEAR : SDL_GPU_FILTER_NEAREST);
             info.flip_mode(flipMode);
             frameManager.noteBlit();
             SDL_BlitGPUTexture(cb, info);
-            resourceManager.markTextureWritten(dstTex);
         }
+    }
+
+    public void generateMipmaps(long cb, long texture, ResourceManager.TextureMeta meta) {
+        final int target = meta.glTarget();
+        final boolean volume = target == GL12.GL_TEXTURE_3D;
+        final boolean flat = target == GL11.GL_TEXTURE_2D || target == GL11.GL_TEXTURE_1D || target == GL30.GL_TEXTURE_2D_ARRAY;
+        if (!device.needsMipBlitChain() || !(volume || flat && meta.width() != meta.height())) {
+            SDL_GenerateMipmapsForGPUTexture(cb, texture);
+            resourceManager.markTextureWritten(texture);
+            return;
+        }
+        for (int level = 1; level < meta.levels(); level++) {
+            final int srcW = TextureInfo.mipLevelSize(meta.width(), level - 1);
+            final int srcH = TextureInfo.mipLevelSize(meta.height(), level - 1);
+            final int dstW = TextureInfo.mipLevelSize(meta.width(), level);
+            final int dstH = TextureInfo.mipLevelSize(meta.height(), level);
+            final int slices = volume ? TextureInfo.mipLevelSize(meta.depth(), level) : Math.max(1, meta.depth());
+            for (int slice = 0; slice < slices; slice++) {
+                recordBlit(cb, texture, level - 1, volume ? 2 * slice : slice, 0, 0, srcW, srcH, texture, level, slice, 0, 0, dstW, dstH, GL11.GL_LINEAR, SDL_FLIP_NONE);
+            }
+        }
+        resourceManager.markTextureWritten(texture);
     }
 
     public void trackMipUploadForTexture(int glId, int level, int levels) {
@@ -264,8 +291,7 @@ public final class TextureOps {
             if (handle == 0) continue;
             final ResourceManager.TextureMeta meta = resourceManager.getTextureMeta(glId);
             if (meta == null || meta.levels() <= 1) continue;
-            SDL_GenerateMipmapsForGPUTexture(uploadCb, handle);
-            resourceManager.markTextureWritten(handle);
+            generateMipmaps(uploadCb, handle, meta);
         }
 
         if (!Submits.submit(uploadCb)) {

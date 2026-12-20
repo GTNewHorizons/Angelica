@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.sdlgpu.shader;
 
+import com.gtnewhorizons.angelica.sdlgpu.device.Device;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.GL20;
@@ -27,7 +28,7 @@ class PrewarmSourceFidelityTest {
     void prewarmHitStoresTheTransformedSourceNotTheRawInput() {
         ShaderManager.prewarmSpirv(RAW, GL20.GL_VERTEX_SHADER);
 
-        final ShaderManager sm = new ShaderManager(null);
+        final ShaderManager sm = new ShaderManager(new Device());
         final int shader = sm.createShader(GL20.GL_VERTEX_SHADER);
         sm.shaderSource(shader, RAW);
 
@@ -38,7 +39,7 @@ class PrewarmSourceFidelityTest {
 
     @Test
     void prewarmMissAlsoStoresTheTransformedSource() {
-        final ShaderManager sm = new ShaderManager(null);
+        final ShaderManager sm = new ShaderManager(new Device());
         final int shader = sm.createShader(GL20.GL_VERTEX_SHADER);
         sm.shaderSource(shader, RAW);
 

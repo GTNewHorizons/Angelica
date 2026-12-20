@@ -1,5 +1,5 @@
 // Replaces GTNHGradle's GitVersionModule (gtnh.modules.gitVersion = false): same version format, but only
-// x.y.z[-suffix] tags count, so additional tags (moltenvk-v*, tracy-v*) on master never become the mod version.
+// x.y.z[-suffix] tags count, so companion tags (moltenvk-v*, tracy-v*, ...) on master never become the mod version.
 
 fun git(vararg args: String): String? = try {
     val exec = providers.exec {

@@ -534,19 +534,31 @@ public final class VertexWriteReplayer {
                 st.boundStorageTextureLevel[i] = 0;
                 st.boundStorageTextureAccess[i] = imageAccess(i, written);
             }
+            st.imageBindGen++;
             applySamplerTextures(st, replay, captures.get(start));
 
+            for (int i = start + 1; i < end; i++) computeBinder.promoteToSamplers(st, captures.get(i).samplerTextures);
             st.boundProgram = replay.replayProgram;
             st.boundProgramObj = twin;
-            final long pass = computeBinder.beginComputePassWithoutStorageBuffers(st);
-            if (pass == 0) {
-                for (int i = start; i < end; i++) applyUniforms(st, replay);
-                return;
-            }
+            ShaderManager.ComputeAliasVariant variant = computeBinder.aliasVariant(st);
+            long pass = computeBinder.beginComputePassWithoutStorageBuffers(st, variant);
             try {
                 for (int i = start; i < end; i++) {
                     final Capture c = captures.get(i);
-                    if (i > start && applySamplerTextures(st, replay, c)) computeBinder.rebindSamplers(pass, st);
+                    if (i > start && applySamplerTextures(st, replay, c)) {
+                        final ShaderManager.ComputeAliasVariant next = computeBinder.aliasVariant(st);
+                        if (next != variant) {
+                            computeBinder.endBatchedComputeDispatch(pass);
+                            variant = next;
+                            pass = computeBinder.beginComputePassWithoutStorageBuffers(st, variant);
+                        } else {
+                            computeBinder.rebindSamplers(pass, st, variant);
+                        }
+                    }
+                    if (pass == 0) {
+                        applyUniforms(st, replay);
+                        continue;
+                    }
                     dispatch(st, pass, replay, c);
                 }
             } finally {
@@ -558,10 +570,12 @@ public final class VertexWriteReplayer {
             System.arraycopy(savedImages, 0, st.boundStorageTextureByUnit, 0, imageCount);
             System.arraycopy(savedLevels, 0, st.boundStorageTextureLevel, 0, imageCount);
             System.arraycopy(savedAccess, 0, st.boundStorageTextureAccess, 0, imageCount);
+            st.imageBindGen++;
             for (int i = 0; i < replay.samplerUnits.length; i++) {
                 st.boundTextures[replay.samplerUnits[i]] = savedTextures[i];
                 samplerOverrides[replay.samplerUnits[i]] = 0L;
             }
+            st.samplerBindGen++;
             computeBinder.setSamplerOverrides(null);
         }
     }
@@ -576,6 +590,7 @@ public final class VertexWriteReplayer {
                 changed = true;
             }
         }
+        if (changed) st.samplerBindGen++;
         return changed;
     }
 

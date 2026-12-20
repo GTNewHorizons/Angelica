@@ -1,7 +1,9 @@
 package net.coderbot.iris.pipeline.transform;
 
+import com.gtnewhorizons.angelica.glsm.RenderSystem;
 import com.gtnewhorizons.angelica.glsm.ffp.InstancedAttribs;
 import com.gtnewhorizons.angelica.glsm.ffp.Instancing;
+import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
 import net.coderbot.iris.pipeline.transform.RwImageStoreExtractor.VertexInput;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -11,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Predicate;
 
 import static net.coderbot.iris.pipeline.transform.TransformTestSupport.TEX_LM;
@@ -158,6 +161,40 @@ class VertexReplayExtractionTest {
             """);
         assertFalse(result.strippedSource().contains("textureLod"), result.strippedSource());
         assertEquals(List.of("noisetex"), RwImageStoreExtractor.parseVertexReplaySamplers(result.computeSource()));
+    }
+
+    @Test
+    void voxelSamplerOfTheWrittenImageReadsThroughAReadonlyImageInRaster() {
+        final boolean imageLoadStore = Reflect.getStatic(RenderSystem.class, "supportsImageLoadStore");
+        Reflect.setStatic(RenderSystem.class, "supportsImageLoadStore", true);
+        SamplerToStorageImageRewriter.setActiveCandidates(Set.of(new SamplerToStorageImageRewriter.Candidate("voxel_sampler", "voxel_img", "r16ui", 3, false)));
+        try {
+            final RwImageStoreExtractor.Result result = replayOf(TransformPatcher.patchAttributes("""
+                #version 130
+                #extension GL_ARB_shader_image_load_store : enable
+                attribute vec4 mc_Entity;
+                uniform usampler3D voxel_sampler;
+                writeonly uniform uimage3D voxel_img;
+                varying vec2 texCoord;
+                uint GetVoxelVolume(ivec3 pos) { return texelFetch(voxel_sampler, pos, 0).x & 32767u; }
+                void main() {
+                    texCoord = gl_MultiTexCoord0.xy;
+                    ivec3 voxelPos = ivec3(gl_Vertex.xyz);
+                    if (mc_Entity.x > 0.0) imageStore(voxel_img, voxelPos, uvec4(uint(mc_Entity.x), 0u, 0u, 0u));
+                    gl_Position = ftransform() * float(GetVoxelVolume(voxelPos + ivec3(1, 0, 0)) + 1u);
+                }
+                """, null, FRAGMENT, TEX_LM));
+            final String raster = TransformTestSupport.squash(result.strippedSource());
+            assertFalse(raster.contains("usampler3D"), result.strippedSource());
+            assertTrue(raster.contains("layout(r16ui)readonlyuniformuimage3Dvoxel_img;"), result.strippedSource());
+            assertTrue(raster.contains("imageLoad(voxel_img,"), result.strippedSource());
+            assertFalse(raster.contains("imageStore("), result.strippedSource());
+            assertEquals(List.of("voxel_img"), RwImageStoreExtractor.parseVertexReplayImages(result.computeSource()));
+            assertTrue(TransformTestSupport.squash(result.computeSource()).contains("imageStore(voxel_img,"), result.computeSource());
+        } finally {
+            SamplerToStorageImageRewriter.setActiveCandidates(Set.of());
+            Reflect.setStatic(RenderSystem.class, "supportsImageLoadStore", imageLoadStore);
+        }
     }
 
     @Test
