@@ -367,6 +367,7 @@ public final class ClientProxy extends CommonProxy {
             CloudRenderer.getCloudRenderer().checkSettings();
         }
         TerrainVertexFormats.reloadPackIfPending();
+        if (Iris.enabled) Iris.onClientTick(mc);
     }
 
     // This only disables FOV changes from vanilla, leaving mod FOV changes untouched

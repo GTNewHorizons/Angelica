@@ -70,6 +70,7 @@ import net.coderbot.iris.gl.program.ProgramImages;
 import net.coderbot.iris.gl.program.ProgramSamplers;
 import net.coderbot.iris.gl.sampler.GlSampler;
 import net.coderbot.iris.gl.sampler.SamplerHolder;
+import net.coderbot.iris.gl.shader.ShaderCompileException;
 import net.coderbot.iris.gl.state.FogMode;
 import com.gtnewhorizons.angelica.glsm.texture.DepthBufferFormat;
 import com.gtnewhorizons.angelica.glsm.texture.TextureType;
@@ -558,7 +559,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 					this.attributeTransforms.put(entry.getKey(), entry.getValue().join());
 				} catch (Exception e) {
 					Iris.logger.error("Failed to transform shader: {}", entry.getKey().getLeft(), e);
-					throw new RuntimeException("Shader transformation failed for " + entry.getKey().getLeft(), e);
+					throw new ShaderCompileException(entry.getKey().getLeft(), e);
 				}
 			}
 			Iris.logger.info("[Load #{}] DWRP phase=attribute-join elapsed_ms={}", Iris.getShaderPackLoadId(), String.format("%.1f", (System.nanoTime() - _tLast) / 1_000_000.0));

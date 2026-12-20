@@ -1,6 +1,7 @@
 package com.gtnewhorizons.angelica.commands;
 
 import net.coderbot.iris.Iris;
+import net.coderbot.iris.gui.ShaderLoadFailure;
 import net.coderbot.iris.screenshot.ShaderSettingsScreenshots;
 import net.coderbot.iris.shaderpack.ShaderPack;
 import net.coderbot.iris.shaderpack.option.MergedStringOption;
@@ -33,7 +34,7 @@ import java.util.Set;
 import java.util.TreeSet;
 
 public final class ShaderSettingsCommand {
-    private static final String[] SUBCOMMANDS = {"set", "get", "reset", "profile", "import", "pack", "debug", "cache", "screenshots", "reload"};
+    private static final String[] SUBCOMMANDS = {"set", "get", "reset", "profile", "import", "pack", "debug", "cache", "screenshots", "reload", "error"};
     private static final String USAGE = "/angelica shaders <" + String.join("|", SUBCOMMANDS) + ">";
     private static final String OFF = "off";
     private static final List<String> BOOLEAN_VALUES = List.of("true", "false");
@@ -57,6 +58,7 @@ public final class ShaderSettingsCommand {
             case "cache" -> cache(sender, args);
             case "screenshots" -> screenshots(sender, args);
             case "reload" -> reload(sender);
+            case "error" -> showError(sender);
             default -> reply(sender, "Usage: " + USAGE);
         }
     }
@@ -222,6 +224,10 @@ public final class ShaderSettingsCommand {
             Iris.clearShaderPackOptionQueue();
         }
         final boolean reloaded = Iris.applySelection(name, true);
+        if (!reloaded && Iris.isFallback()) {
+            reload(sender);
+            return;
+        }
         reportLoaded(sender, "Shader pack " + name + (reloaded ? " (reloaded)" : " is already active"));
     }
 
@@ -263,7 +269,11 @@ public final class ShaderSettingsCommand {
             error(sender, "Shader reload failed; see the log");
             return;
         }
-        reply(sender, "Shaders reloaded");
+        reportLoaded(sender, "Shaders reloaded");
+    }
+
+    private static void showError(ICommandSender sender) {
+        if (!ShaderLoadFailure.requestScreen()) reply(sender, "No shader pack has failed to load");
     }
 
     private static void setOption(ICommandSender sender, String name, String value) {
@@ -280,11 +290,7 @@ public final class ShaderSettingsCommand {
     }
 
     private static void reportLoaded(ICommandSender sender, String message) {
-        if (Iris.isFallback()) {
-            error(sender, "The shader pack failed to load; see the log");
-        } else {
-            reply(sender, message);
-        }
+        if (!Iris.isFallback()) reply(sender, message);
     }
 
     @Nullable

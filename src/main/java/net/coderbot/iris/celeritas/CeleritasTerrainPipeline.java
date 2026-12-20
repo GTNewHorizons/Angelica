@@ -11,6 +11,7 @@ import net.coderbot.iris.gl.framebuffer.GlFramebuffer;
 import net.coderbot.iris.gl.program.ProgramImages;
 import net.coderbot.iris.gl.program.ProgramSamplers;
 import net.coderbot.iris.gl.program.ProgramUniforms;
+import net.coderbot.iris.gl.shader.ShaderCompileException;
 import net.coderbot.iris.pipeline.PatchedShaderPrinter;
 import net.coderbot.iris.pipeline.transform.PatchShaderType;
 import net.coderbot.iris.rendertarget.RenderTargets;
@@ -45,6 +46,7 @@ public class CeleritasTerrainPipeline {
     @Getter
     @Accessors(fluent = true)
     public static final class PassInfo {
+        private String sourceName;
         private final EnumMap<PatchShaderType, Optional<String>> sources = new EnumMap<>(PatchShaderType.class);
         private GlFramebuffer framebuffer;
         private BlendModeOverride blendModeOverride;
@@ -106,6 +108,7 @@ public class CeleritasTerrainPipeline {
 
             // Set up framebuffer, blend mode, and buffer blend overrides
             final Optional<ProgramSource> programSource = gbufferProgramSource.get(pass);
+            passInfo.sourceName = programSource.map(ProgramSource::getName).orElse(pass.getName());
             passInfo.blendModeOverride = programSource.flatMap(source -> source.getDirectives().getBlendModeOverride()).orElse(null);
 
             if (pass.isShadow()) {
@@ -159,7 +162,7 @@ public class CeleritasTerrainPipeline {
                 result.get(PatchShaderType.VERTEX), result.get(PatchShaderType.GEOMETRY), result.get(PatchShaderType.FRAGMENT));
         } catch (Exception e) {
             Iris.logger.error("Failed to transform shader for Celeritas: {}", sourceName, e);
-            throw new RuntimeException("Shader transformation failed for " + sourceName, e);
+            throw new ShaderCompileException(sourceName, e);
         }
     }
 

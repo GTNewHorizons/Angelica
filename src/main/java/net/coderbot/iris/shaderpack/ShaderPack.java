@@ -82,6 +82,7 @@ public class ShaderPack {
 
 	private final ProgramSet base;
 	private final Set<FeatureFlags> activeFeatures;
+	@Getter private final List<String> missingFeatures;
 
 	private final Map<String, String> dimensionMap;
 	private final Map<String, ProgramSet> dimensionProgramSets;
@@ -297,12 +298,11 @@ public class ShaderPack {
 			activeFeatures.add(FeatureFlags.getValue(flag));
 		}
 
-		List<FeatureFlags> invalidFlagList = shaderProperties.getRequiredFeatureFlags().stream().filter(FeatureFlags::isInvalid).map(FeatureFlags::getValue).collect(Collectors.toList());
-		List<String> invalidFeatureFlags = invalidFlagList.stream().map(FeatureFlags::getHumanReadableName).collect(Collectors.toList());
+		this.missingFeatures = shaderProperties.getRequiredFeatureFlags().stream().filter(FeatureFlags::isInvalid)
+			.map(name -> FeatureFlags.getValue(name) == FeatureFlags.UNKNOWN ? name : FeatureFlags.getValue(name).getHumanReadableName()).toList();
 
-		if (!invalidFeatureFlags.isEmpty()) {
-			// TODO: GUI?
-			Iris.logger.warn("Shader pack requires unsupported feature flags, loading anyway: {}", String.join(", ", invalidFeatureFlags));
+		if (!missingFeatures.isEmpty()) {
+			Iris.logger.warn("Shader pack requires unsupported feature flags, loading anyway: {}", String.join(", ", missingFeatures));
 		}
 
 		ProfileSet profiles = ProfileSet.fromTree(shaderProperties.getProfiles(), this.shaderPackOptions.getOptionSet());
