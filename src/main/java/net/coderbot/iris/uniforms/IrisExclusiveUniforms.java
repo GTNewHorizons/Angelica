@@ -18,8 +18,11 @@ import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.IEntityMultiPart;
 import net.minecraft.entity.boss.IBossDisplayData;
 import net.minecraft.entity.effect.EntityLightningBolt;
+import net.minecraft.entity.item.EntityBoat;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.MovingObjectPosition;
+import net.minecraft.world.World;
 import net.minecraft.world.WorldProvider;
 import net.minecraft.world.WorldProviderEnd;
 import org.joml.Math;
@@ -208,13 +211,43 @@ public class IrisExclusiveUniforms {
 		return dest.set(sy * cp, sp, cy * cp);
 	}
 
+	private static final AxisAlignedBB SHALLOW_WATER_BOX = AxisAlignedBB.getBoundingBox(0, 0, 0, 0, 0, 0);
+
 	private static boolean isFeetInWater() {
 		final EntityPlayer player = Minecraft.getMinecraft().thePlayer;
-		return player != null && isInShallowWater(player);
+		if (player == null) return false;
+		final Entity vehicle = player.ridingEntity;
+		if (vehicle != null && isBoat(vehicle) && !isUnderWater(vehicle)) return false;
+		return isInShallowWater(player);
 	}
 
+	private static boolean isBoat(Entity entity) {
+		return entity instanceof EntityBoat || EtFuturumCompat.isBoat(entity);
+	}
+
+	/** Tests the box itself: Entity.inWater misses a boat hull floating at the surface. */
 	private static boolean isInShallowWater(Entity entity) {
-		return entity.isInWater() && !entity.isInsideOfMaterial(Material.water);
+		final World world = entity.worldObj;
+		if (world == null) return false;
+		return isBoat(entity) ? isBoatInShallowWater(world, entity.boundingBox) : touchesWater(world, entity.boundingBox) && !entity.isInsideOfMaterial(Material.water);
+	}
+
+	static boolean isBoatInShallowWater(World world, AxisAlignedBB hull) {
+		return touchesWater(world, hull) && !isHullUnderWater(world, hull);
+	}
+
+	private static boolean isUnderWater(Entity entity) {
+		return isBoat(entity) ? isHullUnderWater(entity.worldObj, entity.boundingBox) : entity.isInsideOfMaterial(Material.water);
+	}
+
+	private static boolean touchesWater(World world, AxisAlignedBB box) {
+		SHALLOW_WATER_BOX.setBounds(box.minX + 0.001D, box.minY + 0.001D, box.minZ + 0.001D, box.maxX - 0.001D, box.maxY - 0.001D, box.maxZ - 0.001D);
+		return world.isAABBInMaterial(SHALLOW_WATER_BOX, Material.water);
+	}
+
+	private static boolean isHullUnderWater(World world, AxisAlignedBB hull) {
+		SHALLOW_WATER_BOX.setBounds(hull.minX, hull.maxY + 0.001D, hull.minZ, hull.maxX, hull.maxY + 0.001D, hull.maxZ);
+		return world.isAABBInMaterial(SHALLOW_WATER_BOX, Material.water);
 	}
 
 	private static boolean isHeavyFog() {

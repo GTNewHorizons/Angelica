@@ -10,6 +10,7 @@ import net.coderbot.iris.shaderpack.materialmap.NamespacedId;
 import net.minecraft.nbt.NBTTagCompound;
 
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.entity.Entity;
@@ -25,6 +26,10 @@ public final class EntityIdHelper {
     private static final NamespacedId CONVERTING_VILLAGER = new NamespacedId("minecraft", "zombie_villager_converting");
     private static final NamespacedId CURRENT_PLAYER = new NamespacedId("minecraft", "current_player");
     private static final NamespacedId LIGHTNING_BOLT_ID = new NamespacedId("minecraft", "lightning_bolt");
+    private static final NamespacedId VANILLA_BOAT = new NamespacedId("Boat");
+    private static final Map<NamespacedId, List<NamespacedId>> VANILLA_STAND_INS = Map.of(
+        new NamespacedId("etfuturum.new_boat"), List.of(VANILLA_BOAT),
+        new NamespacedId("etfuturum.chest_boat"), List.of(new NamespacedId("minecraft", "chest_boat"), VANILLA_BOAT));
 
     private static final Object2IntMap<Class<?>> entityIdCache = new Object2IntOpenHashMap<>();
     private static final Map<Class<?>, NamespacedId> entityNameCache = new IdentityHashMap<>();
@@ -195,7 +200,8 @@ public final class EntityIdHelper {
     private static int resolveEntityId(Class<?> entityClass, NamespacedId entityType, Object2IntFunction<NamespacedId> entityIdMap) {
         // Try registered entity name first (most common)
         if (entityType != null) {
-            return entityIdMap.applyAsInt(entityType);
+            final int id = entityIdMap.applyAsInt(entityType);
+            return id != -1 ? id : standInId(entityType, entityIdMap);
         }
 
         String simpleClassName = entityClass.getSimpleName();
@@ -213,6 +219,14 @@ public final class EntityIdHelper {
         }
 
         return id;
+    }
+
+    private static int standInId(NamespacedId entityType, Object2IntFunction<NamespacedId> entityIdMap) {
+        for (NamespacedId standIn : VANILLA_STAND_INS.getOrDefault(entityType, List.of())) {
+            final int id = entityIdMap.applyAsInt(standIn);
+            if (id != -1) return id;
+        }
+        return -1;
     }
 
     /**
