@@ -183,6 +183,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 	@Nullable
 	private final ShadowCompositeRenderer shadowCompositeRenderer;
 
+    @Getter
     private final CustomUniforms customUniforms;
 
 	private final int shadowMapResolution;
