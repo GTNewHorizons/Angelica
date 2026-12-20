@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.spirv.reflect;
 
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.glsm.shader.SpirvCompiler;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.system.MemoryUtil;
@@ -71,7 +72,7 @@ class CanonicalBlockLayoutTest {
     private static Map<String, Integer> offsetsOf(String source) {
         final ByteBuffer spirv = compileOrFail(source, Shaderc.shaderc_fragment_shader, SpirvCompiler.Options.vulkanRelaxed());
         try {
-            final StageReflection refl = SpirvReflector.reflect(spirv, false, 0);
+            final StageReflection refl = SpirvReflector.reflectStage(spirv, ShaderType.FRAGMENT, 0);
             final Map<String, Integer> out = new LinkedHashMap<>();
             for (UboMember m : refl.uboMembers()) out.put(m.name(), m.offset());
             return out;

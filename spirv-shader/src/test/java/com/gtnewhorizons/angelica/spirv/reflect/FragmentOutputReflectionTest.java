@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.spirv.reflect;
 
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -18,7 +19,7 @@ class FragmentOutputReflectionTest {
     private static int maxOutputLocationOf(String source) {
         final ByteBuffer spirv = compileOrFail(source, Shaderc.shaderc_fragment_shader);
         try {
-            return SpirvReflector.reflect(spirv, false, 0).maxOutputLocation();
+            return SpirvReflector.reflectStage(spirv, ShaderType.FRAGMENT, 0).maxOutputLocation();
         } finally {
             memFree(spirv);
         }
@@ -70,7 +71,7 @@ class FragmentOutputReflectionTest {
             void main() { vColor = vec4(1.0); gl_Position = vec4(0.0); }
             """, Shaderc.shaderc_vertex_shader);
         try {
-            assertEquals(-1, SpirvReflector.reflect(spirv, true, 0).maxOutputLocation());
+            assertEquals(-1, SpirvReflector.reflectStage(spirv, ShaderType.VERTEX, 0).maxOutputLocation());
         } finally {
             memFree(spirv);
         }

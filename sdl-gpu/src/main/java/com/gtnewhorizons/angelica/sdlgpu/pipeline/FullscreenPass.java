@@ -120,13 +120,13 @@ public final class FullscreenPass {
                 LOG.error("{}: program failed to link: {}", label, po == null ? "no program object" : po.infoLog);
                 return 0;
             }
-            if (requiredUboSize >= 0 && po.fragmentUboSize != requiredUboSize) {
-                LOG.error("{}: fragment UBO size {} != {}", label, po.fragmentUboSize, requiredUboSize);
+            if (requiredUboSize >= 0 && po.fragment.uboSize != requiredUboSize) {
+                LOG.error("{}: fragment UBO size {} != {}", label, po.fragment.uboSize, requiredUboSize);
                 return 0;
             }
 
             if (sdlVertexShader == 0) {
-                sdlVertexShader = shaderManager.createSDLShader(po.vertexSpirv, SDL_GPU_SHADERSTAGE_VERTEX, po.vertexResources.numSamplers(), po.vertexResources.numUBOs(), po.vertexResources.numStorageBuffers(), po.vertexResources.numStorageTextures());
+                sdlVertexShader = shaderManager.createSDLShader(po.vertex.spirv, SDL_GPU_SHADERSTAGE_VERTEX, po.vertex.resources.numSamplers(), po.vertex.resources.numUBOs(), po.vertex.resources.numStorageBuffers(), po.vertex.resources.numStorageTextures());
                 if (sdlVertexShader == 0) {
                     vertexFailed = true;
                     LOG.error("{}: vertex SDL shader creation failed", label);
@@ -134,7 +134,7 @@ public final class FullscreenPass {
                 }
             }
 
-            final long fragmentShader = shaderManager.createSDLShader(po.fragmentSpirv, SDL_GPU_SHADERSTAGE_FRAGMENT, po.fragmentResources.numSamplers(), po.fragmentResources.numUBOs(), po.fragmentResources.numStorageBuffers(), po.fragmentResources.numStorageTextures());
+            final long fragmentShader = shaderManager.createSDLShader(po.fragment.spirv, SDL_GPU_SHADERSTAGE_FRAGMENT, po.fragment.resources.numSamplers(), po.fragment.resources.numUBOs(), po.fragment.resources.numStorageBuffers(), po.fragment.resources.numStorageTextures());
             if (fragmentShader == 0) LOG.error("{}: fragment SDL shader creation failed", label);
             return fragmentShader;
         } finally {

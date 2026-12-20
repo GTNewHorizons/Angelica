@@ -309,7 +309,7 @@ class GlsmSdlTextureBindingQueryTest {
             final String unused = "#version 330 core\nuniform " + type + " records;\n#define READ texelFetch(records, 0)\nout vec4 color;\nvoid main() { color = vec4(1.0); }\n";
             final int program = GlTestSupport.program(GlTestSupport.TRIVIAL_VS, unused);
             try {
-                assertEquals(0, shaders.getProgram(program).fragmentResources.numSamplers(), "the unused " + type + " must be stripped");
+                assertEquals(0, shaders.getProgram(program).fragment.resources.numSamplers(), "the unused " + type + " must be stripped");
             } finally {
                 GLSMPrograms.glDeleteProgram(program);
             }

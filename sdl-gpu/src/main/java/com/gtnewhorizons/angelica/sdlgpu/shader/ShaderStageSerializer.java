@@ -4,12 +4,10 @@ import com.gtnewhorizons.angelica.glsm.shader.ShaderCacheIO;
 import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager.GraphicsBindingMap;
 import com.gtnewhorizons.angelica.spirv.transform.ShaderTransform;
 import com.gtnewhorizons.angelica.spirv.reflect.BlockReflection;
-import com.gtnewhorizons.angelica.spirv.reflect.FsInput;
 import com.gtnewhorizons.angelica.spirv.reflect.ResourceCounts;
 import com.gtnewhorizons.angelica.spirv.reflect.StageReflection;
+import com.gtnewhorizons.angelica.spirv.reflect.StageVariable;
 import com.gtnewhorizons.angelica.spirv.reflect.UboMember;
-import com.gtnewhorizons.angelica.spirv.reflect.VsInput;
-import com.gtnewhorizons.angelica.spirv.reflect.VsOutput;
 
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
@@ -32,6 +30,8 @@ import static com.gtnewhorizons.angelica.glsm.shader.ShaderCacheIO.writeStr;
 
 final class ShaderStageSerializer {
 
+    static final int FORMAT_VERSION = 2;
+
     record Stage(byte[] spirv, StageReflection reflection, GraphicsBindingMap bindingMap, Set<String> boolUniforms, String source) {}
 
     private interface Reader<T> {
@@ -47,6 +47,7 @@ final class ShaderStageSerializer {
     static byte[] encode(byte[] spirv, StageReflection reflection, GraphicsBindingMap bindingMap, Set<String> boolUniforms, String source) {
         final ByteArrayOutputStream bytes = new ByteArrayOutputStream(spirv.length + (source == null ? 0 : source.length()) + 4096);
         try (DataOutputStream out = new DataOutputStream(bytes)) {
+            out.writeInt(FORMAT_VERSION);
             writeBytes(out, spirv);
             writeReflection(out, reflection);
             writeInts(out, bindingMap.roStorageTextureGlSlots());
@@ -63,6 +64,7 @@ final class ShaderStageSerializer {
     static Stage decode(byte[] data) {
         try {
             final ByteBuffer in = ByteBuffer.wrap(data);
+            if (in.getInt() != FORMAT_VERSION) return null;
             final byte[] spirv = readBytes(in);
             final StageReflection reflection = readReflection(in);
             final GraphicsBindingMap bindingMap = new GraphicsBindingMap(readInts(in), readInts(in), readInts(in));
@@ -107,22 +109,8 @@ final class ShaderStageSerializer {
         writeStrList(out, r.storageImageNames());
         out.writeInt(r.uboSize());
         writeList(out, r.uboMembers(), ShaderStageSerializer::writeMember);
-        writeList(out, r.vsInputs(), (o, v) -> {
-            writeStr(o, v.name());
-            o.writeInt(v.binaryOffset());
-            o.writeInt(v.originalLocation());
-            o.writeInt(v.vecSize());
-            o.writeInt(v.baseType());
-        });
-        writeList(out, r.vsOutputs(), (o, v) -> {
-            writeStr(o, v.name());
-            o.writeInt(v.originalLocation());
-        });
-        writeList(out, r.fsInputs(), (o, v) -> {
-            writeStr(o, v.name());
-            o.writeInt(v.binaryOffset());
-            o.writeInt(v.originalLocation());
-        });
+        writeList(out, r.inputs(), ShaderStageSerializer::writeVariable);
+        writeList(out, r.outputs(), ShaderStageSerializer::writeVariable);
         out.writeInt(r.maxOutputLocation());
         out.writeInt(r.numReadonlyStorageBuffers());
         out.writeInt(r.numReadwriteStorageBuffers());
@@ -146,9 +134,8 @@ final class ShaderStageSerializer {
         final List<String> storageImageNames = readStrList(in);
         final int uboSize = in.getInt();
         final List<UboMember> uboMembers = readList(in, ShaderStageSerializer::readMember);
-        final List<VsInput> vsInputs = readList(in, i -> new VsInput(readStr(i), i.getInt(), i.getInt(), i.getInt(), i.getInt()));
-        final List<VsOutput> vsOutputs = readList(in, i -> new VsOutput(readStr(i), i.getInt()));
-        final List<FsInput> fsInputs = readList(in, i -> new FsInput(readStr(i), i.getInt(), i.getInt()));
+        final List<StageVariable> inputs = readList(in, ShaderStageSerializer::readVariable);
+        final List<StageVariable> outputs = readList(in, ShaderStageSerializer::readVariable);
         final int maxOutputLocation = in.getInt();
         final int roBuf = in.getInt();
         final int rwBuf = in.getInt();
@@ -159,7 +146,7 @@ final class ShaderStageSerializer {
         for (int b = 0; b < blockCount; b++) {
             blocks[b] = new BlockReflection(in.getInt(), in.getInt(), readList(in, ShaderStageSerializer::readMember), in.get() != 0);
         }
-        return new StageReflection(counts, samplerNames, unusedSamplerNames, extraNames, storageImageNames, uboSize, uboMembers, vsInputs, vsOutputs, fsInputs,
+        return new StageReflection(counts, samplerNames, unusedSamplerNames, extraNames, storageImageNames, uboSize, uboMembers, vertex ? vsInputs : fsInputs, vertex ? vsOutputs : List.of(),
             maxOutputLocation, roBuf, rwBuf, roTex, rwTex, blocks, readStrList(in));
     }
 

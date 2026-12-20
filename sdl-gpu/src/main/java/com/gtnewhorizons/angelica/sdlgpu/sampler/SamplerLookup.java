@@ -1,7 +1,9 @@
 package com.gtnewhorizons.angelica.sdlgpu.sampler;
 
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
 import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager;
+import com.gtnewhorizons.angelica.spirv.link.StageProgram;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 
 import java.util.List;
@@ -9,37 +11,38 @@ import java.util.List;
 public final class SamplerLookup {
     private SamplerLookup() {}
 
-    public static int[] resolvedUnits(ShaderManager.ProgramObject prog, boolean fragment) {
+    public static int[] resolvedUnits(ShaderManager.ProgramObject prog, ShaderType stage) {
         refresh(prog);
-        return fragment ? prog.fragmentSamplerUnits : prog.vertexSamplerUnits;
+        return prog.sdl(stage).samplerUnits;
     }
 
-    public static int[] movedSamplerUnits(ShaderManager.ProgramObject prog, boolean fragment) {
+    public static int[] movedSamplerUnits(ShaderManager.ProgramObject prog, ShaderType stage) {
         refresh(prog);
-        return fragment ? prog.fragmentMovedSamplerUnits : prog.vertexMovedSamplerUnits;
+        return prog.sdl(stage).movedSamplerUnits;
     }
 
-    public static int imageSlotUnit(ShaderManager.ProgramObject prog, boolean fragment, int slot) {
-        if ((fragment ? prog.fragmentImageIsMovedSampler : prog.vertexImageIsMovedSampler)[slot]) return movedSamplerUnits(prog, fragment)[slot];
+    public static int imageSlotUnit(ShaderManager.ProgramObject prog, ShaderType stage, int slot) {
+        if (prog.stages[stage.ordinal()].imageIsMovedSampler[slot]) return movedSamplerUnits(prog, stage)[slot];
         refresh(prog);
-        return (fragment ? prog.fragmentImageUnits : prog.vertexImageUnits)[slot];
+        return prog.sdl(stage).imageUnits[slot];
     }
 
-    public static int imageSlotTexture(ContextState st, ShaderManager.ProgramObject prog, boolean fragment, int slot) {
-        if ((fragment ? prog.fragmentImageIsMovedSampler : prog.vertexImageIsMovedSampler)[slot]) return st.boundTexture(movedSamplerUnits(prog, fragment)[slot]);
+    public static int imageSlotTexture(ContextState st, ShaderManager.ProgramObject prog, ShaderType stage, int slot) {
+        if (prog.stages[stage.ordinal()].imageIsMovedSampler[slot]) return st.boundTexture(movedSamplerUnits(prog, stage)[slot]);
         refresh(prog);
-        final int unit = (fragment ? prog.fragmentImageUnits : prog.vertexImageUnits)[slot];
+        final int unit = prog.sdl(stage).imageUnits[slot];
         return unit >= 0 && unit < ContextState.MAX_IMAGE_UNITS ? st.boundStorageTextureByUnit[unit] : 0;
     }
 
     private static void refresh(ShaderManager.ProgramObject prog) {
         if (!prog.samplerUnitsDirty) return;
-        prog.vertexSamplerUnits = resolveStage(prog.vertexSamplerNames, prog.samplerTextureUnits, prog.vertexResources.numSamplers());
-        prog.fragmentSamplerUnits = resolveStage(prog.fragmentSamplerNames, prog.samplerTextureUnits, prog.fragmentResources.numSamplers());
-        prog.vertexMovedSamplerUnits = resolveMoved(prog.vertexImageNames, prog.vertexMovedSamplerRead, prog.samplerTextureUnits);
-        prog.fragmentMovedSamplerUnits = resolveMoved(prog.fragmentImageNames, prog.fragmentMovedSamplerRead, prog.samplerTextureUnits);
-        prog.vertexImageUnits = resolveImages(prog.vertexImageNames, prog.vertexImageIsMovedSampler, prog.imageTextureUnits);
-        prog.fragmentImageUnits = resolveImages(prog.fragmentImageNames, prog.fragmentImageIsMovedSampler, prog.imageTextureUnits);
+        for (ShaderType type : ShaderManager.GRAPHICS_STAGES) {
+            final StageProgram stage = prog.stages[type.ordinal()];
+            final ShaderManager.SdlStage sdl = prog.sdl(type);
+            sdl.samplerUnits = resolveStage(stage.samplerNames, prog.samplerTextureUnits, stage.resources.numSamplers());
+            sdl.movedSamplerUnits = resolveMoved(stage.imageNames, stage.movedSamplerRead, prog.samplerTextureUnits);
+            sdl.imageUnits = resolveImages(stage.imageNames, stage.imageIsMovedSampler, prog.imageTextureUnits);
+        }
         prog.samplerUnitsDirty = false;
         prog.samplerUnitsGeneration++;
     }

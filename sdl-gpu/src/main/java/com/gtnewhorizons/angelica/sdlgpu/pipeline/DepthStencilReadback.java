@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.sdlgpu.pipeline;
 
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
 import com.gtnewhorizons.angelica.sdlgpu.frame.FrameManager;
 import com.gtnewhorizons.angelica.sdlgpu.frame.FrameManager.FrameState;
@@ -121,7 +122,7 @@ public final class DepthStencilReadback {
             frameManager.endRenderPassIfActive(f, FrameManager.PASS_END_READBACK);
         }
         FullscreenPass.markStateClobbered(st);
-        st.lastPushedProgramFs = -1;
+        st.lastPushedProgram[ShaderType.FRAGMENT.ordinal()] = -1;
         return scratch;
     }
 

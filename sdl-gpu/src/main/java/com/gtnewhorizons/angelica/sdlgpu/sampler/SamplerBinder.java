@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.sdlgpu.sampler;
 
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.sdlgpu.device.Device;
 import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
 import com.gtnewhorizons.angelica.sdlgpu.frame.FrameManager.FrameState;
@@ -119,7 +120,7 @@ public final class SamplerBinder {
             && st.samplerBindGen == st.lastAppliedSamplerBindGen) return;
         final ShaderManager.ProgramObject prog = st.boundProgramObj;
         if (prog == null || !prog.linked) return;
-        if (promoteUnits(st, SamplerLookup.resolvedUnits(prog, false)) | promoteUnits(st, SamplerLookup.resolvedUnits(prog, true))) st.samplerBindGen++;
+        if (promoteUnits(st, SamplerLookup.resolvedUnits(prog, ShaderType.VERTEX)) | promoteUnits(st, SamplerLookup.resolvedUnits(prog, ShaderType.FRAGMENT))) st.samplerBindGen++;
     }
 
     private boolean promoteUnits(ContextState st, int[] units) {
@@ -146,16 +147,17 @@ public final class SamplerBinder {
             return;
         }
 
-        bindStageSamplers(renderPass, st, prog, fallbackTexture, true);
-        bindStageSamplers(renderPass, st, prog, fallbackTexture, false);
+        bindStageSamplers(renderPass, st, prog, fallbackTexture, ShaderType.FRAGMENT);
+        bindStageSamplers(renderPass, st, prog, fallbackTexture, ShaderType.VERTEX);
         st.lastAppliedSamplerProgram = st.boundProgram;
         st.lastAppliedSamplerBindGen = st.samplerBindGen;
         st.lastAppliedSamplerCb = bindCb;
     }
 
-    private void bindStageSamplers(long renderPass, ContextState st, ShaderManager.ProgramObject prog, long fallbackTexture, boolean fragment) {
+    private void bindStageSamplers(long renderPass, ContextState st, ShaderManager.ProgramObject prog, long fallbackTexture, ShaderType stage) {
+        final boolean fragment = stage == ShaderType.FRAGMENT;
         final LogicOpVariant variant = fragment ? st.activeLogicOpVariant : null;
-        final int raw = variant != null ? variant.numSamplers : fragment ? prog.fragmentResources.numSamplers() : prog.vertexResources.numSamplers();
+        final int raw = variant != null ? variant.numSamplers : prog.stages[stage.ordinal()].resources.numSamplers();
         final int baseCount = variant != null ? variant.baseSamplers : raw;
         if (raw > ContextState.MAX_SAMPLERS) {
             throw new IllegalStateException("program " + st.boundProgram + " has " + raw + " " + (fragment ? "fragment" : "vertex") + " samplers; MAX=" + ContextState.MAX_SAMPLERS);
@@ -163,7 +165,7 @@ public final class SamplerBinder {
         if (raw <= 0) return;
         final SDL_GPUTextureSamplerBinding.Buffer bindings = (fragment ? st.fragSamplerBindings : st.vertSamplerBindings).position(0).limit(raw);
         final long bindingsBase = MemoryUtil.memAddress(bindings);
-        final int[] samplerUnits = SamplerLookup.resolvedUnits(prog, fragment);
+        final int[] samplerUnits = SamplerLookup.resolvedUnits(prog, stage);
         final long[] lastTex = fragment ? st.lastFragSamplerTex : st.lastVertSamplerTex;
         final long[] lastSmp = fragment ? st.lastFragSamplerSmp : st.lastVertSamplerSmp;
         final int lastProg = fragment ? st.lastFragSamplerProgram : st.lastVertSamplerProgram;

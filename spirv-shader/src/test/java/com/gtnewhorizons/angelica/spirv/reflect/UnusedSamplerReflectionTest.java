@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.spirv.reflect;
 
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.glsm.shader.SpirvCompiler;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.system.MemoryUtil;
@@ -33,7 +34,7 @@ class UnusedSamplerReflectionTest {
     void samplersOnlyShadowedOrDeclaredAreUnused() {
         final ByteBuffer spirv = compileOrFail(FRAGMENT, Shaderc.shaderc_fragment_shader, SpirvCompiler.Options.vulkanRelaxed());
         try {
-            final StageReflection refl = SpirvReflector.reflect(spirv, false, 0);
+            final StageReflection refl = SpirvReflector.reflectStage(spirv, ShaderType.FRAGMENT, 0);
             assertEquals(List.of("normals", "specular"), refl.unusedSamplerNames().stream().sorted().toList(),
                 "declared samplers: " + refl.samplerNames());
         } finally {

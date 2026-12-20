@@ -1,6 +1,7 @@
 package com.gtnewhorizons.angelica.spirv.reflect;
 
 import com.gtnewhorizons.angelica.glsm.shader.GlslVulkanPreprocess;
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.spirv.transform.PerFrameBlockInjector;
 import com.gtnewhorizons.angelica.spirv.transform.SamplerOverflow;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
@@ -140,13 +141,14 @@ public final class SpirvReflector {
         return false;
     }
 
-    public static StageReflection reflect(ByteBuffer spirv, boolean isVertex, int defaultUboBinding) {
+    public static StageReflection reflectStage(ByteBuffer spirv, ShaderType stage, int defaultUboBinding) {
         if (spirv == null) return StageReflection.EMPTY;
+        final InterfaceLocations locations = InterfaceLocations.scan(spirv, stage);
         return withSpvc(spirv, StageReflection.EMPTY,
-            (compiler, resources, stack) -> reflectStageImpl(compiler, resources, stack, isVertex, defaultUboBinding));
+            (compiler, resources, stack) -> reflectStageImpl(compiler, resources, stack, stage, locations, defaultUboBinding));
     }
 
-    private static StageReflection reflectStageImpl(long compiler, long resources, MemoryStack stack, boolean isVertex, int defaultUboBinding) {
+    private static StageReflection reflectStageImpl(long compiler, long resources, MemoryStack stack, ShaderType stage, InterfaceLocations locations, int defaultUboBinding) {
         final int numUBOs = countResources(resources, Spvc.SPVC_RESOURCE_TYPE_UNIFORM_BUFFER, stack);
         final int[] roRwBuf = countStorageBuffersSplit(resources, compiler, stack);
         final int[] roRwImg = countStorageImagesSplit(resources, compiler, stack);
@@ -238,75 +240,20 @@ public final class SpirvReflector {
             }
         }
 
-        final List<VsInput> vsInputs = new ArrayList<>();
-        final List<VsOutput> vsOutputs = new ArrayList<>();
-        final List<FsInput> fsInputs = new ArrayList<>();
-        int maxOutputLocation = -1;
         final IntBuffer pBinaryOffset = stack.ints(0);
-
-        final PointerBuffer pInList = stack.pointers(0);
-        final PointerBuffer pInCount = stack.pointers(0);
-        if (isVertex) {
-            if (Spvc.spvc_resources_get_resource_list_for_type(resources, Spvc.SPVC_RESOURCE_TYPE_STAGE_INPUT, pInList, pInCount) == Spvc.SPVC_SUCCESS) {
-                final int n = (int) pInCount.get(0);
-                if (n > 0) {
-                    final SpvcReflectedResource.Buffer items = SpvcReflectedResource.create(pInList.get(0), n);
-                    for (int i = 0; i < n; i++) {
-                        final SpvcReflectedResource it = items.get(i);
-                        final String name = it.nameString();
-                        if (name == null || name.isEmpty()) continue;
-                        final int loc = Spvc.spvc_compiler_get_decoration(compiler, it.id(), Spv.SpvDecorationLocation);
-                        final long typeHandle = Spvc.spvc_compiler_get_type_handle(compiler, it.type_id());
-                        final int vecSize = Spvc.spvc_type_get_vector_size(typeHandle);
-                        final int baseType = Spvc.spvc_type_get_basetype(typeHandle);
-                        if (!Spvc.spvc_compiler_get_binary_offset_for_decoration(compiler, it.id(), Spv.SpvDecorationLocation, pBinaryOffset)) continue;
-                        vsInputs.add(new VsInput(name, pBinaryOffset.get(0), loc, vecSize, baseType));
-                    }
-                }
+        final List<StageVariable> inputs = new ArrayList<>();
+        final List<StageVariable> outputs = new ArrayList<>();
+        forEachResource(resources, Spvc.SPVC_RESOURCE_TYPE_STAGE_INPUT, stack,
+            (i, r) -> addStageVariable(compiler, r, pBinaryOffset, true, locations, inputs));
+        final boolean fragment = stage == ShaderType.FRAGMENT;
+        final int[] maxOutputLocation = { -1 };
+        forEachResource(resources, Spvc.SPVC_RESOURCE_TYPE_STAGE_OUTPUT, stack, (i, r) -> {
+            if (fragment) {
+                final int location = Spvc.spvc_compiler_get_decoration(compiler, r.id(), Spv.SpvDecorationLocation);
+                maxOutputLocation[0] = Math.max(maxOutputLocation[0], location + locations.outputCount(location) - 1);
             }
-            final PointerBuffer pOutList = stack.pointers(0);
-            final PointerBuffer pOutCount = stack.pointers(0);
-            if (Spvc.spvc_resources_get_resource_list_for_type(resources, Spvc.SPVC_RESOURCE_TYPE_STAGE_OUTPUT, pOutList, pOutCount) == Spvc.SPVC_SUCCESS) {
-                final int n = (int) pOutCount.get(0);
-                if (n > 0) {
-                    final SpvcReflectedResource.Buffer items = SpvcReflectedResource.create(pOutList.get(0), n);
-                    for (int i = 0; i < n; i++) {
-                        final SpvcReflectedResource it = items.get(i);
-                        final String name = it.nameString();
-                        if (name == null || name.isEmpty()) continue;
-                        final int loc = Spvc.spvc_compiler_get_decoration(compiler, it.id(), Spv.SpvDecorationLocation);
-                        vsOutputs.add(new VsOutput(name, loc));
-                    }
-                }
-            }
-        } else {
-            if (Spvc.spvc_resources_get_resource_list_for_type(resources, Spvc.SPVC_RESOURCE_TYPE_STAGE_INPUT, pInList, pInCount) == Spvc.SPVC_SUCCESS) {
-                final int n = (int) pInCount.get(0);
-                if (n > 0) {
-                    final SpvcReflectedResource.Buffer items = SpvcReflectedResource.create(pInList.get(0), n);
-                    for (int i = 0; i < n; i++) {
-                        final SpvcReflectedResource it = items.get(i);
-                        final String name = it.nameString();
-                        if (name == null || name.isEmpty()) continue;
-                        final int loc = Spvc.spvc_compiler_get_decoration(compiler, it.id(), Spv.SpvDecorationLocation);
-                        if (!Spvc.spvc_compiler_get_binary_offset_for_decoration(compiler, it.id(), Spv.SpvDecorationLocation, pBinaryOffset)) continue;
-                        fsInputs.add(new FsInput(name, pBinaryOffset.get(0), loc));
-                    }
-                }
-            }
-            final PointerBuffer pFsOutList = stack.pointers(0);
-            final PointerBuffer pFsOutCount = stack.pointers(0);
-            if (Spvc.spvc_resources_get_resource_list_for_type(resources, Spvc.SPVC_RESOURCE_TYPE_STAGE_OUTPUT, pFsOutList, pFsOutCount) == Spvc.SPVC_SUCCESS) {
-                final int n = (int) pFsOutCount.get(0);
-                if (n > 0) {
-                    final SpvcReflectedResource.Buffer items = SpvcReflectedResource.create(pFsOutList.get(0), n);
-                    for (int i = 0; i < n; i++) {
-                        maxOutputLocation = Math.max(maxOutputLocation,
-                            Spvc.spvc_compiler_get_decoration(compiler, items.get(i).id(), Spv.SpvDecorationLocation));
-                    }
-                }
-            }
-        }
+            addStageVariable(compiler, r, pBinaryOffset, false, locations, outputs);
+        });
 
         return new StageReflection(
             new ResourceCounts(samplerNames.size(), numUBOs, numStorageBuffers, numStorageTextures),
@@ -316,14 +263,26 @@ public final class SpirvReflector {
             storageImageNames,
             uboSize,
             uboMembers,
-            vsInputs,
-            vsOutputs,
-            fsInputs,
-            maxOutputLocation,
+            inputs,
+            outputs,
+            maxOutputLocation[0],
             roRwBuf[0], roRwBuf[1],
             roRwImg[0], roRwImg[1],
             blocks,
             List.of(bufferTextureNames));
+    }
+
+    private static void addStageVariable(long compiler, SpvcReflectedResource r, IntBuffer pBinaryOffset, boolean input, InterfaceLocations locations, List<StageVariable> out) {
+        final String name = r.nameString();
+        if (name == null || name.isEmpty()) return;
+        final int id = r.id();
+        final int location = Spvc.spvc_compiler_get_decoration(compiler, id, Spv.SpvDecorationLocation);
+        final boolean hasOffset = Spvc.spvc_compiler_get_binary_offset_for_decoration(compiler, id, Spv.SpvDecorationLocation, pBinaryOffset);
+        if (input && !hasOffset) return;
+        final long typeHandle = Spvc.spvc_compiler_get_type_handle(compiler, r.type_id());
+        out.add(new StageVariable(name, location, input ? locations.inputCount(location) : locations.outputCount(location), hasOffset ? pBinaryOffset.get(0) : StageVariable.NO_BINARY_OFFSET,
+            Spvc.spvc_compiler_has_decoration(compiler, id, Spv.SpvDecorationPatch),
+            Spvc.spvc_type_get_vector_size(typeHandle), Spvc.spvc_type_get_basetype(typeHandle)));
     }
 
     private static String[] putAt(String[] names, int k, String name) {

@@ -1,6 +1,7 @@
 package com.gtnewhorizons.angelica.spirv.transform;
 
 import com.gtnewhorizons.angelica.glsm.hooks.PerFrameUniformBlock;
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.glsm.shader.UniformType;
 import com.gtnewhorizons.angelica.glsm.hooks.PerFrameUniformBlock.Member;
 import com.gtnewhorizons.angelica.spirv.reflect.BlockReflection;
@@ -35,7 +36,7 @@ class PerFrameBlockReadOnlyTest {
         final String injected = ShaderTransformChain.inject(DUAL_SOURCE, BLOCK, PER_PASS);
         final ByteBuffer spirv = compileOrFail(injected, Shaderc.shaderc_fragment_shader);
         try {
-            final StageReflection refl = SpirvReflector.reflect(spirv, false, 0);
+            final StageReflection refl = SpirvReflector.reflectStage(spirv, ShaderType.FRAGMENT, 0);
             for (int b = 0; b < PerFrameBlockInjector.BLOCK_COUNT; b++) {
                 final BlockReflection block = refl.blocks()[b];
                 assertTrue(block.size() > 0, "block " + b + " must be present for this assertion to mean anything");

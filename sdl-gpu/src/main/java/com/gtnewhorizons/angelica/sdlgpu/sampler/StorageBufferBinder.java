@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.sdlgpu.sampler;
 
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
 import com.gtnewhorizons.angelica.glsm.shader.GlslVulkanPreprocess;
 import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
@@ -43,16 +44,17 @@ public final class StorageBufferBinder {
             return;
         }
 
-        bindStage(renderPass, st, prog, true);
-        bindStage(renderPass, st, prog, false);
+        bindStage(renderPass, st, prog, ShaderType.FRAGMENT);
+        bindStage(renderPass, st, prog, ShaderType.VERTEX);
 
         st.lastAppliedStorageBufProgram = st.boundProgram;
         st.lastAppliedStorageBufBindGen = st.ssboBindGen;
         st.lastAppliedStorageBufCb = bindCb;
     }
 
-    private void bindStage(long renderPass, ContextState st, ShaderManager.ProgramObject prog, boolean fragment) {
-        final ShaderManager.GraphicsBindingMap map = fragment ? prog.fragmentGraphicsBindingMap : prog.vertexGraphicsBindingMap;
+    private void bindStage(long renderPass, ContextState st, ShaderManager.ProgramObject prog, ShaderType stage) {
+        final boolean fragment = stage == ShaderType.FRAGMENT;
+        final ShaderManager.GraphicsBindingMap map = prog.sdl(stage).bindingMap;
         final int[] slots = map.roSsboGlSlots();
         final int count = slots.length;
         if (count == 0) return;
@@ -68,7 +70,7 @@ public final class StorageBufferBinder {
         final long fallback = resourceManager.getOrCreateFallbackStorageBuffer();
         for (int i = 0; i < count; i++) {
             final int glIndex = slots[i];
-            final int glBufId = glBufferForSlot(resourceManager, st, fragment ? prog.fragmentBufferTextureUnits : prog.vertexBufferTextureUnits, glIndex);
+            final int glBufId = glBufferForSlot(resourceManager, st, prog.stages[stage.ordinal()].bufferTextureUnits, glIndex);
             long bufHandle = resourceManager.getTextureStoreHandle(glBufId);
             if (bufHandle == 0) {
                 if (nullHandleWarned.add(st.boundProgram)) {

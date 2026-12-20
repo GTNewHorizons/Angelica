@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.sdlgpu;
 
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
 import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager;
 import com.gtnewhorizons.angelica.sdlgpu.shader.UniformStaging;
@@ -22,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class UniformStoreTest {
-
+    private static final int VS = ShaderType.VERTEX.ordinal();
     private static final int VEC4 = 0;
     private static final int OUT_OF_RANGE = 7;
     private static final float[] VALUES = {5f, 6f, 7f, 8f};
@@ -47,9 +48,9 @@ class UniformStoreTest {
         savedProgram = st.boundProgram;
         prog = new ShaderManager.ProgramObject();
         prog.linked = true;
-        prog.vertexUboSize = 16;
+        prog.vertex.uboSize = 16;
         prog.nextUniformLocation = 1;
-        prog.vertexMemberInfo.put(VEC4, new UniformMemberInfo(0, 16, 0, true, 4, 1, 0, 1));
+        prog.vertex.memberInfo.put(VEC4, new UniformMemberInfo(0, 16, 0, 4, 1, 0, 1));
         prog.buildUniformSlotArrays();
         st.boundProgramObj = prog;
         st.boundProgram = 1;
@@ -83,7 +84,7 @@ class UniformStoreTest {
         final UniformStaging us = st.uniformStaging(prog);
         assertNull(us.uniformDataBySlot[VEC4]);
         assertEquals(0L, us.uniformValueHashBySlot[VEC4]);
-        assertFalse(us.vsUniformDirty);
+        assertFalse(us.uniformDirty[VS]);
     }
 
     private float[] staged(int location) {
@@ -124,7 +125,7 @@ class UniformStoreTest {
         for (int i = 0; i < 4; i++) {
             assertEquals(i + 1, Float.floatToRawIntBits(stagedValues[i]));
         }
-        assertTrue(st.uniformStaging(prog).vsUniformDirty);
+        assertTrue(st.uniformStaging(prog).uniformDirty[VS]);
     }
 
     @Test

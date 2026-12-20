@@ -1,5 +1,8 @@
 package com.gtnewhorizons.angelica.sdlgpu.compute;
 
+import com.gtnewhorizons.angelica.glsm.GLContextState;
+import com.gtnewhorizons.angelica.glsm.GLStateManager;
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.glsm.backend.VertexWriteReplaySetup;
 import com.gtnewhorizons.angelica.glsm.shader.GlslVulkanPreprocess;
 import com.gtnewhorizons.angelica.sdlgpu.SDLGPURenderBackend;
@@ -125,9 +128,10 @@ public final class VertexWriteReplayer {
             packStorageComponentSlots = new int[packStorageSlots.length];
             for (int i = 0; i < packStorageSlots.length; i++) {
                 final int k = packStorageSlots[i] - GlslVulkanPreprocess.TBO_SLOT_BASE;
-                final boolean bufferTexture = k >= 0 && k < replay.fragmentBufferTextureNames.size();
-                packStorageGraphicsBufferTextures[i] = bufferTexture ? graphics.vertexBufferTextureNames.indexOf(replay.fragmentBufferTextureNames.get(k)) : -1;
-                packStorageComponentSlots[i] = bufferTexture && k < replay.fragmentBufferTextureComponentSlots.length ? replay.fragmentBufferTextureComponentSlots[k] : -1;
+                final boolean bufferTexture = k >= 0 && k < replay.compute.bufferTextureNames.size();
+                packStorageGraphicsBufferTextures[i] = bufferTexture ? graphics.vertex.bufferTextureNames.indexOf(replay.compute.bufferTextureNames.get(k)) : -1;
+                final int[] componentSlots = replay.sdl(ShaderType.COMPUTE).bufferTextureComponentSlots;
+                packStorageComponentSlots[i] = bufferTexture && k < componentSlots.length ? componentSlots[k] : -1;
             }
             packRwStorageSlots = replay.computeBindingMap.rwSsboGlSlots().clone();
             final IntArrayList blocks = new IntArrayList();
@@ -332,13 +336,13 @@ public final class VertexWriteReplayer {
             final int slot = replay.packStorageSlots[i];
             final int graphicsK = replay.packStorageGraphicsBufferTextures[i];
             c.packStorage[i] = resourceManager.getTextureStoreHandle(graphicsK >= 0
-                ? StorageBufferBinder.bufferTextureStore(resourceManager, st, graphics.vertexBufferTextureUnits, graphicsK)
-                : StorageBufferBinder.glBufferForSlot(resourceManager, st, twin.fragmentBufferTextureUnits, slot));
+                ? StorageBufferBinder.bufferTextureStore(resourceManager, st, graphics.vertex.bufferTextureUnits, graphicsK)
+                : StorageBufferBinder.glBufferForSlot(resourceManager, st, twin.compute.bufferTextureUnits, slot));
             st.frameUses.add(c.packStorage[i]);
             if (replay.packStorageComponentSlots[i] >= 0) {
                 c.packStorageComponents[i] = resourceManager.getTextureBufferComponents(graphicsK >= 0
-                    ? StorageBufferBinder.bufferTexture(st, graphics.vertexBufferTextureUnits, graphicsK)
-                    : StorageBufferBinder.bufferTexture(st, twin.fragmentBufferTextureUnits, slot - GlslVulkanPreprocess.TBO_SLOT_BASE));
+                    ? StorageBufferBinder.bufferTexture(st, graphics.vertex.bufferTextureUnits, graphicsK)
+                    : StorageBufferBinder.bufferTexture(st, twin.compute.bufferTextureUnits, slot - GlslVulkanPreprocess.TBO_SLOT_BASE));
             }
         }
         if (c.packRwStorage.length != replay.packRwStorageSlots.length) c.packRwStorage = new long[replay.packRwStorageSlots.length];

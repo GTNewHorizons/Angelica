@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.sdlgpu.shader;
 
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.sdlgpu.GpuTestPrograms;
 import com.gtnewhorizons.angelica.sdlgpu.RealDeviceExtension;
 import com.gtnewhorizons.angelica.sdlgpu.SdlTestRig;
@@ -101,8 +102,8 @@ class FragmentStorageTextureReadGpuTest {
     private int linkProgram(int samplerCount) {
         final int prog = GpuTestPrograms.link(sm, GlsmSdlHeadlessRig.FULLSCREEN_VERTEX, fragment(samplerCount));
         final ShaderManager.ProgramObject po = sm.getProgram(prog);
-        assertEquals(samplerCount, po.fragmentResources.numSamplers(), "production sampler count");
-        assertEquals(1, po.fragmentResources.numStorageTextures(), "production storage texture count");
+        assertEquals(samplerCount, po.fragment.resources.numSamplers(), "production sampler count");
+        assertEquals(1, po.fragment.resources.numStorageTextures(), "production storage texture count");
         return prog;
     }
 
@@ -124,7 +125,7 @@ class FragmentStorageTextureReadGpuTest {
 
         final ShaderManager.ProgramObject po = sm.getProgram(linkProgram(samplerCount));
         System.out.println("[GpuReadTest] S=" + samplerCount
-            + " VS=" + po.vertexResources + " FS=" + po.fragmentResources);
+            + " VS=" + po.vertex.resources + " FS=" + po.fragment.resources);
 
         final long pipeline;
         try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -134,8 +135,8 @@ class FragmentStorageTextureReadGpuTest {
                 .num_color_targets(1)
                 .color_target_descriptions(colorDesc);
             final SDL_GPUGraphicsPipelineCreateInfo ci = SDL_GPUGraphicsPipelineCreateInfo.calloc(stack)
-                .vertex_shader(po.sdlVertexShader)
-                .fragment_shader(po.sdlFragmentShader)
+                .vertex_shader(po.sdl(ShaderType.VERTEX).sdlShader)
+                .fragment_shader(po.sdl(ShaderType.FRAGMENT).sdlShader)
                 .primitive_type(SDL_GPU_PRIMITIVETYPE_TRIANGLELIST)
                 .rasterizer_state(SDL_GPURasterizerState.calloc(stack)
                     .cull_mode(SDL_GPU_CULLMODE_NONE)
@@ -153,10 +154,10 @@ class FragmentStorageTextureReadGpuTest {
             final SDL_GPUColorTargetInfo.Buffer target = SDL_GPUColorTargetInfo.calloc(1, stack);
             target.get(0).texture(targetHandle).load_op(SDL_GPU_LOADOP_CLEAR).store_op(SDL_GPU_STOREOP_STORE);
             final ByteBuffer zeroUbo = stack.calloc(256);
-            for (int slot = 0; slot < po.vertexResources.numUBOs(); slot++) {
+            for (int slot = 0; slot < po.vertex.resources.numUBOs(); slot++) {
                 SDL_PushGPUVertexUniformData(cb, slot, zeroUbo);
             }
-            for (int slot = 0; slot < po.fragmentResources.numUBOs(); slot++) {
+            for (int slot = 0; slot < po.fragment.resources.numUBOs(); slot++) {
                 SDL_PushGPUFragmentUniformData(cb, slot, zeroUbo);
             }
             final long pass = SDL_BeginGPURenderPass(cb, target, null);

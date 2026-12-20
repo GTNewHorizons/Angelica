@@ -79,7 +79,7 @@ public final class FFPTrace {
             sb.append(" progObj=null");
         } else {
             sb.append(" ffpUboBinding=").append(prog.externalUboBinding);
-            sb.append(" fragSamplers=").append(prog.fragmentSamplerNames);
+            sb.append(" fragSamplers=").append(prog.fragment.samplerNames);
             sb.append(" vsInputs=[");
             boolean firstName = true;
             for (int i = 0; i < prog.vertexInputName.length; i++) {

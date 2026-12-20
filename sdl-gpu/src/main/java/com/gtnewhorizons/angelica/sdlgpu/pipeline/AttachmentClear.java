@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.sdlgpu.pipeline;
 
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.glsm.GlslTransformUtils;
 import com.gtnewhorizons.angelica.glsm.backend.ScissorClamp;
 import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
@@ -165,7 +166,7 @@ public final class AttachmentClear {
                 clearColor.putFloat(12, st.clearA);
                 SDL_PushGPUFragmentUniformData(frameManager.getCommandBuffer(f), 0, clearColor);
             }
-            st.lastPushedProgramFs = -1;
+            st.lastPushedProgram[ShaderType.FRAGMENT.ordinal()] = -1;
         }
 
         SDL_DrawGPUPrimitives(rp, 3, 1, 0, 0);

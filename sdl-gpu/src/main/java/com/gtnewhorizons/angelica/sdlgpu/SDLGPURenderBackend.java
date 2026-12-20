@@ -22,6 +22,7 @@ import com.gtnewhorizons.angelica.glsm.backend.RenderBackend;
 import com.gtnewhorizons.angelica.glsm.backend.ScreenCapture;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMConfig;
 import com.gtnewhorizons.angelica.glsm.shader.GlslVulkanPreprocess;
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.glsm.texture.TextureInfo;
 import com.gtnewhorizons.angelica.glsm.texture.TextureInfoCache;
 import com.gtnewhorizons.angelica.glsm.texture.TextureStaging;
@@ -2603,16 +2604,9 @@ public class SDLGPURenderBackend extends RenderBackend {
             cs.activeLogicOpVariant = null;
             return;
         }
-        if (prog.sdlVertexShader == 0 && prog.vertexSpirv != null) {
-            final var vr = prog.vertexResources;
-            prog.sdlVertexShader = shaderManager.createSDLShader(prog.vertexSpirv, SDL_GPU_SHADERSTAGE_VERTEX, vr.numSamplers(), vr.numUBOs(), vr.numStorageBuffers(), vr.numStorageTextures());
-        }
-        if (prog.sdlFragmentShader == 0 && prog.fragmentSpirv != null) {
-            final var fr = prog.fragmentResources;
-            prog.sdlFragmentShader = shaderManager.createSDLShader(prog.fragmentSpirv, SDL_GPU_SHADERSTAGE_FRAGMENT, fr.numSamplers(), fr.numUBOs(), fr.numStorageBuffers(), fr.numStorageTextures());
-        }
-        cs.pipeline.vertexShader = prog.sdlVertexShader;
-        cs.pipeline.fragmentShader = prog.sdlFragmentShader;
+        shaderManager.ensureSdlShaders(prog);
+        cs.pipeline.vertexShader = prog.sdl(ShaderType.VERTEX).sdlShader;
+        cs.pipeline.fragmentShader = prog.sdl(ShaderType.FRAGMENT).sdlShader;
         cs.pipeline.programId = program;
         cs.pipeline.maxFragOutputLocation = prog.maxFragOutputLocation;
         cs.pipeline.setVertexInputs(prog.vertexInputMask, prog.vertexInputVecSize, prog.vertexInputBaseType, prog.vertexInputName, prog.vertexInputSetId);
@@ -2658,16 +2652,9 @@ public class SDLGPURenderBackend extends RenderBackend {
             return;
         }
         st.boundProgramObj = prog;
-        if (prog.sdlVertexShader == 0 && prog.vertexSpirv != null) {
-            final var vr = prog.vertexResources;
-            prog.sdlVertexShader = shaderManager.createSDLShader(prog.vertexSpirv, SDL_GPU_SHADERSTAGE_VERTEX, vr.numSamplers(), vr.numUBOs(), vr.numStorageBuffers(), vr.numStorageTextures());
-        }
-        if (prog.sdlFragmentShader == 0 && prog.fragmentSpirv != null) {
-            final var fr = prog.fragmentResources;
-            prog.sdlFragmentShader = shaderManager.createSDLShader(prog.fragmentSpirv, SDL_GPU_SHADERSTAGE_FRAGMENT, fr.numSamplers(), fr.numUBOs(), fr.numStorageBuffers(), fr.numStorageTextures());
-        }
-        cs.pipeline.vertexShader = prog.sdlVertexShader;
-        cs.pipeline.fragmentShader = prog.sdlFragmentShader;
+        shaderManager.ensureSdlShaders(prog);
+        cs.pipeline.vertexShader = prog.sdl(ShaderType.VERTEX).sdlShader;
+        cs.pipeline.fragmentShader = prog.sdl(ShaderType.FRAGMENT).sdlShader;
         cs.pipeline.programId = program;
         cs.pipeline.maxFragOutputLocation = prog.maxFragOutputLocation;
         cs.pipeline.setVertexInputs(prog.vertexInputMask, prog.vertexInputVecSize, prog.vertexInputBaseType, prog.vertexInputName, prog.vertexInputSetId);
@@ -3249,7 +3236,7 @@ public class SDLGPURenderBackend extends RenderBackend {
     @Override public int getUniformBlockIndex(int program, CharSequence name) {
         final ShaderManager.ProgramObject prog = shaderManager.getProgram(program);
         if (prog == null) return -1;
-        return (prog.vertexUboSize > 0 || prog.fragmentUboSize > 0) ? 0 : -1;
+        return (prog.vertex.uboSize > 0 || prog.fragment.uboSize > 0 || prog.compute.uboSize > 0) ? 0 : -1;
     }
 
     @Override public void uniformBlockBinding(int program, int blockIndex, int binding) {

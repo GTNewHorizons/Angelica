@@ -6,17 +6,21 @@ import com.gtnewhorizons.angelica.glsm.hooks.PerFrameUniformBlock;
 import com.gtnewhorizons.angelica.glsm.shader.GlslVulkanPreprocess;
 import com.gtnewhorizons.angelica.glsm.shader.GlslVulkanPreprocess.Edit;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderIndex;
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.glsm.shader.SpirvCompiler;
 import org.lwjgl.opengl.GL20;
 import org.taumc.glsl.grammar.GLSLParser;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.function.BiConsumer;
 
 public final class ShaderTransformChain {
 
-    public static final TransformOptions SDL_OPTIONS = new TransformOptions(true, true, true, true, 16, 8, true, SpirvCompiler.Options.vulkanForced460Core());
+    public static final TransformOptions SDL_OPTIONS = new TransformOptions(true, true, true, true, 16, 8, true, SpirvCompiler.Options.vulkanForced460Core(),
+        ShaderType.VERTEX, EnumSet.of(ShaderType.VERTEX, ShaderType.FRAGMENT), EnumSet.of(ShaderType.VERTEX, ShaderType.FRAGMENT),
+        EnumSet.of(ShaderType.VERTEX, ShaderType.FRAGMENT, ShaderType.COMPUTE));
 
     private ShaderTransformChain() {}
 
@@ -35,7 +39,7 @@ public final class ShaderTransformChain {
     }
 
     public static String clipZ(String source) {
-        return edit(source, (index, edits) -> ClipZRemap.collectEdits(index.root(), edits));
+        return edit(source, (index, edits) -> ClipZRemap.collectEdits(index, ShaderType.VERTEX, edits));
     }
 
     public static String stripUnused(String source) {

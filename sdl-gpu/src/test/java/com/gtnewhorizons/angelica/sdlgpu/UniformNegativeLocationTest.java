@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.sdlgpu;
 
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
 import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
 import com.gtnewhorizons.angelica.sdlgpu.pipeline.PipelineApplier;
@@ -22,6 +23,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class UniformNegativeLocationTest {
+    private static final int VS = ShaderType.VERTEX.ordinal();
+    private static final int FS = ShaderType.FRAGMENT.ordinal();
 
     private PipelineApplier applier;
     private ContextState st;
@@ -34,10 +37,10 @@ class UniformNegativeLocationTest {
         st = new ContextState();
         prog = new ShaderManager.ProgramObject();
         prog.linked = true;
-        prog.vertexUboSize = 128;
+        prog.vertex.uboSize = 128;
         prog.nextUniformLocation = 2;
-        prog.vertexMemberInfo.put(0, new UniformMemberInfo(0, 64, 0, true, 4, 4, 0, 1));
-        prog.vertexMemberInfo.put(1, new UniformMemberInfo(64, 16, 0, true, 4, 1, 0, 1));
+        prog.vertex.memberInfo.put(0, new UniformMemberInfo(0, 64, 0, 4, 4, 0, 1));
+        prog.vertex.memberInfo.put(1, new UniformMemberInfo(64, 16, 0, 4, 1, 0, 1));
         prog.buildUniformSlotArrays();
         st.boundProgramObj = prog;
         st.boundProgram = 1;
@@ -94,8 +97,8 @@ class UniformNegativeLocationTest {
             applier.putUniformFv(st, -1, fb);
             applier.putUniform(st, -1, new float[]{1f, 2f, 3f, 4f});
 
-            assertFalse(us.vsUniformDirty);
-            assertFalse(us.fsUniformDirty);
+            assertFalse(us.uniformDirty[VS]);
+            assertFalse(us.uniformDirty[FS]);
             for (int slot = 0; slot < prog.uniformSlotCount; slot++) {
                 assertNull(us.uniformDataBySlot[slot], "slot " + slot + " was staged");
                 assertEquals(0L, us.uniformValueHashBySlot[slot], "slot " + slot + " hash was written");
@@ -107,8 +110,8 @@ class UniformNegativeLocationTest {
             assertEquals(16, fb.limit());
 
             applier.storeMatrix(st, 0, false, fb, 4);
-            assertTrue(us.vsUniformDirty, "location 0 must still write, or the -1 assertions prove nothing");
-            assertEquals(1f, us.vsUniformFb.get(0));
+            assertTrue(us.uniformDirty[VS], "location 0 must still write, or the -1 assertions prove nothing");
+            assertEquals(1f, us.uniformFb[VS].get(0));
         } finally {
             MemoryUtil.memFree(fb);
         }

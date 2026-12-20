@@ -1,6 +1,7 @@
 package com.gtnewhorizons.angelica.sdlgpu.shader;
 
 import com.gtnewhorizons.angelica.spirv.reflect.StageReflection;
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -245,7 +246,7 @@ class ComputeSpirvRemapTest {
     void mixedRoRw_reflectionSplitCounts() {
         final ByteBuffer spirv = compileOrFail(COMPUTE_MIXED, Shaderc.shaderc_compute_shader);
         try {
-            final StageReflection refl = ShaderManager.reflectStage(spirv, false);
+            final StageReflection refl = ShaderManager.reflectStage(spirv, ShaderType.COMPUTE);
             assertEquals(2, refl.numReadonlyStorageBuffers());
             assertEquals(2, refl.numReadwriteStorageBuffers());
             assertEquals(1, refl.numReadonlyStorageTextures());

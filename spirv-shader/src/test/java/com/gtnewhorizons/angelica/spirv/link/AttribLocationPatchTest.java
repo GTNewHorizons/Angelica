@@ -1,7 +1,7 @@
 package com.gtnewhorizons.angelica.spirv.link;
 
 import com.gtnewhorizons.angelica.spirv.reflect.StageReflection;
-import com.gtnewhorizons.angelica.spirv.reflect.VsInput;
+import com.gtnewhorizons.angelica.spirv.reflect.StageVariable;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.util.spvc.Spvc;
 
@@ -32,14 +32,14 @@ class AttribLocationPatchTest {
     }
 
     private static StageReflection reflectionWithInputs(ByteBuffer spirv, String[] names) {
-        final VsInput[] inputs = new VsInput[names.length];
+        final StageVariable[] inputs = new StageVariable[names.length];
         for (int i = 0; i < names.length; i++) {
             spirv.asIntBuffer().put(i, i);
-            inputs[i] = new VsInput(names[i], i, i, i < VEC_SIZES.length ? VEC_SIZES[i] : 4, i < BASE_TYPES.length ? BASE_TYPES[i] : Spvc.SPVC_BASETYPE_FP32);
+            inputs[i] = new StageVariable(names[i], i, 1, i, false, i < VEC_SIZES.length ? VEC_SIZES[i] : 4, i < BASE_TYPES.length ? BASE_TYPES[i] : Spvc.SPVC_BASETYPE_FP32);
         }
         final StageReflection e = StageReflection.EMPTY;
         return new StageReflection(e.counts(), e.samplerNames(), e.unusedSamplerNames(), e.extraUniformNames(),
-            e.storageImageNames(), e.uboSize(), e.uboMembers(), List.of(inputs), e.vsOutputs(), e.fsInputs(),
+            e.storageImageNames(), e.uboSize(), e.uboMembers(), List.of(inputs), e.outputs(),
             e.maxOutputLocation(), e.numReadonlyStorageBuffers(), e.numReadwriteStorageBuffers(),
             e.numReadonlyStorageTextures(), e.numReadwriteStorageTextures(), e.blocks(), e.bufferTextureNames());
     }
@@ -47,8 +47,8 @@ class AttribLocationPatchTest {
     @Test
     void fullPermutationRemapsEveryInputWithoutCollision() {
         final LinkedProgram prog = new LinkedProgram(16);
-        prog.vertexSpirv = ByteBuffer.allocateDirect(NAMES.length * Integer.BYTES).order(ByteOrder.nativeOrder());
-        final StageReflection vs = reflectionWithInputs(prog.vertexSpirv);
+        prog.vertex.spirv = ByteBuffer.allocateDirect(NAMES.length * Integer.BYTES).order(ByteOrder.nativeOrder());
+        final StageReflection vs = reflectionWithInputs(prog.vertex.spirv);
         for (int i = 0; i < NAMES.length; i++) {
             prog.attribLocationBindings.put(NAMES[i], DESIRED[i]);
         }
@@ -57,7 +57,7 @@ class AttribLocationPatchTest {
 
         for (int i = 0; i < NAMES.length; i++) {
             final int idx = i;
-            assertEquals(DESIRED[i], prog.vertexSpirv.asIntBuffer().get(i), () -> "SPIR-V Location decoration for " + NAMES[idx]);
+            assertEquals(DESIRED[i], prog.vertex.spirv.asIntBuffer().get(i), () -> "SPIR-V Location decoration for " + NAMES[idx]);
             assertEquals(DESIRED[i], prog.resolvedAttribLocations.getInt(NAMES[i]), () -> "resolved location for " + NAMES[idx]);
         }
         assertEquals(0x3f, prog.vertexInputMask, "six inputs at 0..5");
@@ -74,8 +74,8 @@ class AttribLocationPatchTest {
             "mc_midTexCoord", "at_tangent", "iris_Normal", "mc_Entity", "at_midBlock"
         };
         final LinkedProgram prog = new LinkedProgram(16);
-        prog.vertexSpirv = ByteBuffer.allocateDirect(names.length * Integer.BYTES).order(ByteOrder.nativeOrder());
-        final StageReflection vs = reflectionWithInputs(prog.vertexSpirv, names);
+        prog.vertex.spirv = ByteBuffer.allocateDirect(names.length * Integer.BYTES).order(ByteOrder.nativeOrder());
+        final StageReflection vs = reflectionWithInputs(prog.vertex.spirv, names);
 
         int loc = 0;
         for (String name : names) {
@@ -92,7 +92,7 @@ class AttribLocationPatchTest {
         for (String name : names) {
             final int resolved = prog.resolvedAttribLocations.getInt(name);
             assertTrue(seen.add(resolved), () -> "duplicate location " + resolved + " for " + name);
-            assertEquals(resolved, prog.vertexSpirv.asIntBuffer().get(indexOf(names, name)), () -> "SPIR-V Location decoration for " + name);
+            assertEquals(resolved, prog.vertex.spirv.asIntBuffer().get(indexOf(names, name)), () -> "SPIR-V Location decoration for " + name);
         }
     }
 
@@ -107,8 +107,8 @@ class AttribLocationPatchTest {
             "mc_midTexCoord", "iris_Normal", "mc_Entity", "at_midBlock"
         };
         final LinkedProgram prog = new LinkedProgram(16);
-        prog.vertexSpirv = ByteBuffer.allocateDirect(declared.length * Integer.BYTES).order(ByteOrder.nativeOrder());
-        final StageReflection vs = reflectionWithInputs(prog.vertexSpirv, declared);
+        prog.vertex.spirv = ByteBuffer.allocateDirect(declared.length * Integer.BYTES).order(ByteOrder.nativeOrder());
+        final StageReflection vs = reflectionWithInputs(prog.vertex.spirv, declared);
 
         for (int i = 0; i < bound.length; i++) {
             prog.attribLocationBindings.put(bound[i], i);
@@ -130,8 +130,8 @@ class AttribLocationPatchTest {
     @Test
     void unboundInputsKeepTheirOriginalLocation() {
         final LinkedProgram prog = new LinkedProgram(16);
-        prog.vertexSpirv = ByteBuffer.allocateDirect(NAMES.length * Integer.BYTES).order(ByteOrder.nativeOrder());
-        final StageReflection vs = reflectionWithInputs(prog.vertexSpirv);
+        prog.vertex.spirv = ByteBuffer.allocateDirect(NAMES.length * Integer.BYTES).order(ByteOrder.nativeOrder());
+        final StageReflection vs = reflectionWithInputs(prog.vertex.spirv);
         prog.attribLocationBindings.put("vPosition", 0);
 
         ProgramLinker.applyAttribLocationsAndInputMask(prog, vs);

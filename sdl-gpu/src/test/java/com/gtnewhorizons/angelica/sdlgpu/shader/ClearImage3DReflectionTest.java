@@ -1,6 +1,7 @@
 package com.gtnewhorizons.angelica.sdlgpu.shader;
 
 import com.gtnewhorizons.angelica.glsm.shader.GlslVulkanPreprocess;
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.glsm.testutil.TestPaths;
 import com.gtnewhorizons.angelica.spirv.reflect.StageReflection;
 import com.gtnewhorizons.angelica.spirv.reflect.UboMember;
@@ -49,7 +50,7 @@ class ClearImage3DReflectionTest {
         copy.put(pristine.duplicate()).flip();
         try {
             ShaderManager.remapSpirvForComputeSDLGPU(copy);
-            final List<String> members = ShaderManager.reflectStage(copy, false)
+            final List<String> members = ShaderManager.reflectStage(copy, ShaderType.COMPUTE)
                 .uboMembers().stream().map(UboMember::name).toList();
             assertTrue(members.contains("u_extent"),
                 "link-time reflection of the pristine compute SPIR-V must expose the clear uniforms; got " + members);
@@ -65,7 +66,7 @@ class ClearImage3DReflectionTest {
         final ByteBuffer spirv = compileOrFail(src, Shaderc.shaderc_compute_shader);
         try {
             ShaderManager.remapSpirvForComputeSDLGPU(spirv);
-            final StageReflection refl = ShaderManager.reflectStage(spirv, false);
+            final StageReflection refl = ShaderManager.reflectStage(spirv, ShaderType.COMPUTE);
             final List<String> members = refl.uboMembers().stream().map(UboMember::name).toList();
             assertTrue(members.contains("u_extent"), "clear uniforms must reflect as UBO members; got uboSize=" + refl.uboSize() + " members=" + members + " extraNames=" + refl.extraUniformNames());
         } finally {

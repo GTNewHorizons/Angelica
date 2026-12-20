@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.sdlgpu.resource;
 
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
 import com.gtnewhorizons.angelica.sdlgpu.frame.FrameManager;
 import com.gtnewhorizons.angelica.sdlgpu.resource.ResourceManager;
@@ -136,21 +137,21 @@ public final class FBOClearTracker {
         depthHandles.clear();
         depthGlIds.clear();
 
-        final int fragSamplers = Math.min(prog.fragmentResources.numSamplers(), ContextState.MAX_SAMPLERS);
-        collectSamplerFlush(st, SamplerLookup.resolvedUnits(prog, true), fragSamplers, colorHandles, colorGlIds, depthHandles, depthGlIds);
+        final int fragSamplers = Math.min(prog.fragment.resources.numSamplers(), ContextState.MAX_SAMPLERS);
+        collectSamplerFlush(st, SamplerLookup.resolvedUnits(prog, ShaderType.FRAGMENT), fragSamplers, colorHandles, colorGlIds, depthHandles, depthGlIds);
 
-        final int vertSamplers = Math.min(prog.vertexResources.numSamplers(), ContextState.MAX_SAMPLERS);
-        collectSamplerFlush(st, SamplerLookup.resolvedUnits(prog, false), vertSamplers, colorHandles, colorGlIds, depthHandles, depthGlIds);
+        final int vertSamplers = Math.min(prog.vertex.resources.numSamplers(), ContextState.MAX_SAMPLERS);
+        collectSamplerFlush(st, SamplerLookup.resolvedUnits(prog, ShaderType.VERTEX), vertSamplers, colorHandles, colorGlIds, depthHandles, depthGlIds);
 
         if (prog.hasReadMovedSamplers) {
-            final int[] fragMoved = SamplerLookup.movedSamplerUnits(prog, true);
+            final int[] fragMoved = SamplerLookup.movedSamplerUnits(prog, ShaderType.FRAGMENT);
             collectSamplerFlush(st, fragMoved, fragMoved.length, colorHandles, colorGlIds, depthHandles, depthGlIds);
-            final int[] vertMoved = SamplerLookup.movedSamplerUnits(prog, false);
+            final int[] vertMoved = SamplerLookup.movedSamplerUnits(prog, ShaderType.VERTEX);
             collectSamplerFlush(st, vertMoved, vertMoved.length, colorHandles, colorGlIds, depthHandles, depthGlIds);
         }
 
-        collectImageFlush(st, prog, true, colorHandles, colorGlIds, depthHandles, depthGlIds);
-        collectImageFlush(st, prog, false, colorHandles, colorGlIds, depthHandles, depthGlIds);
+        collectImageFlush(st, prog, ShaderType.FRAGMENT, colorHandles, colorGlIds, depthHandles, depthGlIds);
+        collectImageFlush(st, prog, ShaderType.VERTEX, colorHandles, colorGlIds, depthHandles, depthGlIds);
         return !colorHandles.isEmpty() || !depthHandles.isEmpty();
     }
 
@@ -187,10 +188,10 @@ public final class FBOClearTracker {
         }
     }
 
-    private void collectImageFlush(ContextState st, ShaderManager.ProgramObject prog, boolean fragment, LongArrayList colorHandles, IntArrayList colorGlIds, LongArrayList depthHandles, IntArrayList depthGlIds) {
-        final int count = (fragment ? prog.fragmentImageNames : prog.vertexImageNames).size();
+    private void collectImageFlush(ContextState st, ShaderManager.ProgramObject prog, ShaderType stage, LongArrayList colorHandles, IntArrayList colorGlIds, LongArrayList depthHandles, IntArrayList depthGlIds) {
+        final int count = prog.stages[stage.ordinal()].imageNames.size();
         for (int i = 0; i < count; i++) {
-            collectPendingClear(st, SamplerLookup.imageSlotTexture(st, prog, fragment, i), colorHandles, colorGlIds, depthHandles, depthGlIds);
+            collectPendingClear(st, SamplerLookup.imageSlotTexture(st, prog, stage, i), colorHandles, colorGlIds, depthHandles, depthGlIds);
         }
     }
 

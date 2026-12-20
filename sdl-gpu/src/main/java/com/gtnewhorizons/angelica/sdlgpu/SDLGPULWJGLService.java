@@ -66,9 +66,6 @@ public final class SDLGPULWJGLService extends GpuLWJGLService {
     @Override public int getPointerSize() { return 8; } // 64-bit
 
     @Override public long nglMapBuffer(int target, int access) { return 0; }
-    @Override public void glBindFragDataLocation(int program, int colorNumber, CharSequence name) {}
-    @Override public int glGetUniformBlockIndex(int program, CharSequence name) { return -1; /* TODO */ }
-    @Override public void glUniformBlockBinding(int program, int blockIndex, int blockBinding) { /* TODO */ }
     @Override public int glGetSynci(long sync, int pname, IntBuffer length) {
         if (length != null && length.remaining() > 0) length.put(0, 1);
         return ((SDLGPURenderBackend) BackendManager.RENDER_BACKEND).getSyncStatus(sync);

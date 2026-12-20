@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.sdlgpu.sampler;
 
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.sdlgpu.device.Device;
 import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
 import com.gtnewhorizons.angelica.sdlgpu.frame.FrameManager;
@@ -73,37 +74,37 @@ public final class MovedSamplerCopies {
         if (keepsOpenPass && st.lastPreparedMovedSamplerPass == f.renderPassGeneration
             && st.lastPreparedMovedSamplerProgram == prog
             && st.lastPreparedMovedSamplerWriteGen == writeGen
-            && bindingsMatch(st, prog, false, st.lastPreparedVertexMovedSamplerTextures)
-            && bindingsMatch(st, prog, true, st.lastPreparedFragmentMovedSamplerTextures)
+            && bindingsMatch(st, prog, ShaderType.VERTEX, st.lastPreparedVertexMovedSamplerTextures)
+            && bindingsMatch(st, prog, ShaderType.FRAGMENT, st.lastPreparedFragmentMovedSamplerTextures)
             && st.lastPreparedMovedSamplerUnitsGen == prog.samplerUnitsGeneration) return;
         synchronized (this) {
             if (!refresh(st, f, prog, keepsOpenPass)) return;
         }
         st.lastPreparedMovedSamplerProgram = prog;
-        snapshotBindings(st, prog, false, st.lastPreparedVertexMovedSamplerTextures);
-        snapshotBindings(st, prog, true, st.lastPreparedFragmentMovedSamplerTextures);
+        snapshotBindings(st, prog, ShaderType.VERTEX, st.lastPreparedVertexMovedSamplerTextures);
+        snapshotBindings(st, prog, ShaderType.FRAGMENT, st.lastPreparedFragmentMovedSamplerTextures);
         st.lastPreparedMovedSamplerUnitsGen = prog.samplerUnitsGeneration;
         st.lastPreparedMovedSamplerWriteGen = writeGen;
         st.lastPreparedMovedSamplerPass = f.renderPassGeneration;
     }
 
-    private static boolean bindingsMatch(ContextState st, ShaderManager.ProgramObject prog, boolean fragment, int[] textures) {
-        final int slots = (fragment ? prog.fragmentImageNames : prog.vertexImageNames).size();
+    private static boolean bindingsMatch(ContextState st, ShaderManager.ProgramObject prog, ShaderType stage, int[] textures) {
+        final int slots = prog.stages[stage.ordinal()].imageNames.size();
         for (int i = 0; i < slots; i++) {
-            if (textures[i] != SamplerLookup.imageSlotTexture(st, prog, fragment, i)) return false;
+            if (textures[i] != SamplerLookup.imageSlotTexture(st, prog, stage, i)) return false;
         }
         return true;
     }
 
-    private static void snapshotBindings(ContextState st, ShaderManager.ProgramObject prog, boolean fragment, int[] textures) {
-        final int slots = (fragment ? prog.fragmentImageNames : prog.vertexImageNames).size();
-        for (int i = 0; i < slots; i++) textures[i] = SamplerLookup.imageSlotTexture(st, prog, fragment, i);
+    private static void snapshotBindings(ContextState st, ShaderManager.ProgramObject prog, ShaderType stage, int[] textures) {
+        final int slots = prog.stages[stage.ordinal()].imageNames.size();
+        for (int i = 0; i < slots; i++) textures[i] = SamplerLookup.imageSlotTexture(st, prog, stage, i);
     }
 
     private boolean refresh(ContextState st, FrameState f, ShaderManager.ProgramObject prog, boolean keepsOpenPass) {
         stale.clear();
-        collectStale(st, f, prog, false, keepsOpenPass);
-        collectStale(st, f, prog, true, keepsOpenPass);
+        collectStale(st, f, prog, ShaderType.VERTEX, keepsOpenPass);
+        collectStale(st, f, prog, ShaderType.FRAGMENT, keepsOpenPass);
         for (int i = 0; i < stale.size(); i++) {
             final long source = stale.getLong(i);
             final Copy copy = bySource.get(source);
@@ -118,10 +119,10 @@ public final class MovedSamplerCopies {
         return true;
     }
 
-    private void collectStale(ContextState st, FrameState f, ShaderManager.ProgramObject prog, boolean fragment, boolean keepsOpenPass) {
-        final int slots = (fragment ? prog.fragmentImageNames : prog.vertexImageNames).size();
+    private void collectStale(ContextState st, FrameState f, ShaderManager.ProgramObject prog, ShaderType stage, boolean keepsOpenPass) {
+        final int slots = prog.stages[stage.ordinal()].imageNames.size();
         for (int slot = 0; slot < slots; slot++) {
-            final int glTexId = SamplerLookup.imageSlotTexture(st, prog, fragment, slot);
+            final int glTexId = SamplerLookup.imageSlotTexture(st, prog, stage, slot);
             if (glTexId == 0) continue;
             final ResourceManager.TextureMeta meta = resourceManager.getTextureMeta(glTexId);
             if (!readThroughCopy(meta)) continue;

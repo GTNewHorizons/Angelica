@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.spirv.reflect;
 
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.glsm.shader.SpirvCompiler;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -70,7 +71,7 @@ class SpvcArrayStrideTest {
     void reflectsStd140MemberLayout(String name, String source, String member, int vectorSize, int columns, int arrayLen, int arrayStride, int size) {
         final ByteBuffer spirv = compileOrFail(source, Shaderc.shaderc_fragment_shader, SpirvCompiler.Options.vulkanRelaxed());
         try {
-            final StageReflection refl = SpirvReflector.reflect(spirv, false, 0);
+            final StageReflection refl = SpirvReflector.reflectStage(spirv, ShaderType.FRAGMENT, 0);
             final UboMember m = findMember(refl, member);
             assertNotNull(m, member + " missing from reflection: " + refl.uboMembers());
             assertEquals(vectorSize, m.vectorSize(), name + " vectorSize");

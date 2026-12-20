@@ -1,5 +1,7 @@
 package com.gtnewhorizons.angelica.sdlgpu.frame;
 
+import com.gtnewhorizons.angelica.glsm.backend.CopyRectClip;
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.glsm.GLContextState;
 import com.gtnewhorizons.angelica.glsm.texture.ProxyTexture;
 import com.gtnewhorizons.angelica.glsm.threading.ThreadRegistry;
@@ -48,6 +50,7 @@ public final class ContextState extends ThreadRegistry.Owned {
     public static final int MAX_STORAGE_BUFFERS_PER_STAGE = 8;
     public static final int MAX_COMPUTE_WRITE_BUFFERS = 8;
     public static final int MAX_VERTEX_ATTRIBS = 16;
+    private static final int SHADER_STAGES = ShaderType.values().length;
     public static final int MAX_COLOR_ATTACHMENTS = 8;
 
     public static final class PixelStoreState {
@@ -171,13 +174,10 @@ public final class ContextState extends ThreadRegistry.Owned {
     public int lastFlushedProgram = -1;
     public int lastFlushedPendingMutationGen = -1;
     public int lastFlushedImageBindGen = -1;
-    public long lastPushedCbVs;
-    public long lastPushedCbFs;
-    public int lastPushedProgramVs;
-    public int lastPushedProgramFs;
+    public final long[] lastPushedCb = new long[SHADER_STAGES];
+    public final int[] lastPushedProgram = new int[SHADER_STAGES];
     public int uboRangeGen;
-    public int lastPushedUboGenVs = -1;
-    public int lastPushedUboGenFs = -1;
+    public final int[] lastPushedUboGen = new int[SHADER_STAGES];
     public ShaderManager.ProgramObject boundProgramObj;
 
     private final Reference2ObjectOpenHashMap<ShaderManager.ProgramObject, UniformStaging> uniformStagingByProgram = new Reference2ObjectOpenHashMap<>();
@@ -431,6 +431,7 @@ public final class ContextState extends ThreadRegistry.Owned {
     public ByteBuffer ringChunkStaging;
 
     public ContextState() {
+        Arrays.fill(lastPushedUboGen, -1);
         vboBindingsAddr = MemoryUtil.nmemCalloc(MAX_VERTEX_ATTRIBS, SDL_GPUBufferBinding.SIZEOF);
         eboBinding = SDL_GPUBufferBinding.calloc();
         cachedViewport = SDL_GPUViewport.calloc();
@@ -475,12 +476,9 @@ public final class ContextState extends ThreadRegistry.Owned {
         lastFlushedProgram = -1;
         lastFlushedPendingMutationGen = -1;
         lastFlushedImageBindGen = -1;
-        lastPushedCbVs = 0;
-        lastPushedCbFs = 0;
-        lastPushedProgramVs = -1;
-        lastPushedProgramFs = -1;
-        lastPushedUboGenVs = -1;
-        lastPushedUboGenFs = -1;
+        Arrays.fill(lastPushedCb, 0L);
+        Arrays.fill(lastPushedProgram, -1);
+        Arrays.fill(lastPushedUboGen, -1);
         pipeline.markInputDirty();
         pipeline.markOutputDirty();
         pipeline.markShaderDirty();

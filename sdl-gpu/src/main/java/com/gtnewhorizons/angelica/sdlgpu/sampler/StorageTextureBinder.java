@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.sdlgpu.sampler;
 
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
 import com.gtnewhorizons.angelica.sdlgpu.resource.ResourceManager;
 import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager;
@@ -43,16 +44,17 @@ public final class StorageTextureBinder {
             return;
         }
 
-        bindStage(renderPass, st, prog, true);
-        bindStage(renderPass, st, prog, false);
+        bindStage(renderPass, st, prog, ShaderType.FRAGMENT);
+        bindStage(renderPass, st, prog, ShaderType.VERTEX);
 
         st.lastAppliedStorageTexProgram = st.boundProgram;
         st.lastAppliedStorageTexBindGen = st.samplerBindGen;
         st.lastAppliedStorageTexCb = bindCb;
     }
 
-    private void bindStage(long renderPass, ContextState st, ShaderManager.ProgramObject prog, boolean fragment) {
-        final List<String> imgNames = fragment ? prog.fragmentImageNames : prog.vertexImageNames;
+    private void bindStage(long renderPass, ContextState st, ShaderManager.ProgramObject prog, ShaderType stage) {
+        final boolean fragment = stage == ShaderType.FRAGMENT;
+        final List<String> imgNames = prog.stages[stage.ordinal()].imageNames;
         final int count = imgNames.size();
         if (count == 0) return;
         if (count > ContextState.MAX_IMAGE_UNITS) {
@@ -65,15 +67,15 @@ public final class StorageTextureBinder {
         final boolean programChanged = st.boundProgram != lastProg;
         boolean anyChanged = programChanged;
 
-        final boolean[] movedSamplers = fragment ? prog.fragmentImageIsMovedSampler : prog.vertexImageIsMovedSampler;
+        final boolean[] movedSamplers = prog.stages[stage.ordinal()].imageIsMovedSampler;
         for (int i = 0; i < count; i++) {
             final boolean movedSampler = movedSamplers[i];
-            final int glTexId = SamplerLookup.imageSlotTexture(st, prog, fragment, i);
+            final int glTexId = SamplerLookup.imageSlotTexture(st, prog, stage, i);
             long texHandle = (glTexId != 0) ? resourceManager.getTextureHandle(glTexId) : 0;
             final boolean hasSource = texHandle != 0;
             if (hasSource) texHandle = movedSamplerCopies.textureFor(texHandle, glTexId);
             if (texHandle == 0) {
-                final int glUnit = SamplerLookup.imageSlotUnit(prog, fragment, i);
+                final int glUnit = SamplerLookup.imageSlotUnit(prog, stage, i);
                 final boolean unreadMovedSampler = movedSampler && glUnit < 0;
                 if (!unreadMovedSampler && nullHandleWarned.add(st.boundProgram)) {
                     LOG.warn("StorageTextureBinder: program {} {} stage image '{}' {} (glUnit={} glTexId={}); substituting fallback", st.boundProgram, fragment ? "fragment" : "vertex", imgNames.get(i),

@@ -1,6 +1,7 @@
 package com.gtnewhorizons.angelica.spirv.transform;
 
 import com.gtnewhorizons.angelica.glsm.hooks.PerFrameUniformBlock;
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.glsm.shader.UniformType;
 import com.gtnewhorizons.angelica.glsm.hooks.PerFrameUniformBlock.Member;
 import com.gtnewhorizons.angelica.spirv.reflect.SpirvReflector;
@@ -221,7 +222,7 @@ class PerFrameBlockInjectorTest {
         final ByteBuffer spirv = compileOrFail(source, Shaderc.shaderc_fragment_shader);
         try {
             final LinkedHashMap<String, Integer> out = new LinkedHashMap<>();
-            for (UboMember m : SpirvReflector.reflect(spirv, false, 0).blocks()[PerFrameBlockInjector.BLOCK_PER_FRAME].members()) {
+            for (UboMember m : SpirvReflector.reflectStage(spirv, ShaderType.FRAGMENT, 0).blocks()[PerFrameBlockInjector.BLOCK_PER_FRAME].members()) {
                 out.put(m.name(), m.offset());
             }
             return out;
@@ -242,7 +243,7 @@ class PerFrameBlockInjectorTest {
 
         final ByteBuffer spirv = compileOrFail(out, Shaderc.shaderc_fragment_shader);
         try {
-            final StageReflection refl = SpirvReflector.reflect(spirv, false, 0);
+            final StageReflection refl = SpirvReflector.reflectStage(spirv, ShaderType.FRAGMENT, 0);
             final List<UboMember> members = refl.blocks()[PerFrameBlockInjector.BLOCK_PER_FRAME].members();
             assertEquals(List.of("cameraPosition", "frameTimeCounter", "rainStrength"), members.stream().map(UboMember::name).toList());
             assertEquals(0, members.get(0).offset());
