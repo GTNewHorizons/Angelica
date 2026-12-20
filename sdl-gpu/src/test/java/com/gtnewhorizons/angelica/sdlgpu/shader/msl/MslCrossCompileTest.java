@@ -74,6 +74,21 @@ class MslCrossCompileTest {
         assertEquals("main0", out.entrypoint());
     }
 
+    @Test
+    void functionsNamedAfterMetalSampleOptionsAreRenamed() {
+        final String msl = crossCompile("""
+            #version 460 core
+            layout(set = 2, binding = 0) uniform sampler2D tex;
+            layout(location = 0) in vec2 uv;
+            layout(location = 0) out vec4 fragColor;
+            float bias() { return uv.x * 0.5; }
+            float level(float x) { return x * uv.y; }
+            void main() { fragColor = texture(tex, uv, bias()) + textureLod(tex, uv, level(2.0)); }
+            """, Shaderc.shaderc_fragment_shader, GL20.GL_FRAGMENT_SHADER, false).code();
+        assertTrue(msl.contains("bias(") && msl.contains("level("), msl);
+        assertFalse(Pattern.compile("float (bias|level)\\(").matcher(msl).find(), msl);
+    }
+
     private static final String CHUNK_CULL_GLSL = """
         #version 460 core
         layout(local_size_x = 64) in;

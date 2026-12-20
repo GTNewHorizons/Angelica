@@ -4642,7 +4642,11 @@ public class SDLGPURenderBackend extends RenderBackend {
     }
 
     public static int imageUsageForAccess(int access) {
-        return access == GL15.GL_READ_ONLY ? SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_READ : SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE;
+        return switch (access) {
+            case GL15.GL_READ_ONLY -> SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_READ;
+            case GL15.GL_WRITE_ONLY -> SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE;
+            default -> SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE;
+        };
     }
 
     @Override public void memoryBarrier(int barriers) {

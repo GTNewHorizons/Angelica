@@ -278,6 +278,29 @@ class GlsmSdlSamplerLayoutTest {
     }
 
     @Test
+    void readonlyImageBoundReadWriteIsDispatched() {
+        final int a = textures[0] = texture(PATTERN);
+        final int b = textures[1] = texture(BLACK);
+        program = computeProgram("""
+            #version 430 core
+            layout(local_size_x = 1, local_size_y = 1) in;
+            layout(rgba8) readonly uniform image2D source;
+            writeonly uniform image2D target;
+            void main() {
+                ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+                imageStore(target, p, imageLoad(source, p));
+            }
+            """);
+        GLSMTextures.glBindImageTexture(0, a, 0, false, 0, GL15.GL_READ_WRITE, GL11.GL_RGBA8);
+        GLSMTextures.glBindImageTexture(1, b, 0, false, 0, GL15.GL_READ_WRITE, GL11.GL_RGBA8);
+        GLSMPrograms.glUseProgram(program);
+        uniform("source", 0);
+        uniform("target", 1);
+        dispatch();
+        assertArrayEquals(PATTERN, GlsmSdlHeadlessRig.readTextureLevel(b, 0), () -> Arrays.toString(GlsmSdlHeadlessRig.readTextureLevel(b, 0)));
+    }
+
+    @Test
     void rebindingTheImageUnitAwayFromTheSamplerDropsTheAlias() {
         copyAliasedThenUnaliased(() -> GLSMTextures.glBindImageTexture(0, textures[1], 0, false, 0, GL15.GL_READ_WRITE, GL11.GL_RGBA8));
     }
