@@ -192,7 +192,7 @@ class ShaderTransformerTest {
 
     @Test
     void samplerAliasesSurvive_onNonSdlBackend() {
-        assertFalse(BackendManager.RENDER_BACKEND.isSDLGPU(), "test backend must not be SDL-GPU for this to mean anything");
+        assertFalse(BackendManager.RENDER_BACKEND.requiresSamplerAliasDedup(), "test backend must not require sampler alias dedup for this to mean anything");
         final String vertex = "#version 330 core\nvoid main(){gl_Position = vec4(0.0);}";
         final String fragment = String.join("\n",
             "#version 330 core",

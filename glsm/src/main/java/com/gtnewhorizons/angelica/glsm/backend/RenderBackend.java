@@ -19,6 +19,8 @@ import java.nio.DoubleBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 import java.nio.ShortBuffer;
+import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.Predicate;
 
@@ -55,7 +57,18 @@ public abstract class RenderBackend {
 
     public boolean isIndirectRequired() { return false; }
     public boolean supportsGeometryShaders() { return true; }
-    public boolean isSDLGPU() { return false; }
+    public boolean requiresSpirvShaders() { return false; }
+    public boolean requiresSamplerAliasDedup() { return false; }
+    public boolean requiresLocalZeroInit() { return false; }
+    public boolean supportsGraphicsStageStorageWrites() { return true; }
+    public boolean supportsIntegerTextureSampling() { return true; }
+    public boolean wantsPerFrameUniformBlocks() { return false; }
+    public boolean isOpenGL() { return true; }
+    public List<String> shaderPackMacros() { return Collections.emptyList(); }
+    public boolean hidesMacOsFromShaderPacks() { return false; }
+    public boolean prefersUnorderedBufferWrites() { return false; }
+    public boolean bufferTexturesAreStorageBuffers() { return false; }
+    public boolean supportsOcclusionQueries() { return true; }
     public boolean vertexIdIncludesBaseVertex() { return true; }
 
     public boolean framebufferCompletenessIsMeaningful() { return true; }

@@ -259,7 +259,7 @@ class SamplerToStorageImageRewriterTest {
 
     @Test
     void integerCustomImages_produceNoCandidates_onNonSdlBackend() {
-        assertFalse(BackendManager.RENDER_BACKEND.isSDLGPU(), "test backend must not be SDL-GPU for this to mean anything");
+        assertTrue(BackendManager.RENDER_BACKEND.supportsIntegerTextureSampling(), "test backend must support integer texture sampling for this to mean anything");
 
         final ImageInformation voxel = new ImageInformation("voxel_img", "voxel_sampler", TextureType.TEXTURE_3D,
             PixelFormat.RED_INTEGER, InternalTextureFormat.R16UI, PixelType.UNSIGNED_INT,

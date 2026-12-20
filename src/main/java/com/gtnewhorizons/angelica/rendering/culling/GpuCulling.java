@@ -41,8 +41,6 @@ public final class GpuCulling {
         if (!backend.supportsGpuDrivenCulling()) return Availability.NO_BACKEND_COMPUTE;
         if (MultiDrawModeResolver.resolve() != MultiDrawMode.INDIRECT) return Availability.MULTI_DRAW_NOT_INDIRECT;
 
-        if (backend.isSDLGPU()) return Availability.AVAILABLE;
-
         final ContextCapabilities caps = GLStateManager.capabilities;
         if (caps == null || !caps.OpenGL42) return Availability.NO_GL42;
         if (!RenderSystem.supportsSSBO()) return Availability.NO_SSBO;

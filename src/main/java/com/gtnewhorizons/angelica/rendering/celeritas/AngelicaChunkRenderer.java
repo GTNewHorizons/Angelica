@@ -65,6 +65,7 @@ import java.util.Map;
 
 class AngelicaChunkRenderer extends DefaultChunkRenderer {
     private static final int BLOCK_TEXTURE_UNIT = 0;
+    private static final boolean GRAPHICS_STAGE_STORAGE_WRITES = RenderSystem.supportsGraphicsStageStorageWrites();
     private static final Tracy.ZoneId Z_CHUNK_BEGIN = Tracy.zoneId("chunkBegin", Tracy.COLOR_TERRAIN);
     private static final Tracy.ZoneId Z_CHUNK_ASSEMBLE_REGION = Tracy.zoneId("chunkAssembleRegion", Tracy.COLOR_TERRAIN);
 
@@ -394,7 +395,7 @@ class AngelicaChunkRenderer extends DefaultChunkRenderer {
     }
 
     private void voxelizeShadowTerrain(ChunkRenderMatrices matrices, ChunkRenderListIterable renderLists, TerrainRenderPass renderPass, CameraTransform occlusionCamera, CameraTransform camera) {
-        if (!BackendManager.RENDER_BACKEND.isSDLGPU()) return;
+        if (GRAPHICS_STAGE_STORAGE_WRITES) return;
         if (!ShadowRenderingState.areShadowsCurrentlyBeingRendered()) return;
         if (!renderLists.hasPass(renderPass)) {
             logVoxelizationSkipOnce(VoxelizationSkip.NO_RENDER_LISTS);

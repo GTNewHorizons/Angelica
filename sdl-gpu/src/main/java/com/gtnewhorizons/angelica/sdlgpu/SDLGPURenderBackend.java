@@ -590,7 +590,18 @@ public class SDLGPURenderBackend extends RenderBackend {
     @Override public boolean isIndirectRequired() { return true; }
     @Override public boolean supportsGeometryShaders() { return false; }
     @Override public boolean framebufferCompletenessIsMeaningful() { return false; }
-    @Override public boolean isSDLGPU() { return true; }
+    @Override public boolean requiresSpirvShaders() { return true; }
+    @Override public boolean requiresSamplerAliasDedup() { return true; }
+    @Override public boolean requiresLocalZeroInit() { return true; }
+    @Override public boolean supportsGraphicsStageStorageWrites() { return false; }
+    @Override public boolean supportsIntegerTextureSampling() { return false; }
+    @Override public boolean wantsPerFrameUniformBlocks() { return true; }
+    @Override public boolean isOpenGL() { return false; }
+    @Override public List<String> shaderPackMacros() { return List.of("IS_ANGELICA_SDLGPU"); }
+    @Override public boolean hidesMacOsFromShaderPacks() { return true; }
+    @Override public boolean prefersUnorderedBufferWrites() { return true; }
+    @Override public boolean bufferTexturesAreStorageBuffers() { return true; }
+    @Override public boolean supportsOcclusionQueries() { return false; }
     @Override public boolean vertexIdIncludesBaseVertex() { return !device.isD3D12(); }
 
     @Override public int getMinGLSLVersion() {

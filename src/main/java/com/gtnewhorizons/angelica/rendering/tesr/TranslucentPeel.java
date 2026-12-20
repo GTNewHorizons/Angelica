@@ -33,8 +33,6 @@ import org.lwjgl.opengl.GL33;
 
 import java.nio.ByteBuffer;
 
-import static com.gtnewhorizons.angelica.glsm.backend.BackendManager.RENDER_BACKEND;
-
 /// Depth peels the translucent geometry the block entity batchers have queued ([DepthPeel]), since batches group it by
 /// layer and material rather than by depth. A flush whose translucent geometry comes from one block entity in one
 /// batch that keeps submission order is not peeled.
@@ -45,6 +43,7 @@ import static com.gtnewhorizons.angelica.glsm.backend.BackendManager.RENDER_BACK
 public final class TranslucentPeel {
 
     private static final int MAX_PEELS = 4;
+    private static final boolean OCCLUSION_QUERIES = RenderSystem.supportsOcclusionQueries();
     private static final int SLOTS_PER_PASS = 32;
 
     private static int width;
@@ -293,7 +292,7 @@ public final class TranslucentPeel {
         }
 
         boolean beginQueries(int peels) {
-            if (issued >= 0 || RENDER_BACKEND.isSDLGPU()) return false;
+            if (issued >= 0 || !OCCLUSION_QUERIES) return false;
             if (queries[0] == 0) {
                 try {
                     for (int i = 0; i < queries.length; i++) queries[i] = GLSMQueries.glGenQueries();

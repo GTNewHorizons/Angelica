@@ -1,6 +1,8 @@
 package net.coderbot.iris.pipeline.transform;
 
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
+import com.gtnewhorizons.angelica.glsm.backend.BackendManager;
+import com.gtnewhorizons.angelica.glsm.backend.RenderBackend;
 import com.gtnewhorizons.angelica.glsm.ffp.Instancing;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderDiskCache;
 import com.gtnewhorizons.angelica.glsm.testutil.ClipTestSupport;
@@ -21,11 +23,15 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
 
 class ShaderTransformerDiskCacheTest {
     private static final String VERTEX = "#version 330 core\nvoid main(){ gl_Position = vec4(0.0); }";
@@ -141,5 +147,24 @@ class ShaderTransformerDiskCacheTest {
         final String h1 = ShaderTransformer.diskKey(Patch.COMPOSITE, compositeInputs(), new TextureStageParameters(Patch.COMPOSITE, TextureStage.COMPOSITE_AND_FINAL, m1)).hex();
         final String h2 = ShaderTransformer.diskKey(Patch.COMPOSITE, compositeInputs(), new TextureStageParameters(Patch.COMPOSITE, TextureStage.COMPOSITE_AND_FINAL, m2)).hex();
         assertEquals(h1, h2);
+    }
+
+    @Test
+    void keyDistinguishesEachBackendTransformFlag() {
+        final RenderBackend original = BackendManager.RENDER_BACKEND;
+        final HashSet<String> keys = new HashSet<>();
+        try {
+            for (int bits = 0; bits < 8; bits++) {
+                final RenderBackend backend = mock(RenderBackend.class, delegatesTo(original));
+                doReturn((bits & 1) != 0).when(backend).requiresSamplerAliasDedup();
+                doReturn((bits & 2) != 0).when(backend).requiresLocalZeroInit();
+                doReturn((bits & 4) != 0).when(backend).supportsGraphicsStageStorageWrites();
+                Reflect.setStaticFinal(BackendManager.class, "RENDER_BACKEND", RenderBackend.class, backend);
+                keys.add(ShaderTransformer.diskKey(Patch.COMPOSITE, compositeInputs(), compositeParams()).hex());
+            }
+        } finally {
+            Reflect.setStaticFinal(BackendManager.class, "RENDER_BACKEND", RenderBackend.class, original);
+        }
+        assertEquals(8, keys.size());
     }
 }

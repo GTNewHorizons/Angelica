@@ -67,4 +67,21 @@ class BackendPolicyTest {
         assertEquals(50_000_000L, RenderBackend.plausiblePeriodNanos(50_000_000L));
         assertEquals(0L, RenderBackend.plausiblePeriodNanos(51_000_000L));
     }
+
+    @Test
+    void glBackendsInheritTheGlCapabilityDefaults() {
+        final RenderBackend backend = new Lwjgl2GLRenderBackend();
+        assertFalse(backend.requiresSpirvShaders());
+        assertFalse(backend.requiresSamplerAliasDedup());
+        assertFalse(backend.requiresLocalZeroInit());
+        assertTrue(backend.supportsGraphicsStageStorageWrites());
+        assertTrue(backend.supportsIntegerTextureSampling());
+        assertFalse(backend.wantsPerFrameUniformBlocks());
+        assertTrue(backend.isOpenGL());
+        assertTrue(backend.shaderPackMacros().isEmpty());
+        assertFalse(backend.hidesMacOsFromShaderPacks());
+        assertFalse(backend.prefersUnorderedBufferWrites());
+        assertFalse(backend.bufferTexturesAreStorageBuffers());
+        assertTrue(backend.supportsOcclusionQueries());
+    }
 }

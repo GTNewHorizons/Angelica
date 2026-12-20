@@ -28,6 +28,7 @@ import org.lwjgl.opengl.GL43;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
+import java.util.List;
 import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -434,9 +435,21 @@ public class RenderSystem {
     }
 
     public static boolean supportsImageLoadStore() {
-        if (RENDER_BACKEND.isSDLGPU()) return true;
         return supportsImageLoadStore;
     }
+
+    public static boolean requiresSpirvShaders() { return RENDER_BACKEND.requiresSpirvShaders(); }
+    public static boolean requiresSamplerAliasDedup() { return RENDER_BACKEND.requiresSamplerAliasDedup(); }
+    public static boolean requiresLocalZeroInit() { return RENDER_BACKEND.requiresLocalZeroInit(); }
+    public static boolean supportsGraphicsStageStorageWrites() { return RENDER_BACKEND.supportsGraphicsStageStorageWrites(); }
+    public static boolean supportsIntegerTextureSampling() { return RENDER_BACKEND.supportsIntegerTextureSampling(); }
+    public static boolean wantsPerFrameUniformBlocks() { return RENDER_BACKEND.wantsPerFrameUniformBlocks(); }
+    public static boolean isOpenGL() { return RENDER_BACKEND.isOpenGL(); }
+    public static List<String> shaderPackMacros() { return RENDER_BACKEND.shaderPackMacros(); }
+    public static boolean hidesMacOsFromShaderPacks() { return RENDER_BACKEND.hidesMacOsFromShaderPacks(); }
+    public static boolean prefersUnorderedBufferWrites() { return RENDER_BACKEND.prefersUnorderedBufferWrites(); }
+    public static boolean bufferTexturesAreStorageBuffers() { return RENDER_BACKEND.bufferTexturesAreStorageBuffers(); }
+    public static boolean supportsOcclusionQueries() { return RENDER_BACKEND.supportsOcclusionQueries(); }
 
     public static boolean isClipDistanceEmulated() {
         return clipDistanceEmulated;
