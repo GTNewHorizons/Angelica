@@ -9,11 +9,9 @@ import com.gtnewhorizons.angelica.glsm.backend.RenderBackend;
 import com.gtnewhorizons.angelica.glsm.loading.DependencyVerifier;
 import com.gtnewhorizons.angelica.glsm.loading.DependencyVerifier.Check;
 import com.gtnewhorizons.angelica.sdlgpu.device.Device;
-import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.lwjgl.sdl.SDLLog;
-import org.taumc.glsl.grammar.GLSLParser;
 import org.lwjgl.sdl.SDLProperties;
 import org.lwjgl.system.Platform;
 import org.lwjglx.Sys;
@@ -119,21 +117,6 @@ public final class SDLGPUGate {
     public static void ensureDrawableInstalled() {
         if (!isActive()) return;
         SDLGPUDisplayBridge.ensureDrawableInstalled();
-    }
-
-    public static void prewarmSpirv(String transformedSource, int glShaderType) {
-        if (!isActive()) return;
-        ShaderManager.prewarmSpirv(transformedSource, glShaderType);
-    }
-
-    public static void prewarmSpirv(String transformedSource, GLSLParser.Translation_unitContext bodyTree, int headerLen, int glShaderType) {
-        if (!isActive()) return;
-        ShaderManager.prewarmSpirv(transformedSource, bodyTree, headerLen, glShaderType);
-    }
-
-    public static void clearShaderPrewarmCache() {
-        if (!isActive()) return;
-        ShaderManager.clearPrewarmCache();
     }
 
     public static Consumer<SwapchainInvalidatingChange> sdlGpuPreSwapchainInvalidatingCallback() {

@@ -4,6 +4,7 @@ import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
 import com.gtnewhorizons.angelica.sdlgpu.pipeline.PipelineCache;
 import com.gtnewhorizons.angelica.sdlgpu.pipeline.PipelineStore;
 import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager;
+import com.gtnewhorizons.angelica.spirv.reflect.ResourceCounts;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.sdl.SDLError;
 
@@ -37,8 +38,8 @@ public final class GpuTestPrograms {
         final ShaderManager.ProgramObject po = sm.getProgram(program);
         assertTrue(po != null && po.linked, "link failed: " + (po == null ? "no program" : po.infoLog));
 
-        final ShaderManager.ResourceCounts vr = po.vertexResources;
-        final ShaderManager.ResourceCounts fr = po.fragmentResources;
+        final ResourceCounts vr = po.vertexResources;
+        final ResourceCounts fr = po.fragmentResources;
         po.sdlVertexShader = sm.createSDLShader(po.vertexSpirv, SDL_GPU_SHADERSTAGE_VERTEX, vr.numSamplers(), vr.numUBOs(), vr.numStorageBuffers(), vr.numStorageTextures());
         po.sdlFragmentShader = sm.createSDLShader(po.fragmentSpirv, SDL_GPU_SHADERSTAGE_FRAGMENT, fr.numSamplers(), fr.numUBOs(), fr.numStorageBuffers(), fr.numStorageTextures());
         assertTrue(po.sdlVertexShader != 0 && po.sdlFragmentShader != 0, "SDL shader creation failed: " + SDLError.SDL_GetError());

@@ -4,6 +4,8 @@ import com.gtnewhorizons.angelica.config.SystemProperties;
 import com.gtnewhorizons.angelica.sdlgpu.shader.cross.CrossCompileCache;
 import com.gtnewhorizons.angelica.sdlgpu.shader.cross.CrossCompileCache.Output;
 import com.gtnewhorizons.angelica.sdlgpu.shader.cross.CrossCompileUtil;
+import com.gtnewhorizons.angelica.spirv.patch.SpirvPatcher;
+import com.gtnewhorizons.angelica.spirv.reflect.SpirvReflector;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.lwjgl.PointerBuffer;
@@ -41,7 +43,7 @@ public final class MslCrossCompile {
     private MslCrossCompile() {}
 
     public static Output compile(ByteBuffer spirv, int glShaderType, boolean textureAtomics) {
-        final boolean atomics = textureAtomics && glShaderType == GL43.GL_COMPUTE_SHADER && CrossCompileUtil.usesImageAtomics(spirv);
+        final boolean atomics = textureAtomics && glShaderType == GL43.GL_COMPUTE_SHADER && SpirvPatcher.usesImageAtomics(spirv);
         return (atomics ? CACHE_3_1 : CACHE).compile(spirv, glShaderType);
     }
 
@@ -121,7 +123,7 @@ public final class MslCrossCompile {
     }
 
     private static void addGraphicsBindings(long compiler, long resources, int executionModel, MemoryStack stack) {
-        final int numUBOs = CrossCompileUtil.countResources(resources, Spvc.SPVC_RESOURCE_TYPE_UNIFORM_BUFFER, stack);
+        final int numUBOs = SpirvReflector.countResources(resources, Spvc.SPVC_RESOURCE_TYPE_UNIFORM_BUFFER, stack);
 
         addTextureBindings(compiler, resources, Spvc.SPVC_RESOURCE_TYPE_SAMPLED_IMAGE, executionModel, stack);
         addTextureBindings(compiler, resources, Spvc.SPVC_RESOURCE_TYPE_STORAGE_IMAGE, executionModel, stack);
@@ -196,13 +198,13 @@ public final class MslCrossCompile {
     private static void addComputeBindings(long compiler, long resources, MemoryStack stack) {
         final int execModel = Spv.SpvExecutionModelGLCompute;
 
-        final int numSamplers = CrossCompileUtil.countResources(resources, Spvc.SPVC_RESOURCE_TYPE_SAMPLED_IMAGE, stack);
-        final int[] roRwTex   = CrossCompileUtil.countStorageImagesSplit(resources, compiler, stack);
-        final int[] roRwBuf   = CrossCompileUtil.countStorageBuffersSplit(resources, compiler, stack);
+        final int numSamplers = SpirvReflector.countResources(resources, Spvc.SPVC_RESOURCE_TYPE_SAMPLED_IMAGE, stack);
+        final int[] roRwTex   = SpirvReflector.countStorageImagesSplit(resources, compiler, stack);
+        final int[] roRwBuf   = SpirvReflector.countStorageBuffersSplit(resources, compiler, stack);
         final int numROTex = roRwTex[0];
         final int numROBuf = roRwBuf[0];
         final int numRWBuf = roRwBuf[1];
-        final int numUBOs  = CrossCompileUtil.countResources(resources, Spvc.SPVC_RESOURCE_TYPE_UNIFORM_BUFFER, stack);
+        final int numUBOs  = SpirvReflector.countResources(resources, Spvc.SPVC_RESOURCE_TYPE_UNIFORM_BUFFER, stack);
 
         addComputeTextureBindings(compiler, resources, Spvc.SPVC_RESOURCE_TYPE_SAMPLED_IMAGE,  execModel, stack, binding -> binding, /*hasSampler*/ true);
         addComputeTextureBindings(compiler, resources, Spvc.SPVC_RESOURCE_TYPE_SEPARATE_IMAGE, execModel, stack, binding -> binding, false);
@@ -297,7 +299,7 @@ public final class MslCrossCompile {
             final int spvId = res.id();
             final int set = Spvc.spvc_compiler_get_decoration(compiler, spvId, Spv.SpvDecorationDescriptorSet);
             final int binding = Spvc.spvc_compiler_get_decoration(compiler, spvId, Spv.SpvDecorationBinding);
-            final boolean readOnly = CrossCompileUtil.isStorageBufferReadOnly(compiler, spvId, stack);
+            final boolean readOnly = SpirvReflector.isStorageBufferReadOnly(compiler, spvId, stack);
             final int mslSlot = readOnly ? roSlot.slot(binding) : rwSlot.slot(binding);
 
             final SpvcMslResourceBinding2 b = SpvcMslResourceBinding2.calloc(stack);

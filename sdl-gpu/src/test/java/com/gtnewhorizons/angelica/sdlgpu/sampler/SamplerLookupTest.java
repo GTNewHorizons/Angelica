@@ -1,6 +1,7 @@
 package com.gtnewhorizons.angelica.sdlgpu.sampler;
 
 import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager;
+import com.gtnewhorizons.angelica.spirv.reflect.ResourceCounts;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -35,7 +36,7 @@ class SamplerLookupTest {
 
     private static ShaderManager.ProgramObject program(boolean fragment, List<String> samplers, List<String> images, boolean[] moved) {
         final ShaderManager.ProgramObject prog = new ShaderManager.ProgramObject();
-        final ShaderManager.ResourceCounts resources = new ShaderManager.ResourceCounts(samplers.size(), 0, 0, images.size());
+        final ResourceCounts resources = new ResourceCounts(samplers.size(), 0, 0, images.size());
         if (fragment) {
             prog.fragmentResources = resources;
             prog.fragmentSamplerNames = samplers;

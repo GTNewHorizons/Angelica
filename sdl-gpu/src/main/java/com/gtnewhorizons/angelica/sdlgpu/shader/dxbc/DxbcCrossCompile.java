@@ -5,6 +5,7 @@ import com.gtnewhorizons.angelica.config.SystemProperties;
 import com.gtnewhorizons.angelica.sdlgpu.shader.cross.CrossCompileCache;
 import com.gtnewhorizons.angelica.sdlgpu.shader.cross.CrossCompileCache.Output;
 import com.gtnewhorizons.angelica.sdlgpu.shader.cross.CrossCompileUtil;
+import com.gtnewhorizons.angelica.spirv.reflect.SpirvReflector;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.lwjgl.PointerBuffer;
@@ -144,7 +145,7 @@ public final class DxbcCrossCompile {
         addBindingsForType(compiler, resources, Spvc.SPVC_RESOURCE_TYPE_UNIFORM_BUFFER, layout, stack, ResourceClass.CBV,              layout.uboSpace);
         addStorageBindings(compiler, resources, Spvc.SPVC_RESOURCE_TYPE_SEPARATE_IMAGE, layout, stack, (c, id, st) -> true);
         addStorageBindings(compiler, resources, Spvc.SPVC_RESOURCE_TYPE_STORAGE_IMAGE,  layout, stack, (c, id, st) -> Spvc.spvc_compiler_has_decoration(c, id, Spv.SpvDecorationNonWritable));
-        addStorageBindings(compiler, resources, Spvc.SPVC_RESOURCE_TYPE_STORAGE_BUFFER, layout, stack, CrossCompileUtil::isStorageBufferReadOnly);
+        addStorageBindings(compiler, resources, Spvc.SPVC_RESOURCE_TYPE_STORAGE_BUFFER, layout, stack, SpirvReflector::isStorageBufferReadOnly);
     }
 
     private static void addBindingsForType(long compiler, long resources, int resourceType, StageBindingLayout layout, MemoryStack stack, ResourceClass cls, int space) {

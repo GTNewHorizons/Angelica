@@ -14,7 +14,7 @@ import org.taumc.glsl.grammar.GLSLParser;
 import com.gtnewhorizons.angelica.glsm.GLSMCurrentAttribs;
 import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
 import com.gtnewhorizons.angelica.glsm.GLStateManager;
-import com.gtnewhorizons.angelica.sdlgpu.SDLGPUGate;
+import com.gtnewhorizons.angelica.glsm.RenderSystem;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.gbuffer_overrides.state.StateTracker;
 import net.coderbot.iris.gl.blending.AlphaTestStorage;
@@ -91,10 +91,10 @@ public class IrisGLSMBridge {
             @Override
             public void onTransformed(String src, GLSLParser.Translation_unitContext bodyTree, int headerLen, ShaderType shaderType) {
                 if (Iris.ShaderTransformExecutor.isOnWorker()) {
-                    SDLGPUGate.prewarmSpirv(src, bodyTree, headerLen, shaderType.id);
+                    RenderSystem.prewarmShader(src, bodyTree, headerLen, shaderType.id);
                 } else {
                     Iris.ShaderTransformExecutor.submitTracked(() -> {
-                        SDLGPUGate.prewarmSpirv(src, bodyTree, headerLen, shaderType.id);
+                        RenderSystem.prewarmShader(src, bodyTree, headerLen, shaderType.id);
                     });
                 }
             }

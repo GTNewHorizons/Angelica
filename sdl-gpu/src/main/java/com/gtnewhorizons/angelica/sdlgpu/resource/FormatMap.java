@@ -1,7 +1,7 @@
 package com.gtnewhorizons.angelica.sdlgpu.resource;
 
 import com.gtnewhorizons.angelica.glsm.GLTypes;
-import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager;
+import com.gtnewhorizons.angelica.spirv.link.UniformMemberInfo;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL14;
@@ -151,7 +151,7 @@ public final class FormatMap {
         };
     }
 
-    public static int mapMemberInfoToGlType(ShaderManager.UniformMemberInfo umi) {
+    public static int mapMemberInfoToGlType(UniformMemberInfo umi) {
         final int base = umi.baseType();
         final int v = umi.vectorSize();
         final int c = umi.columns();

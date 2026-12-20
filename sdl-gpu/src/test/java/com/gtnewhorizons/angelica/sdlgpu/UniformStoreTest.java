@@ -3,6 +3,7 @@ package com.gtnewhorizons.angelica.sdlgpu;
 import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
 import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager;
 import com.gtnewhorizons.angelica.sdlgpu.shader.UniformStaging;
+import com.gtnewhorizons.angelica.spirv.link.UniformMemberInfo;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -48,7 +49,7 @@ class UniformStoreTest {
         prog.linked = true;
         prog.vertexUboSize = 16;
         prog.nextUniformLocation = 1;
-        prog.vertexMemberInfo.put(VEC4, new ShaderManager.UniformMemberInfo(0, 16, 0, true, 4, 1, 0, 1));
+        prog.vertexMemberInfo.put(VEC4, new UniformMemberInfo(0, 16, 0, true, 4, 1, 0, 1));
         prog.buildUniformSlotArrays();
         st.boundProgramObj = prog;
         st.boundProgram = 1;

@@ -10,6 +10,10 @@ import com.gtnewhorizons.angelica.glsm.shader.ShaderDiskCache;
 import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
 import com.gtnewhorizons.angelica.glsm.shader.UniformType;
 import com.gtnewhorizons.angelica.sdlgpu.device.Device;
+import com.gtnewhorizons.angelica.spirv.transform.ShaderTransform;
+import com.gtnewhorizons.angelica.spirv.reflect.BlockReflection;
+import com.gtnewhorizons.angelica.spirv.reflect.ResourceCounts;
+import com.gtnewhorizons.angelica.spirv.reflect.StageReflection;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -89,9 +93,9 @@ class StageDiskCacheTest {
     }
 
     private static byte[] poison(String marker) {
-        final ShaderManager.StageReflection reflection = new ShaderManager.StageReflection(
-            ShaderManager.ResourceCounts.EMPTY, List.of(marker), List.of(), List.of(), List.of(), 0, List.of(), List.of(), List.of(), List.of(),
-            -1, 0, 0, 0, 0, ShaderManager.BlockReflection.emptyBlocks(), List.of());
+        final StageReflection reflection = new StageReflection(
+            ResourceCounts.EMPTY, List.of(marker), List.of(), List.of(), List.of(), 0, List.of(), List.of(), List.of(), List.of(),
+            -1, 0, 0, 0, 0, BlockReflection.emptyBlocks(), List.of());
         return ShaderStageSerializer.encode(POISON_SPIRV, reflection, ShaderManager.GraphicsBindingMap.EMPTY, Set.of("poison_bool"), "poison_source");
     }
 
@@ -255,7 +259,7 @@ class StageDiskCacheTest {
         sm.compileShader(shader);
         final ShaderManager.ShaderObject obj = object(sm, shader);
         assertTrue(obj.compiled);
-        assertTrue(obj.reflection == ShaderManager.StageReflection.EMPTY, "a compute hit must keep the shared EMPTY reflection so link reflects the remapped copy");
+        assertTrue(obj.reflection == StageReflection.EMPTY, "a compute hit must keep the shared EMPTY reflection so link reflects the remapped copy");
         sm.deleteShader(shader);
     }
 
@@ -294,7 +298,7 @@ class StageDiskCacheTest {
         first.shaderSource(a, RAW);
         final String transformed = first.getShaderSource(a);
         final ShaderDiskCache.Key key = ShaderManager.transformDiskKey(RAW, GL20.GL_VERTEX_SHADER, null, null);
-        final ShaderManager.PrewarmTransformResult stored = ShaderStageSerializer.decodeTransform(ShaderDiskCache.get(key));
+        final ShaderTransform.Transformed stored = ShaderStageSerializer.decodeTransform(ShaderDiskCache.get(key));
         assertNotNull(stored, "a successful transform must be stored");
         assertEquals(transformed, stored.source());
         first.compileShader(a);

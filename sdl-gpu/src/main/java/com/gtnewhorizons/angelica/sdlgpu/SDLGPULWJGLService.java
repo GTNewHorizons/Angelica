@@ -15,7 +15,7 @@ import com.gtnewhorizons.angelica.glsm.GLSMTextures;
 import com.gtnewhorizons.angelica.glsm.GLSMVertexInput;
 import com.gtnewhorizons.angelica.glsm.backend.BackendManager;
 import com.gtnewhorizons.angelica.sdlgpu.device.MemoryStackWrapper;
-import com.gtnewhorizons.angelica.sdlgpu.util.MemoryAccess;
+import com.gtnewhorizons.angelica.spirv.util.MemoryAccess;
 import org.taumc.celeritas.lwjgl.DebugMessageHandler;
 import org.taumc.celeritas.lwjgl.GLExtension;
 import org.taumc.celeritas.lwjgl.LWJGLService;

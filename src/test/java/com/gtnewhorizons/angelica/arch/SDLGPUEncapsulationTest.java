@@ -20,6 +20,8 @@ class SDLGPUEncapsulationTest {
 
     private static final String SDLGPU_ROOT = "com.gtnewhorizons.angelica.sdlgpu";
 
+    private static final String SPIRV_ROOT = "com.gtnewhorizons.angelica.spirv";
+
     private static final String GATE = SDLGPU_ROOT + ".SDLGPUGate";
 
     private static final String LWJGL3_AWARE = "me.eigenraven.lwjgl3ify.api.Lwjgl3Aware";
@@ -28,6 +30,12 @@ class SDLGPUEncapsulationTest {
     void sdlGpuIsReachedOnlyThroughTheGate() {
         final List<String> violations = referencesOutsideSdlGpu(SDLGPUEncapsulationTest::isBehindTheGate);
         assertTrue(violations.isEmpty(), "SDLGPUGate is the only :sdl-gpu class safe to load without LWJGL3:\n" + String.join("\n", violations));
+    }
+
+    @Test
+    void spirvShaderIsNotReachedFromMainMixinOrGlsm() {
+        final List<String> violations = referencesOutsideSdlGpu(name -> name.startsWith(SPIRV_ROOT + "."));
+        assertTrue(violations.isEmpty(), "main, mixin and glsm load on an LWJGL2 launch, where :spirv-shader cannot:\n" + String.join("\n", violations));
     }
 
     @Test

@@ -13,6 +13,7 @@ import org.lwjgl.opengl.Display;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL20;
+import org.taumc.glsl.grammar.GLSLParser;
 
 import java.nio.ByteBuffer;
 import java.nio.DoubleBuffer;
@@ -37,6 +38,9 @@ public abstract class RenderBackend {
     }
 
     public void onPostWindowCreate(long window) {}
+
+    public void prewarmShader(String transformedSource, GLSLParser.Translation_unitContext bodyTree, int headerLen, int glShaderType) {}
+    public void clearShaderPrewarmCache() {}
 
     public abstract void init();
     public abstract void shutdown();

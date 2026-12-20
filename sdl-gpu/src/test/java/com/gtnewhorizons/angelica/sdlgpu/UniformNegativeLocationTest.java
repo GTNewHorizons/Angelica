@@ -5,6 +5,7 @@ import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
 import com.gtnewhorizons.angelica.sdlgpu.pipeline.PipelineApplier;
 import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager;
 import com.gtnewhorizons.angelica.sdlgpu.shader.UniformStaging;
+import com.gtnewhorizons.angelica.spirv.link.UniformMemberInfo;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,8 +36,8 @@ class UniformNegativeLocationTest {
         prog.linked = true;
         prog.vertexUboSize = 128;
         prog.nextUniformLocation = 2;
-        prog.vertexMemberInfo.put(0, new ShaderManager.UniformMemberInfo(0, 64, 0, true, 4, 4, 0, 1));
-        prog.vertexMemberInfo.put(1, new ShaderManager.UniformMemberInfo(64, 16, 0, true, 4, 1, 0, 1));
+        prog.vertexMemberInfo.put(0, new UniformMemberInfo(0, 64, 0, true, 4, 4, 0, 1));
+        prog.vertexMemberInfo.put(1, new UniformMemberInfo(64, 16, 0, true, 4, 1, 0, 1));
         prog.buildUniformSlotArrays();
         st.boundProgramObj = prog;
         st.boundProgram = 1;

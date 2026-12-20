@@ -4,6 +4,10 @@ import com.gtnewhorizons.angelica.glsm.hooks.PerFrameUniformBlock;
 import com.gtnewhorizons.angelica.glsm.hooks.PerFrameUniformBlock.Member;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderCacheIO;
 import com.gtnewhorizons.angelica.glsm.shader.UniformType;
+import com.gtnewhorizons.angelica.spirv.transform.PerFrameBlockInjector;
+import com.gtnewhorizons.angelica.spirv.transform.ShaderTransform;
+import com.gtnewhorizons.angelica.spirv.transform.ShaderTransformChain;
+import com.gtnewhorizons.angelica.spirv.reflect.StageReflection;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.util.shaderc.Shaderc;
@@ -14,7 +18,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
-import static com.gtnewhorizons.angelica.sdlgpu.shader.SpirvTestShaders.compileOrFail;
+import static com.gtnewhorizons.angelica.spirv.SpirvTestShaders.compileOrFail;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -63,20 +67,20 @@ class ShaderStageSerializerTest {
         }
         """;
 
-    private record Staged(byte[] spirv, ShaderManager.StageReflection reflection, ShaderManager.GraphicsBindingMap map) {}
+    private record Staged(byte[] spirv, StageReflection reflection, ShaderManager.GraphicsBindingMap map) {}
 
     private static Staged stage(String source, int shaderKind, int glType) {
         final ByteBuffer spirv = compileOrFail(source, shaderKind);
         try {
             final ShaderManager.GraphicsBindingMap map = ShaderManager.remapSpirvForSDLGPU(spirv, glType);
-            final ShaderManager.StageReflection reflection = ShaderManager.reflectStage(spirv, glType == GL20.GL_VERTEX_SHADER);
+            final StageReflection reflection = ShaderManager.reflectStage(spirv, glType == GL20.GL_VERTEX_SHADER);
             return new Staged(ShaderCacheIO.toHeap(spirv), reflection, map);
         } finally {
             memFree(spirv);
         }
     }
 
-    private static void assertReflectionEquals(ShaderManager.StageReflection e, ShaderManager.StageReflection a) {
+    private static void assertReflectionEquals(StageReflection e, StageReflection a) {
         assertNotNull(a);
         assertEquals(e.counts(), a.counts());
         assertEquals(e.samplerNames(), a.samplerNames());
@@ -117,7 +121,7 @@ class ShaderStageSerializerTest {
         assertFalse(s.reflection().vsInputs().isEmpty());
         assertFalse(s.reflection().vsOutputs().isEmpty());
         assertTrue(s.reflection().uboMembers().stream().anyMatch(m -> m.arrayLen() > 1), "needs an array member");
-        assertFalse(s.reflection().blocks()[ShaderManager.BLOCK_PER_FRAME].members().isEmpty(), "needs the per-frame block");
+        assertFalse(s.reflection().blocks()[PerFrameBlockInjector.BLOCK_PER_FRAME].members().isEmpty(), "needs the per-frame block");
 
         final byte[] enc = ShaderStageSerializer.encode(s.spirv(), s.reflection(), s.map(), Set.of("u_flag", "u_other"), src);
         final ShaderStageSerializer.Stage d = ShaderStageSerializer.decode(enc);
@@ -151,10 +155,10 @@ class ShaderStageSerializerTest {
     @Test
     void nullableFieldsSurvive() {
         final byte[] spirv = {1, 2, 3, 4};
-        final ShaderStageSerializer.Stage d = ShaderStageSerializer.decode(ShaderStageSerializer.encode(spirv, ShaderManager.StageReflection.EMPTY, ShaderManager.GraphicsBindingMap.EMPTY, null, null));
+        final ShaderStageSerializer.Stage d = ShaderStageSerializer.decode(ShaderStageSerializer.encode(spirv, StageReflection.EMPTY, ShaderManager.GraphicsBindingMap.EMPTY, null, null));
         assertNotNull(d);
         assertArrayEquals(spirv, d.spirv());
-        assertReflectionEquals(ShaderManager.StageReflection.EMPTY, d.reflection());
+        assertReflectionEquals(StageReflection.EMPTY, d.reflection());
         assertBindingMapEquals(ShaderManager.GraphicsBindingMap.EMPTY, d.bindingMap());
         assertNull(d.source());
         assertTrue(d.boolUniforms().isEmpty());
@@ -165,8 +169,8 @@ class ShaderStageSerializerTest {
         final byte[] spirv = {1, 2, 3, 4};
         final Set<String> forward = new LinkedHashSet<>(List.of("a", "b", "c", "d"));
         final Set<String> backward = new LinkedHashSet<>(List.of("d", "c", "b", "a"));
-        final byte[] forwardBytes = ShaderStageSerializer.encode(spirv, ShaderManager.StageReflection.EMPTY, ShaderManager.GraphicsBindingMap.EMPTY, forward, "s");
-        final byte[] backwardBytes = ShaderStageSerializer.encode(spirv, ShaderManager.StageReflection.EMPTY, ShaderManager.GraphicsBindingMap.EMPTY, backward, "s");
+        final byte[] forwardBytes = ShaderStageSerializer.encode(spirv, StageReflection.EMPTY, ShaderManager.GraphicsBindingMap.EMPTY, forward, "s");
+        final byte[] backwardBytes = ShaderStageSerializer.encode(spirv, StageReflection.EMPTY, ShaderManager.GraphicsBindingMap.EMPTY, backward, "s");
         assertArrayEquals(forwardBytes, backwardBytes);
     }
 
@@ -176,7 +180,7 @@ class ShaderStageSerializerTest {
         final Set<String> backward = new LinkedHashSet<>(List.of("c", "b", "a"));
         final byte[] enc = ShaderStageSerializer.encodeTransform(FRAGMENT, forward);
         assertArrayEquals(enc, ShaderStageSerializer.encodeTransform(FRAGMENT, backward));
-        final ShaderManager.PrewarmTransformResult d = ShaderStageSerializer.decodeTransform(enc);
+        final ShaderTransform.Transformed d = ShaderStageSerializer.decodeTransform(enc);
         assertNotNull(d);
         assertEquals(FRAGMENT, d.source());
         assertEquals(Set.of("a", "b", "c"), d.boolUniforms());
