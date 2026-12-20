@@ -307,7 +307,7 @@ public final class FlybyRunner {
         final EntityClientPlayerMP player = mc.thePlayer;
         if (player == null || mc.theWorld == null) return;
 
-        pinClientWeather(mc.theWorld);
+        if (SystemProperties.FLYBY_FREEZE || this.state == State.WAITING || this.state == State.PREPARING) pinClientWeather(mc.theWorld);
 
         switch (this.state) {
             case WAITING -> {
@@ -878,9 +878,9 @@ public final class FlybyRunner {
         for (WorldServer world : server.worldServers) {
             if (world == null) continue;
 
-            if (world.getGameRules().getGameRuleBooleanValue("doDaylightCycle")) {
-                world.getGameRules().setOrCreateGameRule("doDaylightCycle", "false");
-                LOGGER.warn("Flyby: doDaylightCycle was on, disabled it");
+            if (world.getGameRules().getGameRuleBooleanValue("doDaylightCycle") == SystemProperties.FLYBY_FREEZE) {
+                world.getGameRules().setOrCreateGameRule("doDaylightCycle", Boolean.toString(!SystemProperties.FLYBY_FREEZE));
+                LOGGER.warn("Flyby: turned doDaylightCycle {}", SystemProperties.FLYBY_FREEZE ? "off" : "on");
             }
             final SystemProperties.FlybyWeather weather = SystemProperties.FLYBY_WEATHER;
             if (world.getWorldInfo().isRaining() != weather.isRaining()
@@ -895,7 +895,7 @@ public final class FlybyRunner {
             world.thunderingStrength = world.prevThunderingStrength = weather.isThundering() ? 1.0f : 0.0f;
 
             if (world.getWorldTime() % 24000L != SystemProperties.FLYBY_TIME_OF_DAY) {
-                LOGGER.info("Flyby: freezing time at {}", SystemProperties.FLYBY_TIME_OF_DAY);
+                LOGGER.info("Flyby: {} time at {}", SystemProperties.FLYBY_FREEZE ? "freezing" : "starting", SystemProperties.FLYBY_TIME_OF_DAY);
                 world.setWorldTime(SystemProperties.FLYBY_TIME_OF_DAY);
             }
         }

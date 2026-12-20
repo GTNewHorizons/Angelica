@@ -49,8 +49,8 @@ public class BiomeUniforms {
     /**
      * Adds biome-related uniforms that change based on the player's current biome.
      */
-    public static void addBiomeUniforms(UniformHolder uniforms) {
-        uniforms.uniform1i(PER_TICK, "biome", BiomeUniforms::getBiomeId)
+    public static void addBiomeUniforms(UniformHolder uniforms, boolean hasLegacySection) {
+        uniforms.uniform1i(PER_TICK, "biome", hasLegacySection ? BiomeUniforms::getBiomeId : BiomeUniforms::getMergedBiomeId)
                 .uniform1i(PER_TICK, "biome_category", BiomeUniforms::getBiomeCategory)
                 .uniform1i(PER_TICK, "biome_precipitation", BiomeUniforms::getBiomePrecipitation)
                 .uniform1f(PER_TICK, "rainfall", BiomeUniforms::getBiomeRainfall)
@@ -115,6 +115,10 @@ public class BiomeUniforms {
     public static int getBiomeId() {
         final BiomeGenBase biome = getCachedBiome();
         return biome != null ? biome.biomeID : 0;
+    }
+
+    private static int getMergedBiomeId() {
+        return VanillaBiomeList.getMergedBiomeId(getBiomeId());
     }
 
     public static int getBiomeCategory() {

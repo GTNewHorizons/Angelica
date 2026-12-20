@@ -863,6 +863,7 @@ public class SodiumGameOptionPages {
                 .add(Settings.TERRAIN_FOG.option)
                 .add(Settings.FOG_NEAR_DISTANCE.option)
                 .add(Settings.VOID_FOG.option)
+                .add(Settings.MODERN_LAVA_FOG.option)
                 .build());
 
         groups.add(OptionGroup.createBuilder()

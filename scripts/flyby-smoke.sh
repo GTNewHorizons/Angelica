@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Unattended flyby smoke test: scripted scene, 8 screenshots, log checks
+# Unattended flyby smoke test: scripted scene, screenshots, log checks
 #
 # Usage: scripts/flyby-smoke.sh <name> [ffp|pack|vao]...
 #   Default runs ffp, pack and vao, SDL-GPU backend. vao = ffp with quality.use_celeritas_smooth_lighting=false.
@@ -13,7 +13,10 @@
 #   SMOKE_PACK      - shaderpack name for the pack variant (default: ComplementaryUnbound_r5.7.1 + EuphoriaPatches_1.8.1).
 #   SMOKE_DEBUG_HUD - true forces F3 on, false forces it off (default: true).
 #   SMOKE_PITCH     - camera pitch in degrees, positive looks down (default: 15).
-#   SMOKE_WARMUP_TICKS - ticks at the first pose before the pan (default: 100).
+#   SMOKE_ROUTE     - straight | pan | circuit | static (default: pan).
+#   SMOKE_LENGTH    - route length in the route's unit, see flyby-capture.sh (default: 360).
+#   SMOKE_SHOTS     - screenshots, spread evenly over the run and all required to pass (default: 8).
+#   SMOKE_WARMUP_TICKS - ticks at the first pose before the route starts (default: 100).
 #   SMOKE_ARGS      - extra -D flags for the client, word-split (default: none).
 #                     World-leak check: "-Dangelica.flyby.visits=3 -Dangelica.flyby.heapCheck=true" (FAIL/SKIPPED fails the variant).
 #   SMOKE_CHECK_ARGS - extra flyby-smoke-check.py flags, word-split (default: none).
@@ -40,6 +43,9 @@ SMOKE_TIMEOUT="${SMOKE_TIMEOUT:-600}"
 SMOKE_PACK="${SMOKE_PACK:-ComplementaryUnbound_r5.7.1 + EuphoriaPatches_1.8.1}"
 SMOKE_DEBUG_HUD="${SMOKE_DEBUG_HUD:-true}"
 SMOKE_PITCH="${SMOKE_PITCH:-15}"
+SMOKE_ROUTE="${SMOKE_ROUTE:-pan}"
+SMOKE_LENGTH="${SMOKE_LENGTH:-360}"
+SMOKE_SHOTS="${SMOKE_SHOTS:-8}"
 SMOKE_WARMUP_TICKS="${SMOKE_WARMUP_TICKS:-100}"
 SMOKE_ARGS="${SMOKE_ARGS:-}"
 SMOKE_CHECK_ARGS="${SMOKE_CHECK_ARGS:-}"
@@ -133,14 +139,14 @@ for VARIANT in "$@"; do
 
     echo "==> $NAME/$VARIANT: launching (timeout ${SMOKE_TIMEOUT}s)"
     ./gradlew runClient25 --console=plain \
-        -Dangelica.flyby.route=pan \
-        -Dangelica.flyby.length=360 \
+        -Dangelica.flyby.route="$SMOKE_ROUTE" \
+        -Dangelica.flyby.length="$SMOKE_LENGTH" \
         -Dangelica.flyby.warmupTicks="$SMOKE_WARMUP_TICKS" \
         -Dangelica.flyby.exitWhenDone=true \
         -Dangelica.flyby.commands="$SCENE" \
         -Dangelica.flyby.origin="$FLYBY_ORIGIN" \
         -Dangelica.flyby.pitch="$SMOKE_PITCH" \
-        -Dangelica.flyby.screenshots=8 \
+        -Dangelica.flyby.screenshots="$SMOKE_SHOTS" \
         -Dangelica.flyby.debugHud="$SMOKE_DEBUG_HUD" \
         -Dangelica.flyby.crashTest=isbrh \
         -Dangelica.debug.testBlocks=true \
@@ -172,7 +178,7 @@ for VARIANT in "$@"; do
     NEW_CRASHES="$(flyby_new_crashes "$RUN/crash-reports" "$VDIR/crashes.before" "$VDIR/crashes.after")"
     flyby_collect "$RUN" "$VDIR" fml-client-latest.log latest.log
 
-    if ! python3 "$ROOT/scripts/flyby-smoke-check.py" "$VDIR" "$STATUS" "$NEW_CRASHES" $SMOKE_CHECK_ARGS; then
+    if ! python3 "$ROOT/scripts/flyby-smoke-check.py" "$VDIR" "$STATUS" "$NEW_CRASHES" --shots "$SMOKE_SHOTS" $SMOKE_CHECK_ARGS; then
         FAILED=1
     fi
 done

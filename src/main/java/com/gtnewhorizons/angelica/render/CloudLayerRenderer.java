@@ -34,6 +34,7 @@ import net.irisshaders.iris.api.v0.IrisApi;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.EntityRenderer;
 import net.minecraft.entity.Entity;
+import net.minecraft.potion.Potion;
 import net.minecraft.util.MathHelper;
 import org.embeddedt.embeddium.impl.gl.shader.GlProgram;
 import org.joml.Matrix4f;
@@ -331,7 +332,9 @@ final class CloudLayerRenderer {
         final boolean stretchFog = GLSMFog.getFogMode().isEnabled()
             && GLSMFog.getFogState().getFogMode() == GL11.GL_LINEAR
             && origFogEnd > 0.0f
-            && origFogEnd < cloudExtentBlocks;
+            && origFogEnd < cloudExtentBlocks
+            && !LavaFog.isApplied()
+            && !mc.renderViewEntity.isPotionActive(Potion.blindness);
         final float fogStart = stretchFog ? origFogStart * (cloudExtentBlocks / origFogEnd) : origFogStart;
         final float fogEnd = stretchFog ? cloudExtentBlocks : origFogEnd;
 
