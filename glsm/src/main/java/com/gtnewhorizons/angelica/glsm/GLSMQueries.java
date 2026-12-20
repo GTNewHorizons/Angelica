@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.glsm;
 
+import com.gtnewhorizons.angelica.glsm.recording.ImmediateModeRecorder;
 import com.gtnewhorizons.angelica.glsm.states.PolygonState;
 import com.gtnewhorizons.angelica.glsm.states.ImageUnitBinding;
 import org.joml.Vector3f;
@@ -33,6 +34,7 @@ import static com.gtnewhorizons.angelica.glsm.GLStateManager.MAX_TEXTURE_STACK_D
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.ctx;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.initConfig;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.isCachingEnabled;
+import static com.gtnewhorizons.angelica.glsm.GLStateManager.recordError;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.rejectExitCapture;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.requireContext;
 import static com.gtnewhorizons.angelica.glsm.backend.BackendManager.RENDER_BACKEND;
@@ -474,6 +476,16 @@ public final class GLSMQueries {
         rejectExitCapture();
         if (!RENDER_BACKEND.hasContext()) return 0;
         if (initConfig.isNoErrorChecks()) return 0;
+        if (ImmediateModeRecorder.isInsideBegin()) {
+            recordError(GL11.GL_INVALID_OPERATION);
+            return GL11.GL_NO_ERROR;
+        }
+        final GLContextState glCtx = ctx();
+        final int error = glCtx.errorValue;
+        if (error != GL11.GL_NO_ERROR) {
+            glCtx.errorValue = GL11.GL_NO_ERROR;
+            return error;
+        }
         return RENDER_BACKEND.getError();
     }
 

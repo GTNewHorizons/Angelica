@@ -962,6 +962,7 @@ public class DisplayListManager {
             throw new IllegalStateException("glEndList on " + Thread.currentThread().getName() + " while " + recorder.getName() + " is compiling a display list");
         }
         if (glListMode == 0) {
+            GLStateManager.recordError(GL11.GL_INVALID_OPERATION);
             GLStateManager.warnOnce("endlist-outside", "glEndList called outside of a display list!");
             return;
         }

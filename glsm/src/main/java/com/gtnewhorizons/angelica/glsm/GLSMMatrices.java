@@ -22,6 +22,7 @@ import static com.gtnewhorizons.angelica.glsm.GLStateManager.ctx;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.initConfig;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.isCachingEnabled;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.mod;
+import static com.gtnewhorizons.angelica.glsm.GLStateManager.recordError;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.rejectExitCapture;
 
 public final class GLSMMatrices {
@@ -376,6 +377,7 @@ public final class GLSMMatrices {
                 matrixStack(glCtx).pushMatrix();
             } catch (IllegalStateException ignored) {
                 glCtx.exitCapture.reject();
+                recordError(GL11.GL_STACK_OVERFLOW);
                 if (initConfig != null && initConfig.isLwjglDebug()) LOGGER.warn("Matrix stack overflow ", new Throwable());
             }
         }
@@ -399,6 +401,7 @@ public final class GLSMMatrices {
                 bumpMatrixGeneration(glCtx);
             } catch (IllegalStateException ignored) {
                 glCtx.exitCapture.reject();
+                recordError(GL11.GL_STACK_UNDERFLOW);
                 if (initConfig != null && initConfig.isLwjglDebug()) LOGGER.warn("Matrix stack underflow ", new Throwable());
             }
         }

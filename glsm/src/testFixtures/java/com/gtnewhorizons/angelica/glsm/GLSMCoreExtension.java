@@ -73,6 +73,7 @@ public class GLSMCoreExtension implements BeforeAllCallback, BeforeEachCallback,
     @Override
     public void beforeEach(ExtensionContext context) {
         while (GL11.glGetError() != GL11.GL_NO_ERROR) {}
+        GLStateManager.primaryContext().errorValue = GL11.GL_NO_ERROR;
         final ShaderManager ffp = ShaderManager.getInstance();
         if (ffp.isActive()) {
             ffp.deactivate();

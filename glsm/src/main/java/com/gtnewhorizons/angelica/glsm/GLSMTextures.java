@@ -36,6 +36,7 @@ import java.nio.IntBuffer;
 import java.nio.ShortBuffer;
 
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.LOGGER;
+import static com.gtnewhorizons.angelica.glsm.GLStateManager.MAX_ACTIVE_TEXTURE_UNITS;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.MAX_TEXTURE_COORDS;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.MAX_TEXTURE_UNITS;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.acquireDrawLock;
@@ -44,6 +45,7 @@ import static com.gtnewhorizons.angelica.glsm.GLStateManager.ctx;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.isCachingEnabled;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.isRecordingDisplayList;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.mod;
+import static com.gtnewhorizons.angelica.glsm.GLStateManager.recordError;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.recordExitTextureBind;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.rejectExitCapture;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.releaseDrawLock;
@@ -148,6 +150,7 @@ public final class GLSMTextures {
         }
         final int newTexture = texture - GL13.GL_TEXTURE0;
         if (!isValidTextureUnit(newTexture, texture, "glActiveTexture")) {
+            if (newTexture < 0 || newTexture >= MAX_ACTIVE_TEXTURE_UNITS) recordError(GL11.GL_INVALID_ENUM);
             return;
         }
         final boolean caching = isCachingEnabled();
@@ -182,6 +185,7 @@ public final class GLSMTextures {
     public static void glClientActiveTexture(int texture) {
         final int unit = texture - GL13.GL_TEXTURE0;
         if (!isValidTextureUnit(unit, MAX_TEXTURE_COORDS, texture, "glClientActiveTexture")) {
+            recordError(GL11.GL_INVALID_ENUM);
             return;
         }
         final GLContextState glCtx = ctx();
@@ -213,7 +217,10 @@ public final class GLSMTextures {
             }
         }
         final long claim = GLSMTextureLifetime.claimForBind(texture, target);
-        if (claim == GLSMTextureLifetime.BIND_REJECTED) return;
+        if (claim == GLSMTextureLifetime.BIND_REJECTED) {
+            recordError(GL11.GL_INVALID_OPERATION);
+            return;
+        }
 
         if (!isCachingEnabled()) {
             RENDER_BACKEND.bindTexture(target, texture);
@@ -258,7 +265,10 @@ public final class GLSMTextures {
     }
 
     private static void bindTextureUnitByName(int unit, int texture) {
-        if (GLSMTextureLifetime.isDeferredDelete(texture)) return;
+        if (GLSMTextureLifetime.isDeferredDelete(texture)) {
+            recordError(GL11.GL_INVALID_OPERATION);
+            return;
+        }
         final CommandRecorder paused = DisplayListManager.pauseRecording();
         final int saved = getActiveTextureUnit();
         try {
@@ -280,7 +290,10 @@ public final class GLSMTextures {
     }
 
     public static void glBindTextures(int first, int count, IntBuffer textures) {
-        if (first < 0 || !isValidTextureUnit(first + count - 1, GL13.GL_TEXTURE0 + first + count - 1, "glBindTextures")) return;
+        if (first < 0 || first + count > RenderSystem.getMaxCombinedTextureImageUnits()) {
+            recordError(GL11.GL_INVALID_OPERATION);
+            return;
+        }
         if (textures != null) requireRemaining(textures, count);
         for (int i = 0; i < count; i++) bindTextureUnitByName(first + i, textures == null ? 0 : textures.get(textures.position() + i));
     }
@@ -295,6 +308,7 @@ public final class GLSMTextures {
 
     public static void glBindTextureUnit(int unit, int texture) {
         if (isValidTextureUnit(unit, GL13.GL_TEXTURE0 + unit, "glBindTextureUnit")) bindTextureUnitByName(unit, texture);
+        else recordError(GL11.GL_INVALID_VALUE);
     }
 
     public static void glBindMultiTextureEXT(int texunit, int target, int texture) {

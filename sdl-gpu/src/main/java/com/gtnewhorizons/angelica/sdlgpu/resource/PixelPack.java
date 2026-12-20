@@ -12,93 +12,9 @@ public final class PixelPack {
     private PixelPack() {}
 
     public static void packColor(long src, int srcSdlFormat, int srcBaseFormat, int srcRowBytes, int width, int height, boolean flipRows, boolean readPixels, int format, int type, PackState ps, long dst) {
-        validate(format, type);
-        if (!isColorFormat(format)) {
-            throw new IllegalArgumentException("GL_INVALID_OPERATION: packColor with non-color format 0x" + Integer.toHexString(format));
-        }
-        final int kind = sourceKind(srcSdlFormat);
-        final boolean srcInteger = kind == K_UINT || kind == K_SINT;
-        final boolean dstInteger = isIntegerFormat(format);
-        if (srcInteger != dstInteger) {
-            throw new IllegalArgumentException("GL_INVALID_OPERATION: integer / non-integer mismatch, source 0x" + Integer.toHexString(srcSdlFormat) + " format 0x" + Integer.toHexString(format));
-        }
-        final int rebase = rebaseSwizzle(srcBaseFormat);
-        if (width <= 0 || height <= 0) return;
-
-        final int texelBytes = PixelOps.sdlFormatTexelBytes(srcSdlFormat);
-        final int pixelBytes = GLTypes.pixelBytes(format, type);
-        final int stride = rowStride(format, type, width, ps);
-        final long base = dst + (long) ps.skipRows * stride + (long) ps.skipPixels * pixelBytes;
-        final int rowBytes = width * pixelBytes;
-        final int swapSize = ps.swapBytes ? swapUnit(type) : 0;
-        final boolean lumConversion = isLuminanceFormat(format)
-            && (srcBaseFormat == GL30.GL_RG || srcBaseFormat == GL11.GL_RGB || srcBaseFormat == GL11.GL_RGBA);
-        final int n = GLTypes.formatComponents(format);
-        final int requested = formatSwizzle(format, false);
-        final boolean rebaseChanges = rebaseChangesRequested(requested, n, rebase);
-        final boolean clamp = !dstInteger && clampNeeded(kind, readPixels, format, type, lumConversion);
-
-        if (!clamp && !lumConversion && !rebaseChanges && layoutMatches(srcSdlFormat, format, type)) {
-            for (int j = 0; j < height; j++) {
-                final long d = base + (long) j * stride;
-                MemoryUtil.memCopy(src + (long) srcRow(j, height, flipRows) * srcRowBytes, d, rowBytes);
-                if (swapSize != 0) swapRow(d, rowBytes, swapSize);
-            }
-            return;
-        }
-
-        final int swizzle = applyRebase(formatSwizzle(format, lumConversion && readPixels), n, rebase, srcBaseFormat == GL30.GL_RG);
-
-        if (LITTLE_ENDIAN && !clamp && !lumConversion && !rebaseChanges && isUnorm8x4(srcSdlFormat) && byteShuffleType(format, type)) {
-            final boolean reversed = type == GL12.GL_UNSIGNED_INT_8_8_8_8;
-            final int o0 = shuffleOffset(srcSdlFormat, swizzle, n, reversed, 0);
-            final int o1 = shuffleOffset(srcSdlFormat, swizzle, n, reversed, 1);
-            final int o2 = shuffleOffset(srcSdlFormat, swizzle, n, reversed, 2);
-            final int o3 = shuffleOffset(srcSdlFormat, swizzle, n, reversed, 3);
-            for (int j = 0; j < height; j++) {
-                final long s = src + (long) srcRow(j, height, flipRows) * srcRowBytes;
-                final long d = base + (long) j * stride;
-                for (int x = 0; x < width; x++) {
-                    final long t = s + ((long) x << 2);
-                    final long o = d + (long) x * n;
-                    MemoryUtil.memPutByte(o, MemoryUtil.memGetByte(t + o0));
-                    if (n > 1) MemoryUtil.memPutByte(o + 1, MemoryUtil.memGetByte(t + o1));
-                    if (n > 2) MemoryUtil.memPutByte(o + 2, MemoryUtil.memGetByte(t + o2));
-                    if (n > 3) MemoryUtil.memPutByte(o + 3, MemoryUtil.memGetByte(t + o3));
-                }
-                if (swapSize != 0) swapRow(d, rowBytes, swapSize);
-            }
-            return;
-        }
-
-        final boolean packed = GLTypes.packedTexelBytes(type) != 0;
-        final int compBytes = packed ? 0 : GLTypes.sizeBytes(type);
-        final boolean direct = (kind == K_UNORM || kind == K_SNORM) && !clamp && !lumConversion;
-        for (int j = 0; j < height; j++) {
-            final long s = src + (long) srcRow(j, height, flipRows) * srcRowBytes;
-            final long d = base + (long) j * stride;
-            for (int x = 0; x < width; x++) {
-                final long t = s + (long) x * texelBytes;
-                final long o = d + (long) x * pixelBytes;
-                if (packed) {
-                    putSized(o, pixelBytes, packedTexel(t, srcSdlFormat, kind, swizzle, n, type, direct, clamp, dstInteger));
-                } else if (dstInteger) {
-                    for (int i = 0; i < n; i++) {
-                        putSized(o + (long) i * compBytes, compBytes, clampInteger(integerChannel(t, srcSdlFormat, (swizzle >> (i << 2)) & 15), type));
-                    }
-                } else {
-                    for (int i = 0; i < n; i++) {
-                        putSized(o + (long) i * compBytes, compBytes, normComponent(t, srcSdlFormat, kind, (swizzle >> (i << 2)) & 15, type, direct, clamp));
-                    }
-                }
-            }
-            if (swapSize != 0) swapRow(d, rowBytes, swapSize);
-        }
-    }
-
-    private static final PackState TIGHT = new PackState();
-    static {
-        TIGHT.alignment = 1;
+        final TexelLayout layout = layout(srcSdlFormat);
+        if (layout == null) throw new IllegalArgumentException("Unsupported color readback source format " + srcSdlFormat);
+        PixelCodec.packColor(src, layout, srcBaseFormat, srcRowBytes, width, height, flipRows, readPixels, format, type, ps, dst);
     }
 
     static ByteBuffer convertForUpload(int format, int type, int storage, ByteBuffer src, int width, int height) {

@@ -139,6 +139,7 @@ public class GLSMExtension implements BeforeAllCallback, BeforeEachCallback, Aft
     @Override
     public void beforeEach(ExtensionContext context) throws Exception {
         while (GL11.glGetError() != GL11.GL_NO_ERROR) {}
+        GLStateManager.primaryContext().errorValue = GL11.GL_NO_ERROR;
 
         final ShaderManager ffp = ShaderManager.getInstance();
         if (ffp.isActive()) {

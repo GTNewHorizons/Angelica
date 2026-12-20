@@ -64,6 +64,7 @@ class GlsmSdlLegacyQueryTest {
             GLSMTextures.glClientActiveTexture(GL13.GL_TEXTURE1);
             assertEquals(GL13.GL_TEXTURE1, GLSMQueries.glGetInteger(GL13.GL_CLIENT_ACTIVE_TEXTURE));
             GLSMTextures.glClientActiveTexture(0);
+            assertEquals(GL11.GL_INVALID_ENUM, GLSMQueries.glGetError(), "an invalid unit latches INVALID_ENUM");
             assertEquals(1, GLSMTextures.getClientActiveTextureUnit(), "an invalid unit is rejected");
             assertEquals(GLStateManager.MAX_TEXTURE_COORDS, GLSMQueries.glGetInteger(GL20.GL_MAX_TEXTURE_COORDS));
             GLSMTextures.glClientActiveTexture(GL13.GL_TEXTURE0);

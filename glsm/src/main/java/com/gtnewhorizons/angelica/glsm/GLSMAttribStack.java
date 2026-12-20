@@ -29,6 +29,7 @@ import static com.gtnewhorizons.angelica.glsm.GLStateManager.RETAINED_SLOT;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.beforeUncapturedStateChange;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.ctx;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.primaryContext;
+import static com.gtnewhorizons.angelica.glsm.GLStateManager.recordError;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.rejectExitCapture;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.warnOnce;
 import static com.gtnewhorizons.angelica.glsm.backend.BackendManager.RENDER_BACKEND;
@@ -77,6 +78,8 @@ public final class GLSMAttribStack {
                 glCtx.vaos.saveClientArrays(saved);
             }
             glCtx.clientAttribStackPointer = sp + 1;
+        } else {
+            recordError(GL11.GL_STACK_OVERFLOW);
         }
     }
 
@@ -103,6 +106,8 @@ public final class GLSMAttribStack {
             if ((mask & GL11.GL_CLIENT_VERTEX_ARRAY_BIT) != 0) {
                 restoreClientArrays(glCtx, glCtx.clientAttribSavedArrays[sp]);
             }
+        } else {
+            recordError(GL11.GL_STACK_UNDERFLOW);
         }
     }
 
@@ -648,6 +653,12 @@ public final class GLSMAttribStack {
                 return;
             }
         }
+        if (ctx().attribDepth >= MAX_ATTRIB_STACK_DEPTH) {
+            rejectExitCapture();
+            recordError(GL11.GL_STACK_OVERFLOW);
+            warnOnce("pushattrib-overflow", "glPushAttrib called with a full attrib stack (max depth {}); ignoring", MAX_ATTRIB_STACK_DEPTH);
+            return;
+        }
         GLDebug.pushGroup("pushState");
         pushState(mask);
     }
@@ -662,6 +673,7 @@ public final class GLSMAttribStack {
         }
         if (ctx().attribDepth == 0) {
             rejectExitCapture();
+            recordError(GL11.GL_STACK_UNDERFLOW);
             warnOnce("popattrib-underflow", "glPopAttrib called with an empty attrib stack; ignoring");
             return;
         }

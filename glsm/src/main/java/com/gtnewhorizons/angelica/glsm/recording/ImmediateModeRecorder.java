@@ -68,6 +68,14 @@ public final class ImmediateModeRecorder {
         return tessellator().isDrawing;
     }
 
+    public static boolean isInsideBegin() {
+        return !DisplayListManager.isRecording() && tessellator().isDrawing;
+    }
+
+    public static void discardPrimitive() {
+        tessellator().reset();
+    }
+
     /**
      * Set the current texture coordinate.
      * Called by GLStateManager.glTexCoord*.

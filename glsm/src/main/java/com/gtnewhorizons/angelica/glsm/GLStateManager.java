@@ -280,6 +280,7 @@ public class GLStateManager {
     public static final int MAX_TEXTURE_UNITS = RENDER_BACKEND.getInteger(GL20.GL_MAX_TEXTURE_IMAGE_UNITS);
     public static final int MAX_LEGACY_TEXTURE_UNITS = Math.min(VertexKey.MAX_UNITS, MAX_TEXTURE_UNITS);
     public static final int MAX_TEXTURE_COORDS = Math.min(VAOManager.TEX_COORD_UNITS, MAX_TEXTURE_UNITS);
+    public static final int MAX_ACTIVE_TEXTURE_UNITS = Math.max(RENDER_BACKEND.getInteger(GL20.GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS), MAX_TEXTURE_COORDS);
 
     public static final GLFeatureSet HAS_MULTIPLE_SET = new GLFeatureSet();
 
@@ -334,10 +335,27 @@ public class GLStateManager {
         return s;
     }
 
+    public static void recordError(int error) {
+        if (!isCachingEnabled() || (initConfig != null && initConfig.isNoErrorChecks())) return;
+        final GLContextState glCtx = ctx();
+        if (glCtx.errorValue == GL11.GL_NO_ERROR) glCtx.errorValue = error;
+        if (SystemProperties.TRACE_GL_ERRORS) traceError(error);
+    }
+
+    private static void traceError(int error) {
+        final Throwable site = new Throwable("GL error 0x" + Integer.toHexString(error) + " recorded");
+        final StackTraceElement[] frames = site.getStackTrace();
+        final StringBuilder key = new StringBuilder("glError:").append(error);
+        for (int i = 2; i < Math.min(frames.length, 6); i++) key.append('|').append(frames[i]);
+        if (WARN_ONCE.add(key.toString())) LOGGER.warn("GLSM recorded GL error 0x{}", Integer.toHexString(error), site);
+    }
+
     public static void reset() {
         final GLContextState glCtx = ctx();
+        glCtx.errorValue = GL11.GL_NO_ERROR;
         glCtx.exitCapture.cancel();
         DisplayListManager.abortCompilation();
+        if (ImmediateModeRecorder.isDrawing()) ImmediateModeRecorder.discardPrimitive();
         glCtx.attribDepth = 0;
         glCtx.internalDrawDepth = 0;
         glCtx.retainedOwner = null;
@@ -517,6 +535,7 @@ public class GLStateManager {
         while ((err = RENDER_BACKEND.getError()) != 0) {
             LOGGER.debug("Drained GL error 0x{} during init", Integer.toHexString(err));
         }
+        glCtx.errorValue = GL11.GL_NO_ERROR;
     }
 
     public static void beginForeignDraw() {

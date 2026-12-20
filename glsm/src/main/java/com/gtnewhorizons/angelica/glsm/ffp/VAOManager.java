@@ -97,19 +97,29 @@ public final class VAOManager {
         };
     }
 
-    private static boolean isLegal(int types, int minSize, int maxSize, boolean bgra, int size, int type) {
+    private static int formatError(int types, int minSize, int maxSize, boolean bgra, boolean normalized, int size, int type) {
         final int bit = typeBit(type);
-        if ((types & bit) == 0) return false;
-        if (size == GL12.GL_BGRA) return bgra && (bit & (T_UBYTE | T_PACKED)) != 0;
-        return size >= minSize && size <= maxSize;
+        if ((types & bit) == 0) return GL11.GL_INVALID_ENUM;
+        final int components;
+        if (bgra && size == GL12.GL_BGRA) {
+            if ((bit & (T_UBYTE | T_PACKED)) == 0 || !normalized) return GL11.GL_INVALID_OPERATION;
+            components = 4;
+        } else if (size < minSize || size > maxSize) {
+            return GL11.GL_INVALID_VALUE;
+        } else {
+            components = size;
+        }
+        if (bit == T_PACKED && components != 4) return GL11.GL_INVALID_OPERATION;
+        if (bit == T_PACKED_FLOAT && components != 3) return GL11.GL_INVALID_OPERATION;
+        return GL11.GL_NO_ERROR;
     }
 
-    public static boolean isLegalConventional(int conv, int size, int type) {
-        return isLegal(LEGAL_TYPES[conv], MIN_SIZE[conv], MAX_SIZE[conv], conv == CONV_COLOR || conv == CONV_SECONDARY_COLOR, size, type);
+    public static int conventionalFormatError(int conv, int size, int type) {
+        return formatError(LEGAL_TYPES[conv], MIN_SIZE[conv], MAX_SIZE[conv], conv == CONV_COLOR || conv == CONV_SECONDARY_COLOR, true, size, type);
     }
 
-    public static boolean isLegalGeneric(int index, int size, int type, boolean integer) {
-        return index >= 0 && index < MAX_ATTRIBS && isLegal(integer ? T_INTEGER : T_GENERIC, 1, 4, !integer, size, type);
+    public static int genericFormatError(int size, int type, boolean normalized, boolean integer) {
+        return formatError(integer ? T_INTEGER : T_GENERIC, 1, 4, !integer, normalized, size, type);
     }
 
     private int currentVertexFlags = 0;

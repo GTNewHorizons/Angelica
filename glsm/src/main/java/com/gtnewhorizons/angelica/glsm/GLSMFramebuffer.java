@@ -127,6 +127,7 @@ public final class GLSMFramebuffer {
     }
 
     public static void glDrawBuffers(int buffer) {
+        rejectExitCapture();
         final RecordMode mode = DisplayListManager.getRecordMode();
         if (mode != RecordMode.NONE) {
             DisplayListManager.recordDrawBuffers(1, buffer);
@@ -139,6 +140,7 @@ public final class GLSMFramebuffer {
     }
 
     public static void glDrawBuffers(IntBuffer bufs) {
+        rejectExitCapture();
         final RecordMode mode = DisplayListManager.getRecordMode();
         if (mode != RecordMode.NONE) {
             DisplayListManager.recordDrawBuffers(bufs.remaining(), bufs);

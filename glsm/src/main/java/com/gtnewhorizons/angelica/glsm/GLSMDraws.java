@@ -27,6 +27,7 @@ import static com.gtnewhorizons.angelica.glsm.GLStateManager.acquireDrawLock;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.ctx;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.guardUnsupportedFFP;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.initConfig;
+import static com.gtnewhorizons.angelica.glsm.GLStateManager.recordError;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.rejectExitCapture;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.releaseDrawLock;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.warnOnce;
@@ -72,6 +73,10 @@ public final class GLSMDraws {
 
     public static void glBegin(int mode) {
         rejectExitCapture();
+        if (ImmediateModeRecorder.isDrawing()) {
+            beginEndError();
+            return;
+        }
         ctx().unit23TexCoordSetDuringDraw = false;
         if (DisplayListManager.isRecording()) {
             ImmediateModeRecorder.begin(mode);
@@ -83,6 +88,10 @@ public final class GLSMDraws {
 
     public static void glEnd() {
         rejectExitCapture();
+        if (!ImmediateModeRecorder.isDrawing()) {
+            beginEndError();
+            return;
+        }
         final DirectTessellator result = ImmediateModeRecorder.end();
         if (result != null) {
             if (DisplayListManager.isRecording()) {
@@ -97,6 +106,14 @@ public final class GLSMDraws {
             if (initConfig != null && initConfig.getDirectDrawer() != null) {
                 initConfig.getDirectDrawer().accept(result);
             }
+        }
+    }
+
+    private static void beginEndError() {
+        if (DisplayListManager.isRecording()) {
+            DisplayListManager.recordCompileError(GL11.GL_INVALID_OPERATION);
+        } else {
+            recordError(GL11.GL_INVALID_OPERATION);
         }
     }
 

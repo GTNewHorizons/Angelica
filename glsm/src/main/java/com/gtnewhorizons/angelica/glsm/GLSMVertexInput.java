@@ -15,6 +15,7 @@ import java.nio.ShortBuffer;
 
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.acquireDrawLock;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.ctx;
+import static com.gtnewhorizons.angelica.glsm.GLStateManager.recordError;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.rejectExitCapture;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.releaseDrawLock;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.requireContext;
@@ -41,17 +42,23 @@ public final class GLSMVertexInput {
     }
 
     private static boolean isLegalClientArray(int conv, int size, int type, int stride) {
-        return isLegalPointer(VAOManager.isLegalConventional(conv, size, type), "client-array", "client array", conv, size, type, stride);
+        final int error = stride < 0 ? GL11.GL_INVALID_VALUE : VAOManager.conventionalFormatError(conv, size, type);
+        return isLegalPointer(error, "client-array", "client array", conv, size, type, stride);
     }
 
-    private static boolean isLegalVertexAttrib(int index, int size, int type, int stride, boolean integer) {
-        return isLegalPointer(VAOManager.isLegalGeneric(index, size, type, integer), "vertex-attrib", "vertex attribute", index, size, type, stride);
+    private static boolean isLegalVertexAttrib(int index, int size, int type, boolean normalized, int stride, boolean integer) {
+        final int error = index < 0 || index >= VAOManager.MAX_ATTRIBS || stride < 0 ? GL11.GL_INVALID_VALUE : VAOManager.genericFormatError(size, type, normalized, integer);
+        return isLegalPointer(error, "vertex-attrib", "vertex attribute", index, size, type, stride);
     }
 
-    private static boolean isLegalPointer(boolean legal, String key, String what, int slot, int size, int type, int stride) {
-        if (stride < 0) warnOnceTrace(key + "-stride", "Negative {} stride {}", what, stride);
-        if (legal) return true;
-        warnOnceTrace(key + "-" + slot, "Ignoring {} {} with illegal size {} / type 0x{}", what, slot, size, Integer.toHexString(type));
+    private static boolean isLegalPointer(int error, String key, String what, int slot, int size, int type, int stride) {
+        if (error == GL11.GL_NO_ERROR) return true;
+        if (stride < 0) {
+            warnOnceTrace(key + "-stride", "Negative {} stride {}", what, stride);
+        } else {
+            warnOnceTrace(key + "-" + slot, "Ignoring {} {} with illegal size {} / type 0x{}", what, slot, size, Integer.toHexString(type));
+        }
+        recordError(error);
         return false;
     }
 
@@ -368,7 +375,7 @@ public final class GLSMVertexInput {
 
     public static void glVertexAttribPointer(int index, int size, int type, boolean normalized, int stride, long offset) {
         rejectExitCapture();
-        if (!isLegalVertexAttrib(index, size, type, stride, false)) return;
+        if (!isLegalVertexAttrib(index, size, type, normalized, stride, false)) return;
         final GLContextState glCtx = ctx();
         if (glCtx.vaos.setAttribute(index, size, type, normalized, stride, offset, glCtx.boundVBO)) {
             RENDER_BACKEND.vertexAttribPointer(index, size, type, normalized, stride, offset);
@@ -397,13 +404,13 @@ public final class GLSMVertexInput {
 
     public static void glVertexAttribPointer(int index, int size, int type, boolean normalized, int stride, ByteBuffer pointer) {
         rejectExitCapture();
-        if (!isLegalVertexAttrib(index, size, type, stride, false)) return;
+        if (!isLegalVertexAttrib(index, size, type, normalized, stride, false)) return;
         ctx().vaos.setAttribute(index, size, type, normalized, stride, pointer);
     }
 
     public static void glVertexAttribIPointer(int index, int size, int type, int stride, long offset) {
         rejectExitCapture();
-        if (!isLegalVertexAttrib(index, size, type, stride, true)) return;
+        if (!isLegalVertexAttrib(index, size, type, false, stride, true)) return;
         final GLContextState glCtx = ctx();
         if (glCtx.vaos.setIntegerAttribute(index, size, type, stride, offset, glCtx.boundVBO)) {
             RENDER_BACKEND.vertexAttribIPointer(index, size, type, stride, offset);
@@ -412,7 +419,7 @@ public final class GLSMVertexInput {
 
     public static void glVertexAttribIPointer(int index, int size, int type, int stride, ByteBuffer pointer) {
         rejectExitCapture();
-        if (!isLegalVertexAttrib(index, size, type, stride, true)) return;
+        if (!isLegalVertexAttrib(index, size, type, false, stride, true)) return;
         ctx().vaos.setIntegerAttribute(index, size, type, stride, pointer);
     }
 
