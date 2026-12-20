@@ -33,17 +33,24 @@ public final class ParticleRunSplitter {
             return;
         }
 
+        final boolean batcherWasActive = endRun(tessellator);
+        runTranslucent = translucent;
+        GbufferPrograms.setTranslucencyDeclaration(translucent);
+        startRun(tessellator, particle.getBrightnessForRender(partialTicks), batcherWasActive);
+    }
+
+    public static boolean endRun(Tessellator tessellator) {
         final boolean batcherWasActive = DeferredDrawBatcher.isActive();
         if (batcherWasActive) {
             DeferredDrawBatcher.exitAndFlush();
         }
         tessellator.draw();
+        return batcherWasActive;
+    }
 
-        runTranslucent = translucent;
-        GbufferPrograms.setTranslucencyDeclaration(translucent);
-
+    public static void startRun(Tessellator tessellator, int brightness, boolean batcherWasActive) {
         tessellator.startDrawingQuads();
-        tessellator.setBrightness(particle.getBrightnessForRender(partialTicks));
+        tessellator.setBrightness(brightness);
         if (batcherWasActive) {
             DeferredDrawBatcher.enter();
         }

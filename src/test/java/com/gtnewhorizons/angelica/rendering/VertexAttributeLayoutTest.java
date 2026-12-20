@@ -3,10 +3,14 @@ package com.gtnewhorizons.angelica.rendering;
 import com.gtnewhorizon.gtnhlib.client.renderer.vertex.VertexFormatElement;
 import com.gtnewhorizons.angelica.glsm.ffp.CubeInstancedAttribs;
 import com.gtnewhorizons.angelica.glsm.ffp.InstancedAttribs;
+import com.gtnewhorizons.angelica.glsm.ffp.InstancedGlslHelpers;
+import com.gtnewhorizons.angelica.glsm.ffp.Instancing;
 import com.gtnewhorizons.angelica.glsm.hooks.ImmediateExtendedAttribHandler;
+import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
 import net.coderbot.iris.gl.shader.ProgramCreator;
 import org.junit.jupiter.api.Test;
 
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -57,6 +61,21 @@ class VertexAttributeLayoutTest {
     void instancedEntitySharesLocationWithImmediateMcEntity() {
         assertEquals(InstancedAttribs.LOC_ENTITY, ImmediateExtendedAttribHandler.LOC_MC_ENTITY, "instanced entity info and immediate mc_Entity share a location; they are never bound in the same draw");
         assertEquals(InstancedAttribs.LOC_ENTITY, ProgramCreator.MC_ENTITY);
+    }
+
+    @Test
+    void instanceAttributesOnAReservedLocationAreBoundByName() {
+        final String[] names = Reflect.getStatic(ProgramCreator.class, "ATTRIBUTE_NAMES");
+        final int[] locations = Reflect.getStatic(ProgramCreator.class, "ATTRIBUTE_LOCATIONS");
+        for (Instancing kind : Instancing.VALUES) {
+            for (String declaration : InstancedGlslHelpers.attributeDecls("iris_", kind)) {
+                final int location = Integer.parseInt(declaration.replaceAll(".*location = (\\d+).*", "$1"));
+                final String name = declaration.replaceAll(".* (\\w+);", "$1");
+                if (Arrays.stream(locations).noneMatch(reserved -> reserved == location)) continue;
+                final int index = Arrays.asList(names).indexOf(name);
+                assertTrue(index >= 0 && locations[index] == location, name + " shares location " + location + " with a bound name, so SDL-GPU moves it unless it is bound too");
+            }
+        }
     }
 
     @Test

@@ -414,7 +414,7 @@ class AttributeTransformerInstancedTest {
     }
 
     @Test
-    void declaresTheSixParticleAttributesAtTheStatedLocations() {
+    void declaresTheSevenParticleAttributesAtTheStatedLocations() {
         final String v = particleVertex(PARTICLE_VERTEX);
         final Map<Integer, String> byLocation = attributeLocations(v);
 
@@ -424,11 +424,12 @@ class AttributeTransformerInstancedTest {
         assertEquals(ParticleInstancedAttribs.LOC_UV, locationOf(byLocation, "iris_InstUv"));
         assertEquals(InstancedAttribs.LOC_COLOR, locationOf(byLocation, "iris_InstColor"));
         assertEquals(InstancedAttribs.LOC_LIGHTMAP, locationOf(byLocation, "iris_InstLightmap"));
+        assertEquals(InstancedAttribs.LOC_ENTITY, locationOf(byLocation, "iris_InstParticleIds"));
         assertEquals(ImmediateExtendedAttribHandler.LOC_ENTITY_IDS, locationOf(byLocation, "iris_Entity"));
 
         assertFalse(byLocation.containsKey(7), "location 7 is unused");
         for (final int loc : byLocation.keySet()) {
-            assertTrue(loc < ImmediateExtendedAttribHandler.LOC_MC_ENTITY || loc == ImmediateExtendedAttribHandler.LOC_ENTITY_IDS, "unexpected attribute location " + loc + " declared for the particle variant");
+            assertTrue(loc <= ImmediateExtendedAttribHandler.LOC_MC_ENTITY || loc == ImmediateExtendedAttribHandler.LOC_ENTITY_IDS, "unexpected attribute location " + loc + " declared for the particle variant");
         }
     }
 
@@ -447,6 +448,23 @@ class AttributeTransformerInstancedTest {
         for (final int loc : byLocation.keySet()) {
             assertTrue(loc < ImmediateExtendedAttribHandler.LOC_MC_ENTITY || loc == ImmediateExtendedAttribHandler.LOC_ENTITY_IDS, "unexpected attribute location " + loc + " declared for the weather variant");
         }
+    }
+
+    @Test
+    void particleIdsFeedMcEntityBeforeThePackReadsIt() {
+        final String ids = "(vec4(round(iris_InstParticleIds * 65535.0) - 1.0, 0.0, 1.0))";
+        final String v = particleVertex(PARTICLE_VERTEX);
+        assertLacks(v, "in vec4 mc_Entity");
+        final int assign = indexOfSquashed(v, "mc_Entity = " + ids + ";");
+        assertTrue(assign >= 0, "the instance ids must reach mc_Entity:\n" + v);
+        assertTrue(indexOfSquashed(v, "mats = mc_Entity.x") > assign, "mc_Entity must be assigned before it is read");
+
+        assertHas(particleVertex(PARTICLE_VERTEX.replace("vec4 mc_Entity", "float mc_Entity").replace("mc_Entity.x", "mc_Entity")), "mc_Entity = " + ids + ".x;");
+    }
+
+    @Test
+    void weatherKeepsMcEntityAsAnAttribute() {
+        assertHas(instancedVertex(PARTICLE_VERTEX, Instancing.WEATHER), "in vec4 mc_Entity;");
     }
 
     @Test

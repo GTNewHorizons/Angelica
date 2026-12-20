@@ -89,6 +89,8 @@ public class BlockRenderingSettings {
     private Object2IntFunction<NamespacedId> itemIds;
 	@Setter
     private NbtConditionalIdMap<NamespacedId> itemNbtMap;
+    @Setter
+    private Object2IntFunction<NamespacedId> particleIds;
 	@Getter
     private float ambientOcclusionLevel;
 	private boolean disableDirectionalShading;
@@ -143,6 +145,11 @@ public class BlockRenderingSettings {
 	@Nullable
 	public Object2IntFunction<NamespacedId> getItemIds() {
 		return itemIds;
+	}
+
+	@Nullable
+	public Object2IntFunction<NamespacedId> getParticleIds() {
+		return particleIds;
 	}
 
 	@Nullable

@@ -12,4 +12,5 @@ public final class ParticleParams {
     public float v1;
     public int colorABGR;
     public int brightness;
+    public int packedIds;
 }

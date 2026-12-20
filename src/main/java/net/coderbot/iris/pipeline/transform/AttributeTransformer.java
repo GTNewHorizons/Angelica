@@ -115,7 +115,9 @@ class AttributeTransformer {
 			transformer.rename("gl_MultiTexCoord1", "iris_MultiTexCoord1");
 
 			if (instancedVertex) {
-				foldConstantAttribute(transformer, "mc_Entity", "-1.0", "vec2(-1.0, -1.0)", "vec3(-1.0, -1.0, 0.0)", "vec4(-1.0, -1.0, 0.0, 1.0)");
+				if (matrixVertex) {
+					foldConstantAttribute(transformer, "mc_Entity", "-1.0", "vec2(-1.0, -1.0)", "vec3(-1.0, -1.0, 0.0)", "vec4(-1.0, -1.0, 0.0, 1.0)");
+				}
 
 				final StringBuilder init = new StringBuilder(256).append("{ ");
 				if (particleVertex) {
@@ -123,11 +125,12 @@ class AttributeTransformer {
 					init.append(" iris_Color = iris_InstColor;");
 					init.append(" iris_MultiTexCoord0 = ").append(InstancedGlslHelpers.particleUv("iris_InstUv", "iris_ParticleCorner")).append(';');
 					init.append(" iris_MultiTexCoord1 = vec4(iris_InstLightmap, 0.0, 1.0);");
-					assignMidTexCoord(transformer, init, "vec4((iris_InstUv.x + iris_InstUv.z) * 0.5, (iris_InstUv.y + iris_InstUv.w) * 0.5, 0.0, 1.0)");
+					assignAttribute(transformer, init, "mc_Entity", "vec4(round(iris_InstParticleIds * 65535.0) - 1.0, 0.0, 1.0)");
+					assignAttribute(transformer, init, "mc_midTexCoord", "vec4((iris_InstUv.x + iris_InstUv.z) * 0.5, (iris_InstUv.y + iris_InstUv.w) * 0.5, 0.0, 1.0)");
 				} else if (weatherVertex) {
 					init.append(InstancedGlslHelpers.weatherPrologue("iris_", "iris_", "iris_WeatherCorner",
 						"iris_Vertex", "iris_Color", "iris_MultiTexCoord0", "iris_MultiTexCoord1", " "));
-					assignMidTexCoord(transformer, init, "vec4(0.5, 0.5, 0.0, 1.0)");
+					assignAttribute(transformer, init, "mc_midTexCoord", "vec4(0.5, 0.5, 0.0, 1.0)");
 				} else {
 					init.append("iris_ModelViewMatrix = ").append(InstancedGlslHelpers.mat4FromRows("iris_InstRow0", "iris_InstRow1", "iris_InstRow2")).append(';');
 					init.append(" iris_NormalMatrix = ").append(InstancedGlslHelpers.mat3FromRows("iris_InstRow0", "iris_InstRow1", "iris_InstRow2")).append(';');
@@ -191,7 +194,7 @@ class AttributeTransformer {
 		final int tangentType = transformer.findType("at_tangent");
 		if (tangentType != 0) {
 			final String name = vecName(tangentType);
-			if (name == null || tangentType == GLSLLexer.VEC2) {
+			if (name == null || tangentType == GLSLLexer.VEC2 || tangentType == GLSLLexer.FLOAT) {
 				throw new IllegalStateException("Unsupported at_tangent type token " + tangentType + " for the cube instanced variant");
 			}
 			transformer.removeVariable("at_tangent");
@@ -200,25 +203,26 @@ class AttributeTransformer {
 			init.append(" at_tangent = (iris_CubeTangent * (1.0 - 2.0 * iris_cubeMirror))").append(swizzle(tangentType)).append(';');
 		}
 
-		assignMidTexCoord(transformer, init, InstancedGlslHelpers.cubeUv("iris_CubeTex", "iris_InstLightmapScale", "iris_cubeMidU.x", "iris_cubeMidU.y", "iris_CubeMid.z", "iris_CubeMid.w"));
+		assignAttribute(transformer, init, "mc_midTexCoord", InstancedGlslHelpers.cubeUv("iris_CubeTex", "iris_InstLightmapScale", "iris_cubeMidU.x", "iris_cubeMidU.y", "iris_CubeMid.z", "iris_CubeMid.w"));
 	}
 
-	private static void assignMidTexCoord(Transformer transformer, StringBuilder init, String midExpression) {
-		final int midType = transformer.findType("mc_midTexCoord");
-		if (midType == 0) {
+	private static void assignAttribute(Transformer transformer, StringBuilder init, String attribute, String expression) {
+		final int type = transformer.findType(attribute);
+		if (type == 0) {
 			return;
 		}
-		final String name = vecName(midType);
-		if (name == null) {
-			throw new IllegalStateException("Unsupported mc_midTexCoord type token " + midType + " for the instanced variant");
+		final String typeName = vecName(type);
+		if (typeName == null) {
+			throw new IllegalStateException("Unsupported " + attribute + " type token " + type + " for the instanced variant");
 		}
-		transformer.removeVariable("mc_midTexCoord");
-		transformer.injectVariable(name + " mc_midTexCoord;");
-		init.append(" mc_midTexCoord = (").append(midExpression).append(')').append(swizzle(midType)).append(';');
+		transformer.removeVariable(attribute);
+		transformer.injectVariable(typeName + " " + attribute + ";");
+		init.append(' ').append(attribute).append(" = (").append(expression).append(')').append(swizzle(type)).append(';');
 	}
 
 	private static String vecName(int type) {
 		return switch (type) {
+			case GLSLLexer.FLOAT -> "float";
 			case GLSLLexer.VEC2 -> "vec2";
 			case GLSLLexer.VEC3 -> "vec3";
 			case GLSLLexer.VEC4 -> "vec4";
@@ -228,6 +232,7 @@ class AttributeTransformer {
 
 	private static String swizzle(int type) {
 		return switch (type) {
+			case GLSLLexer.FLOAT -> ".x";
 			case GLSLLexer.VEC2 -> ".xy";
 			case GLSLLexer.VEC3 -> ".xyz";
 			default -> "";
