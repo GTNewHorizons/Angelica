@@ -22,6 +22,7 @@ import org.embeddedt.embeddium.impl.gl.shader.uniform.GlUniformFloat3v;
 import org.embeddedt.embeddium.impl.gl.shader.uniform.GlUniformMatrix3f;
 import org.embeddedt.embeddium.impl.gl.shader.uniform.GlUniformMatrix4f;
 import org.embeddedt.embeddium.impl.gl.tessellation.GlPrimitiveType;
+import org.embeddedt.embeddium.impl.render.chunk.shader.ChunkFadeUniform;
 import org.embeddedt.embeddium.impl.render.chunk.shader.ChunkShaderInterface;
 import org.embeddedt.embeddium.impl.render.chunk.shader.ChunkShaderTextureSlot;
 import org.embeddedt.embeddium.impl.render.chunk.terrain.TerrainRenderPass;
@@ -33,6 +34,7 @@ import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 public class IrisCeleritasChunkShaderInterface implements ChunkShaderInterface {
     @Nullable
@@ -80,6 +82,9 @@ public class IrisCeleritasChunkShaderInterface implements ChunkShaderInterface {
     private static final Matrix3f sharedNormal = new Matrix3f();
     private static boolean sharedMvValid;
 
+    private final ChunkFadeUniform chunkFade;
+    private long fadeDurationNanos;
+
     public IrisCeleritasChunkShaderInterface(int handle, ShaderBindingContext context, CeleritasTerrainPipeline pipeline, boolean isShadowPass, BlendModeOverride blendModeOverride, List<BufferBlendOverride> bufferBlendOverrides, CustomUniforms customUniforms) {
         this.uniformModelViewMatrix = context.bindUniformIfPresent("iris_ModelViewMatrix", GlUniformMatrix4f::new);
         this.uniformModelViewMatrixInverse = context.bindUniformIfPresent("iris_ModelViewMatrixInverse", GlUniformMatrix4f::new);
@@ -88,6 +93,8 @@ public class IrisCeleritasChunkShaderInterface implements ChunkShaderInterface {
         this.uniformNormalMatrix = context.bindUniformIfPresent("iris_NormalMatrix", GlUniformMatrix3f::new);
         this.uniformRegionOffset = context.bindUniformIfPresent("u_RegionOffset", GlUniformFloat3v::new);
         this.uniformLightmapTextureMatrix = context.bindUniformIfPresent("iris_LightmapTextureMatrix", GlUniformMatrix4f::new);
+
+        this.chunkFade = new ChunkFadeUniform(context, "iris_ChunkFade");
 
         this.blendModeOverride = blendModeOverride;
         this.bufferBlendOverrides = bufferBlendOverrides;
@@ -105,6 +112,7 @@ public class IrisCeleritasChunkShaderInterface implements ChunkShaderInterface {
     public void setupState(TerrainRenderPass pass) {
         if (Tracy.ENABLED) Tracy.beginZone(Z_IRIS_SETUP_FBO);
         bindFramebuffer(pass);
+        fadeDurationNanos = TimeUnit.MILLISECONDS.toNanos(pass.chunkFadeInDurationMs());
 
         if (ShadowRenderingState.areShadowsCurrentlyBeingRendered()) {
             GLSMRasterizer.disableCull();
@@ -228,6 +236,11 @@ public class IrisCeleritasChunkShaderInterface implements ChunkShaderInterface {
         if (uniformRegionOffset != null) {
             uniformRegionOffset.set(x, y, z);
         }
+    }
+
+    @Override
+    public void setSectionFadeProgress(long timestamp, long[] loadTimes, long newestLoadTime) {
+        chunkFade.set(timestamp, loadTimes, newestLoadTime, fadeDurationNanos);
     }
 
     @Override

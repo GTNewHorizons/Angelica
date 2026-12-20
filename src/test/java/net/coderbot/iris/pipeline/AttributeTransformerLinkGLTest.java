@@ -187,10 +187,11 @@ class AttributeTransformerLinkGLTest {
     @MethodSource("terrainFetchModes")
     void celeritasTerrainLinks(ChunkVertexType vertexType, VertexFetchMode mode) {
         assumeTrue(mode != VertexFetchMode.PULLED_STORAGE || GLStateManager.capabilities.OpenGL43, "storage pulling needs GL 4.3");
-        final Map<PatchShaderType, String> result = TransformPatcher.patchCeleritasTerrain(TransformTestSupport.terrainVertex("vec4"), null, TransformTestSupport.TERRAIN_FRAGMENT, vertexType, mode);
+        final Map<PatchShaderType, String> result = TransformPatcher.patchCeleritasTerrain(TransformTestSupport.terrainVertex("vec4").replace("color = gl_Color;", "color = gl_Color * mc_chunkFade;"), null, TransformTestSupport.TERRAIN_FRAGMENT, vertexType, mode, true);
         final int program = link("celeritasTerrain" + mode, result);
         try {
             assertEquals(mode == VertexFetchMode.PULLED, GLSMPrograms.glGetUniformLocation(program, "u_VertexData") != -1, () -> result.get(PatchShaderType.VERTEX));
+            assertNotEquals(-1, GLSMPrograms.glGetUniformLocation(program, "iris_ChunkFade"), () -> result.get(PatchShaderType.VERTEX));
         } finally {
             GLSMPrograms.glDeleteProgram(program);
         }
@@ -208,7 +209,7 @@ class AttributeTransformerLinkGLTest {
     @Test
     void pulledTerrainSamplersKeepTheVertexDataUnit() {
         final int freeUnits = SamplerLimits.get().getMaxTextureUnits() - IrisSamplers.WORLD_RESERVED_TEXTURE_UNITS.size() - 1;
-        final Map<PatchShaderType, String> result = TransformPatcher.patchCeleritasTerrain(MANY_SAMPLERS_VERTEX, null, manySamplersFragment(freeUnits + 1), new IrisQuadRelativeChunkVertexType(), VertexFetchMode.PULLED);
+        final Map<PatchShaderType, String> result = TransformPatcher.patchCeleritasTerrain(MANY_SAMPLERS_VERTEX, null, manySamplersFragment(freeUnits + 1), new IrisQuadRelativeChunkVertexType(), VertexFetchMode.PULLED, false);
         final int program = link("pulledTerrainSamplers", result);
         try {
             final ProgramSamplers.Builder builder = IrisSamplers.terrainSamplerBuilder(program);

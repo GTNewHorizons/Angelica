@@ -17,7 +17,7 @@ public final class TerrainVertexFormats {
     private static final ChunkVertexType IRIS_QUAD_RELATIVE = new IrisQuadRelativeChunkVertexType();
 
     private static String attributesPack = "";
-    private static boolean attributesReloadPending;
+    private static boolean reloadPending;
 
     private TerrainVertexFormats() {
     }
@@ -36,23 +36,27 @@ public final class TerrainVertexFormats {
 
     public static void useAttributesForCurrentPack() {
         final String packName = Iris.getCurrentPackName();
-        if (!attributesReloadPending) Iris.logger.warn("Shader pack \"{}\" leaves no texture unit for vertex pulling, reloading it with vertex attributes", packName);
+        if (!reloadPending) Iris.logger.warn("Shader pack \"{}\" leaves no texture unit for vertex pulling, reloading it with vertex attributes", packName);
         attributesPack = packName;
-        attributesReloadPending = true;
+        reloadPending = true;
+    }
+
+    public static void requestPackReload() {
+        reloadPending = true;
     }
 
     public static void reloadPackIfPending() {
-        if (!attributesReloadPending) return;
-        attributesReloadPending = false;
+        if (!reloadPending) return;
+        reloadPending = false;
         reloadPack();
     }
 
-    public static void reloadPack() {
+    private static void reloadPack() {
         if (Iris.getCurrentPack().isEmpty()) return;
         try {
             Iris.reload();
         } catch (IOException e) {
-            Iris.logger.error("Error reloading shader pack after toggling vertex pulling", e);
+            Iris.logger.error("Error reloading shader pack for changed terrain settings", e);
         }
     }
 

@@ -302,7 +302,11 @@ class ShaderTransformerTest {
     }
 
     private static String terrainVertex(String pack, ChunkVertexType type, VertexFetchMode mode) {
-        final Map<PatchShaderType, String> out = ShaderTransformer.transform(pack, null, null, null, TransformTestSupport.TERRAIN_FRAGMENT, new CeleritasTerrainParameters(Patch.CELERITAS_TERRAIN, type, mode));
+        return terrainVertex(pack, type, mode, false);
+    }
+
+    private static String terrainVertex(String pack, ChunkVertexType type, VertexFetchMode mode, boolean chunkFade) {
+        final Map<PatchShaderType, String> out = ShaderTransformer.transform(pack, null, null, null, TransformTestSupport.TERRAIN_FRAGMENT, new CeleritasTerrainParameters(Patch.CELERITAS_TERRAIN, type, mode, chunkFade));
         assertNotNull(out);
         return out.get(PatchShaderType.VERTEX);
     }
@@ -318,6 +322,38 @@ class ShaderTransformerTest {
             assertTrue(assigned > init, name + " must be assigned in main after _celeritas_init() fetched the vertex\n\n" + vsh);
         }
         TransformTestSupport.assertBufferTexturesLowered(vsh, "irisPulledTerrain");
+    }
+
+    private static String fadingTerrain(String pack, boolean chunkFade) {
+        return TransformTestSupport.squash(terrainVertex(pack, new IrisExtendedChunkVertexType(), VertexFetchMode.ATTRIBUTES, chunkFade));
+    }
+
+    @Test
+    void terrainReadsTheFadeOfItsSectionBeforeThePacksCode() {
+        final String pack = TransformTestSupport.terrainVertex("vec3").replace("color = gl_Color;", "color = gl_Color * mc_chunkFade;");
+        final String fading = fadingTerrain(pack, true);
+        assertTrue(fading.contains("uniformvec4iris_ChunkFade[64];"), fading);
+        assertTrue(fading.contains("mc_chunkFade=iris_ChunkFade[_draw_id>>2u][_draw_id&3u];"), fading);
+
+        final String still = fadingTerrain(pack, false);
+        assertTrue(still.contains("constfloatmc_chunkFade=1.0;"), still);
+        assertFalse(still.contains("iris_ChunkFade"), still);
+    }
+
+    @Test
+    void terrainThatIgnoresTheFadeIsUnchangedByIt() {
+        final String pack = TransformTestSupport.terrainVertex("vec3");
+        final String fading = fadingTerrain(pack, true);
+        assertEquals(fadingTerrain(pack, false), fading);
+        assertFalse(fading.contains("hunkFade"), fading);
+    }
+
+    @Test
+    void programsOtherThanTerrainSeeNoFade() {
+        final String vertex = "#version 120\nvarying float fade;\nvoid main() { fade = mc_chunkFade; gl_Position = ftransform(); }";
+        final String fragment = "#version 120\nvarying float fade;\nvoid main() { gl_FragColor = vec4(fade); }";
+        final String vsh = TransformTestSupport.squash(TransformPatcher.patchAttributes(vertex, null, fragment, TransformTestSupport.TEX_LM).get(PatchShaderType.VERTEX));
+        assertTrue(vsh.contains("constfloatmc_chunkFade=-1.0;"), vsh);
     }
 
     @Test

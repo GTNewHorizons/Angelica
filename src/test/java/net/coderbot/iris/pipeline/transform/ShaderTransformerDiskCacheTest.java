@@ -8,13 +8,16 @@ import com.gtnewhorizons.angelica.glsm.shader.ShaderDiskCache;
 import com.gtnewhorizons.angelica.glsm.testutil.ClipTestSupport;
 import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
 import com.gtnewhorizons.angelica.glsm.texture.TextureType;
+import com.gtnewhorizons.angelica.rendering.celeritas.iris.IrisExtendedChunkVertexType;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import net.coderbot.iris.gbuffer_overrides.matching.InputAvailability;
 import net.coderbot.iris.helpers.Tri;
 import net.coderbot.iris.pipeline.transform.parameter.AttributeParameters;
+import net.coderbot.iris.pipeline.transform.parameter.CeleritasTerrainParameters;
 import net.coderbot.iris.pipeline.transform.parameter.ComputeParameters;
 import net.coderbot.iris.pipeline.transform.parameter.TextureStageParameters;
 import net.coderbot.iris.shaderpack.texture.TextureStage;
+import org.embeddedt.embeddium.impl.render.chunk.vertex.format.VertexFetchMode;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -122,6 +125,15 @@ class ShaderTransformerDiskCacheTest {
             assertNotEquals(nativeKey, emulatedKey);
             assertNotEquals(emulatedKey, clippedKey);
         }
+    }
+
+    private static String terrainKey(boolean chunkFade) {
+        return ShaderTransformer.diskKey(Patch.CELERITAS_TERRAIN, compositeInputs(), new CeleritasTerrainParameters(Patch.CELERITAS_TERRAIN, new IrisExtendedChunkVertexType(), VertexFetchMode.ATTRIBUTES, chunkFade)).hex();
+    }
+
+    @Test
+    void keyChangesWithChunkFade() {
+        assertNotEquals(terrainKey(false), terrainKey(true));
     }
 
     private static Object2ObjectOpenHashMap<Tri<String, TextureType, TextureStage>, String> textureMap(int capacity) {

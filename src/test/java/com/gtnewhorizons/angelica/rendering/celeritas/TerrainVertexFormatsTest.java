@@ -60,7 +60,7 @@ class TerrainVertexFormatsTest {
         Reflect.setStatic(Iris.class, "currentPackName", savedPackName);
         Reflect.setStatic(Iris.class, "irisConfig", savedIrisConfig);
         Reflect.setStatic(TerrainVertexFormats.class, "attributesPack", "");
-        Reflect.setStatic(TerrainVertexFormats.class, "attributesReloadPending", false);
+        Reflect.setStatic(TerrainVertexFormats.class, "reloadPending", false);
     }
 
     @Test

@@ -12,6 +12,7 @@ import com.gtnewhorizons.angelica.config.AngelicaConfig;
 import com.gtnewhorizons.angelica.config.SystemProperties;
 import com.gtnewhorizons.angelica.dynamiclights.DynamicLights;
 import com.gtnewhorizons.angelica.glsm.profiling.TracyOptions;
+import com.gtnewhorizons.angelica.rendering.celeritas.TerrainVertexFormats;
 import me.flashyreese.mods.reeses_sodium_options.client.gui.frame.AbstractFrame;
 import me.flashyreese.mods.reeses_sodium_options.client.gui.frame.BasicFrame;
 import me.flashyreese.mods.reeses_sodium_options.client.gui.frame.components.SearchTextFieldComponent;
@@ -295,7 +296,7 @@ public class ReeseSodiumVideoOptionsScreen extends ScrollableGuiScreen {
             flags.addAll(option.getFlags());
             dirtyStorages.add(option.getStorage());
         }));
-
+        TerrainVertexFormats.reloadPackIfPending();
 
         if (flags.contains(OptionFlag.REQUIRES_ASSET_RELOAD)) {
             SodiumGameOptions.applyAtlasSettings();

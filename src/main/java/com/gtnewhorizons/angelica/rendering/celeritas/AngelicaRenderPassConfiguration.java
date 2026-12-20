@@ -36,6 +36,7 @@ public class AngelicaRenderPassConfiguration {
             .pipelineState(new AngelicaPipelineState(pass, disableAlphaTest, alphaCutoff))
             .fragmentDiscard(!disableAlphaTest && alphaCutoff != AlphaCutoffParameter.ZERO)
             .vertexType(vertexType)
+            .chunkFadeInDurationMs(ClientProxy.options().quality.chunkFadeInDuration)
             .primitiveType(QuadPrimitiveType.TRIANGULATED);
 
         samplerDefines(rgssEnabled, SodiumGameOptions.usesTerrainTexelSnap(),
