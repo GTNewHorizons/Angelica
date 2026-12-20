@@ -510,7 +510,7 @@ public class ShaderProperties {
 				parseCustomImage(imageName, value);
 			});
 
-			// Parse buffer objects: bufferObject.<index> = <size> [relative <scaleX> <scaleY>]
+			// Parse buffer objects: bufferObject.<index> = <size> [<file> | relative <scaleX> <scaleY>]
 			handlePassDirective("bufferObject.", key, value, indexStr -> {
 				parseBufferObject(indexStr, value);
 			});
@@ -553,9 +553,9 @@ public class ShaderProperties {
 	}
 
 	private static void handleBooleanValue(String key, String value, BooleanConsumer handler) {
-		if ("true".equals(value)) {
+		if ("true".equals(value) || "1".equals(value)) {
 			handler.accept(true);
-		} else if ("false".equals(value)) {
+		} else if ("false".equals(value) || "0".equals(value)) {
 			handler.accept(false);
 		} else {
 			Iris.logger.warn("Unexpected value for boolean key " + key + " in shaders.properties: got " + value + ", but expected either true or false");
@@ -563,16 +563,8 @@ public class ShaderProperties {
 	}
 
 	private static void handleBooleanDirective(String key, String value, String expectedKey, Consumer<OptionalBoolean> handler) {
-		if (!expectedKey.equals(key)) {
-			return;
-		}
-
-		if ("true".equals(value)) {
-			handler.accept(OptionalBoolean.TRUE);
-		} else if ("false".equals(value)) {
-			handler.accept(OptionalBoolean.FALSE);
-		} else {
-			Iris.logger.warn("Unexpected value for boolean key " + key + " in shaders.properties: got " + value + ", but expected either true or false");
+		if (expectedKey.equals(key)) {
+			handleBooleanValue(key, value, bool -> handler.accept(bool ? OptionalBoolean.TRUE : OptionalBoolean.FALSE));
 		}
 	}
 
@@ -772,7 +764,7 @@ public class ShaderProperties {
 
 	/**
 	 * Parses a buffer object directive.
-	 * Format: bufferObject.<index> = <size> [relative <scaleX> <scaleY>]
+	 * Format: bufferObject.<index> = <size> [<file> | relative <scaleX> <scaleY>]
 	 */
 	private void parseBufferObject(String indexStr, String value) {
 		try {
@@ -803,10 +795,9 @@ public class ShaderProperties {
 				// Relative: size relative scaleX scaleY
 				float scaleX = Float.parseFloat(parts[2]);
 				float scaleY = Float.parseFloat(parts[3]);
-				info = new ShaderStorageInfo(size, true, scaleX, scaleY);
+				info = new ShaderStorageInfo(size, true, scaleX, scaleY, null);
 			} else {
-				// Absolute: size only
-				info = new ShaderStorageInfo(size, false, 1.0f, 1.0f);
+				info = new ShaderStorageInfo(size, false, 1.0f, 1.0f, parts.length == 2 ? parts[1] : null);
 			}
 
 			bufferObjects.put(index, info);

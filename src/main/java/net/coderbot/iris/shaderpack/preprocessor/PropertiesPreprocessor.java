@@ -52,9 +52,7 @@ public class PropertiesPreprocessor {
 				pp.addMacro(value);
 			}
 
-			for (StringPair envDefine : environmentDefines) {
-				pp.addMacro(envDefine.getKey(), envDefine.getValue());
-			}
+			addDefines(pp, environmentDefines);
 
 			stringValues.forEach((name, value) -> {
 				try {
@@ -82,14 +80,22 @@ public class PropertiesPreprocessor {
 		final Preprocessor preprocessor = new Preprocessor();
 
 		try {
-			for (StringPair envDefine : environmentDefines) {
-				preprocessor.addMacro(envDefine.getKey(), envDefine.getValue());
-			}
+			addDefines(preprocessor, environmentDefines);
 		} catch (LexerException e) {
 			e.printStackTrace();
 		}
 
 		return process(preprocessor, source);
+	}
+
+	private static void addDefines(Preprocessor preprocessor, Iterable<StringPair> defines) throws LexerException {
+		for (StringPair define : defines) {
+			if (define.getValue().isEmpty()) {
+				preprocessor.addMacro(define.getKey());
+			} else {
+				preprocessor.addMacro(define.getKey(), define.getValue());
+			}
+		}
 	}
 
 	private static String process(Preprocessor preprocessor, String source) {

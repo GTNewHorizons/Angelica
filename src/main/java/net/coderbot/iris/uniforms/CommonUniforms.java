@@ -9,6 +9,7 @@ import com.gtnewhorizons.angelica.glsm.texture.TextureInfoCache;
 import com.gtnewhorizons.angelica.client.rendering.TextureTracker;
 import com.gtnewhorizons.angelica.compat.mojang.GameModeUtil;
 import com.gtnewhorizons.angelica.mixins.interfaces.EntityRendererAccessor;
+import me.jellysquid.mods.sodium.client.gui.SodiumGameOptions;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.compat.dh.DHCompat;
 import net.coderbot.iris.gl.state.FogMode;
@@ -149,6 +150,8 @@ public final class CommonUniforms {
 			// just a dummy value for shaders where entityColor isn't supplied through a vertex attribute (and thus is
 			// not available) - suppresses warnings. See AttributeShaderTransformer for the actual entityColor code.
             .uniform1f(PER_TICK, "playerMood", CommonUniforms::getPlayerMood)
+            .uniform1f(PER_TICK, "constantMood", CommonUniforms::getPlayerMood)
+			.uniform1i(PER_FRAME, "anisotropicFiltering", () -> SodiumGameOptions.effectiveTextureFilterMode().usesAnisotropy() ? SodiumGameOptions.resolvedAnisotropicFiltering() : 0)
 			.uniform2i(PER_FRAME, "eyeBrightness", CommonUniforms::getEyeBrightness)
 			.uniform2i(PER_FRAME, "eyeBrightnessSmooth", () -> {
 				final Vector2f smoothed = eyeBrightnessSmooth.get();

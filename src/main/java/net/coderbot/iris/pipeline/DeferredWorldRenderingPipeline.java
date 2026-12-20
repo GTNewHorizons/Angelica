@@ -56,8 +56,8 @@ import net.coderbot.iris.gl.blending.AlphaTestOverride;
 import net.coderbot.iris.gl.blending.BlendModeOverride;
 import net.coderbot.iris.gl.blending.DepthColorStorage;
 import net.coderbot.iris.gl.blending.BufferBlendOverride;
+import net.coderbot.iris.gl.buffer.BuiltShaderStorageInfo;
 import net.coderbot.iris.gl.buffer.ShaderStorageBufferHolder;
-import net.coderbot.iris.gl.buffer.ShaderStorageInfo;
 import net.coderbot.iris.gl.framebuffer.GlFramebuffer;
 import net.coderbot.iris.gl.image.GlImage;
 import net.coderbot.iris.gl.image.ImageHolder;
@@ -442,7 +442,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 			// Initialize SSBOs
 			final var bufferObjectInfos = programs.getPack().getBufferObjects();
 			if (!bufferObjectInfos.isEmpty() && RenderSystem.supportsSSBO()) {
-				Int2ObjectArrayMap<ShaderStorageInfo> ssboOverrides = new Int2ObjectArrayMap<>();
+				Int2ObjectArrayMap<BuiltShaderStorageInfo> ssboOverrides = new Int2ObjectArrayMap<>();
 				bufferObjectInfos.forEach(ssboOverrides::put);
 				this.ssboHolder = new ShaderStorageBufferHolder(ssboOverrides, main.framebufferWidth, main.framebufferHeight);
 			} else {
@@ -695,76 +695,10 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
 			// Terrain pipeline sampler/image factory setup follows.
 
-			Supplier<ImmutableSet<Integer>> flipped = flippedGbuffers;
-
-			IntFunction<ProgramSamplers> createTerrainSamplers = (programId) -> {
-				ProgramSamplers.Builder builder = IrisSamplers.terrainSamplerBuilder(programId);
-				ProgramSamplers.CustomTextureSamplerInterceptor customTextureSamplerInterceptor = ProgramSamplers.customTextureSamplerInterceptor(builder, customTextureManager.getCustomTextureIdMap(TextureStage.GBUFFERS_AND_SHADOW));
-
-				IrisSamplers.addRenderTargetSamplers(customTextureSamplerInterceptor, flipped, renderTargets, false, this);
-				IrisSamplers.addLevelSamplers(customTextureSamplerInterceptor, this, whitePixel, InputAvailability.of(true, true));
-				recordSamplerUsage(IrisSamplers.addWorldDepthSamplers(customTextureSamplerInterceptor, renderTargets));
-				IrisSamplers.addNoiseSampler(customTextureSamplerInterceptor, customTextureManager.getNoiseTexture());
-
-				// Bind custom images as samplers (for texture() access to voxel_sampler, floodfill_sampler, etc.)
-				IrisSamplers.addCustomImages(customTextureSamplerInterceptor, customImages);
-				// Bind custom textures (PNG files from shader pack)
-				IrisSamplers.addCustomTextures(customTextureSamplerInterceptor, customTextureManager.getIrisCustomTextures());
-
-				if (IrisSamplers.hasShadowSamplers(customTextureSamplerInterceptor)) {
-					recordSamplerUsage(IrisSamplers.addShadowSamplers(customTextureSamplerInterceptor, Objects.requireNonNull(shadowRenderTargets), null, true));
-				}
-
-				return builder.build();
-			};
-
-			IntFunction<ProgramImages> createTerrainImages = (programId) -> {
-				ProgramImages.Builder builder = ProgramImages.builder(programId);
-
-				IrisImages.addRenderTargetImages(builder, flipped, renderTargets);
-				// Bind custom images as image units (for imageLoad/imageStore)
-				IrisImages.addCustomImages(builder, customImages);
-
-				if (IrisImages.hasShadowImages(builder)) {
-					IrisImages.addShadowColorImages(builder, Objects.requireNonNull(shadowRenderTargets), null);
-				}
-
-				return builder.build();
-			};
-
-			IntFunction<ProgramSamplers> createShadowTerrainSamplers = (programId) -> {
-				ProgramSamplers.Builder builder = IrisSamplers.terrainSamplerBuilder(programId);
-				ProgramSamplers.CustomTextureSamplerInterceptor customTextureSamplerInterceptor = ProgramSamplers.customTextureSamplerInterceptor(builder, customTextureManager.getCustomTextureIdMap(TextureStage.GBUFFERS_AND_SHADOW));
-
-				IrisSamplers.addRenderTargetSamplers(customTextureSamplerInterceptor, flippedAfterPrepareResolved, renderTargets, false, this);
-				IrisSamplers.addLevelSamplers(customTextureSamplerInterceptor, this, whitePixel, InputAvailability.of(true, true));
-				IrisSamplers.addNoiseSampler(customTextureSamplerInterceptor, customTextureManager.getNoiseTexture());
-
-				// Bind custom images as samplers (for texture() access to voxel_sampler, floodfill_sampler, etc.)
-				IrisSamplers.addCustomImages(customTextureSamplerInterceptor, customImages);
-				// Bind custom textures (PNG files from shader pack)
-				IrisSamplers.addCustomTextures(customTextureSamplerInterceptor, customTextureManager.getIrisCustomTextures());
-
-				// Only initialize these samplers if the shadow map renderer exists. Otherwise, this program shouldn't be used at all?
-				if (IrisSamplers.hasShadowSamplers(customTextureSamplerInterceptor)) {
-					recordSamplerUsage(IrisSamplers.addShadowSamplers(customTextureSamplerInterceptor, Objects.requireNonNull(shadowRenderTargets), null, true));
-				}
-
-				return builder.build();
-			};
-	        IntFunction<ProgramImages> createShadowTerrainImages = (programId) -> {
-				ProgramImages.Builder builder = ProgramImages.builder(programId);
-
-				IrisImages.addRenderTargetImages(builder, flippedAfterPrepareResolved, renderTargets);
-				// Bind custom images as image units (for imageLoad/imageStore - voxelization uses this in shadow pass)
-				IrisImages.addCustomImages(builder, customImages);
-
-				if (IrisImages.hasShadowImages(builder)) {
-					IrisImages.addShadowColorImages(builder, Objects.requireNonNull(shadowRenderTargets), null);
-				}
-
-				return builder.build();
-			};
+			IntFunction<ProgramSamplers> createTerrainSamplers = programId -> terrainSamplers(programId, flippedGbuffers);
+			IntFunction<ProgramImages> createTerrainImages = programId -> terrainImages(programId, flippedGbuffers);
+			IntFunction<ProgramSamplers> createShadowTerrainSamplers = programId -> terrainSamplers(programId, flippedAfterPrepareResolved);
+			IntFunction<ProgramImages> createShadowTerrainImages = programId -> terrainImages(programId, flippedAfterPrepareResolved);
 			final GlFramebuffer celeritasShadowFb = (shadowRenderTargets != null && shadowRenderer != null)
 				? shadowRenderTargets.createShadowFramebuffer(shadowRenderTargets.snapshot(), new int[] {0, 1})
 				: null;
@@ -798,6 +732,41 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 			}
 			throw failure;
 		}
+	}
+
+	private ProgramSamplers terrainSamplers(int programId, Supplier<ImmutableSet<Integer>> flipped) {
+		ProgramSamplers.Builder builder = IrisSamplers.terrainSamplerBuilder(programId);
+		ProgramSamplers.CustomTextureSamplerInterceptor customTextureSamplerInterceptor = ProgramSamplers.customTextureSamplerInterceptor(builder, customTextureManager.getCustomTextureIdMap(TextureStage.GBUFFERS_AND_SHADOW));
+
+		IrisSamplers.addRenderTargetSamplers(customTextureSamplerInterceptor, flipped, renderTargets, false, this);
+		IrisSamplers.addLevelSamplers(customTextureSamplerInterceptor, this, whitePixel, InputAvailability.of(true, true));
+		recordSamplerUsage(IrisSamplers.addWorldDepthSamplers(customTextureSamplerInterceptor, renderTargets));
+		IrisSamplers.addNoiseSampler(customTextureSamplerInterceptor, customTextureManager.getNoiseTexture());
+
+		// Bind custom images as samplers (for texture() access to voxel_sampler, floodfill_sampler, etc.)
+		IrisSamplers.addCustomImages(customTextureSamplerInterceptor, customImages);
+		// Bind custom textures (PNG files from shader pack)
+		IrisSamplers.addCustomTextures(customTextureSamplerInterceptor, customTextureManager.getIrisCustomTextures());
+
+		if (IrisSamplers.hasShadowSamplers(customTextureSamplerInterceptor)) {
+			recordSamplerUsage(IrisSamplers.addShadowSamplers(customTextureSamplerInterceptor, Objects.requireNonNull(shadowRenderTargets), null, true));
+		}
+
+		return builder.build();
+	}
+
+	private ProgramImages terrainImages(int programId, Supplier<ImmutableSet<Integer>> flipped) {
+		ProgramImages.Builder builder = ProgramImages.builder(programId);
+
+		IrisImages.addRenderTargetImages(builder, flipped, renderTargets);
+		// Bind custom images as image units (for imageLoad/imageStore - voxelization uses this in shadow pass)
+		IrisImages.addCustomImages(builder, customImages);
+
+		if (IrisImages.hasShadowImages(builder)) {
+			IrisImages.addShadowColorImages(builder, Objects.requireNonNull(shadowRenderTargets), null);
+		}
+
+		return builder.build();
 	}
 
 	private RenderTargets getRenderTargets() {
@@ -1313,9 +1282,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
 		IrisSamplers.addLevelSamplers(customTextureSamplerInterceptor, this, whitePixel, availability);
 
-		if (!shadow) {
-			recordSamplerUsage(IrisSamplers.addWorldDepthSamplers(customTextureSamplerInterceptor, renderTargets));
-		}
+		recordSamplerUsage(IrisSamplers.addWorldDepthSamplers(customTextureSamplerInterceptor, renderTargets));
 
 		IrisSamplers.addNoiseSampler(customTextureSamplerInterceptor, customTextureManager.getNoiseTexture());
 
@@ -1379,9 +1346,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 		}
 
 		IrisSamplers.addLevelSamplers(customTextureSamplerInterceptor, this, whitePixel, InputAvailability.of(hasTexture, hasLightmap));
-		if (!isShadowPass) {
-			recordSamplerUsage(IrisSamplers.addWorldDepthSamplers(customTextureSamplerInterceptor, renderTargets));
-		}
+		recordSamplerUsage(IrisSamplers.addWorldDepthSamplers(customTextureSamplerInterceptor, renderTargets));
 		IrisSamplers.addNoiseSampler(customTextureSamplerInterceptor, customTextureManager.getNoiseTexture());
 		IrisSamplers.addCustomImages(customTextureSamplerInterceptor, customImages);
 		IrisSamplers.addCustomTextures(customTextureSamplerInterceptor, customTextureManager.getIrisCustomTextures());
@@ -2127,6 +2092,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 		IrisSamplers.addRenderTargetSamplers(customTextureSamplerInterceptor, flipped, renderTargets, false, this);
 		IrisImages.addRenderTargetImages(builder, flipped, renderTargets);
 		IrisSamplers.addLevelSamplers(customTextureSamplerInterceptor, this, whitePixel, InputAvailability.of(true, true));
+		recordSamplerUsage(IrisSamplers.addWorldDepthSamplers(customTextureSamplerInterceptor, renderTargets));
 		IrisSamplers.addNoiseSampler(customTextureSamplerInterceptor, customTextureManager.getNoiseTexture());
 		IrisSamplers.addCustomImages(customTextureSamplerInterceptor, customImages);
 		IrisSamplers.addCustomTextures(customTextureSamplerInterceptor, customTextureManager.getIrisCustomTextures());
@@ -2491,9 +2457,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 		// while rendering the sky.
 		//
 		// A lot of dimension mods touch sky rendering, FabricSkyboxes injects at HEAD and cancels, etc.
-//		DimensionSpecialEffects.SkyType skyType = Minecraft.getMinecraft().theWorld.effects().skyType();
-
-		if (true/*skyType == DimensionSpecialEffects.SkyType.NORMAL*/) {
+		if (shouldRenderSkyDisc) {
 			profiler.startSection("iris_horizon");
             GLSMEnable.glDisable(GL11.GL_TEXTURE_2D);
 			GLSMDepthStencilAlpha.glDepthMask(false);

@@ -6,6 +6,7 @@ import com.gtnewhorizons.angelica.compat.etfuturum.EtFuturumCompat;
 import com.gtnewhorizons.angelica.compat.mojang.Camera;
 import com.gtnewhorizons.angelica.compat.mojang.GameModeUtil;
 import com.gtnewhorizons.angelica.render.CloudRenderer;
+import me.jellysquid.mods.sodium.client.gui.SodiumGameOptions;
 import net.coderbot.iris.gl.uniform.UniformHolder;
 import net.coderbot.iris.gl.uniform.UniformUpdateFrequency;
 import net.minecraft.block.Block;
@@ -58,6 +59,8 @@ public class IrisExclusiveUniforms {
 		}
 
 		//All Iris-exclusive uniforms (uniforms which do not exist in either OptiFine or ShadersMod) should be registered here.
+		uniforms.uniform1i(UniformUpdateFrequency.ONCE, "currentColorSpace", () -> 0);
+		uniforms.uniform1i(UniformUpdateFrequency.PER_FRAME, "textureFilteringMode", IrisExclusiveUniforms::getTextureFilteringMode);
 		uniforms.uniform1f(UniformUpdateFrequency.PER_FRAME, "thunderStrength", IrisExclusiveUniforms::getThunderStrength);
 		uniforms.uniform1f(UniformUpdateFrequency.PER_TICK, "currentPlayerHealth", IrisExclusiveUniforms::getCurrentHealth);
 		uniforms.uniform1f(UniformUpdateFrequency.PER_TICK, "maxPlayerHealth", IrisExclusiveUniforms::getMaxHealth);
@@ -92,6 +95,14 @@ public class IrisExclusiveUniforms {
 		uniforms.uniform3d(UniformUpdateFrequency.PER_FRAME, "playerBodyVector", IrisExclusiveUniforms::getPlayerBodyVector);
 		// Target the Elytra from EFR
 		uniforms.uniform1b(UniformUpdateFrequency.PER_TICK, "isElytraFlying", IrisExclusiveUniforms::isElytraFlying);
+	}
+
+	private static int getTextureFilteringMode() {
+		return switch (SodiumGameOptions.effectiveTextureFilterMode()) {
+			case NONE -> 0;
+			case RGSS -> 1;
+			case ANISOTROPIC, RGSS_ANISOTROPIC -> 2;
+		};
 	}
 
 	private static float getCloudTime() {

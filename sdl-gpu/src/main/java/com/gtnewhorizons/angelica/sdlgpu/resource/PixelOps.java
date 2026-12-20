@@ -3,8 +3,6 @@ package com.gtnewhorizons.angelica.sdlgpu.resource;
 import com.gtnewhorizons.angelica.glsm.GLTypes;
 import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
 import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL12;
-import org.lwjgl.opengl.GL30;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
@@ -122,20 +120,6 @@ public final class PixelOps {
         };
     }
 
-    public static int glPixelSize(int format, int type) {
-        final int packed = GLTypes.packedTexelBytes(type);
-        if (packed != 0) return packed;
-        final int components = switch (format) {
-            case GL11.GL_RED, GL11.GL_GREEN, GL11.GL_BLUE, GL11.GL_ALPHA, GL11.GL_LUMINANCE,
-                 GL30.GL_RED_INTEGER, GL30.GL_GREEN_INTEGER, GL30.GL_BLUE_INTEGER, GL30.GL_ALPHA_INTEGER,
-                 GL11.GL_DEPTH_COMPONENT, GL11.GL_STENCIL_INDEX -> 1;
-            case GL11.GL_LUMINANCE_ALPHA, GL30.GL_RG, GL30.GL_RG_INTEGER -> 2;
-            case GL11.GL_RGB, GL12.GL_BGR, GL30.GL_RGB_INTEGER, GL30.GL_BGR_INTEGER -> 3;
-            default -> 4;
-        };
-        return components * GLTypes.sizeBytes(type);
-    }
-
     public static int alignedRowStride(int rowPixels, int pixelBytes, int alignment) {
         final int unaligned = rowPixels * pixelBytes;
         final int align = Math.max(1, alignment);
@@ -230,94 +214,39 @@ public final class PixelOps {
         };
     }
 
-    public static ByteBuffer swapRedBlueCopy(ByteBuffer src, int width, int height) {
-        final int pixelCount = width * height;
-        final ByteBuffer dst = MemoryUtil.memAlloc(pixelCount * 4);
-        final int srcPos = src.position();
-        for (int i = 0; i < pixelCount; i++) {
-            final int o = i * 4;
-            final byte c0 = src.get(srcPos + o);
-            final byte c1 = src.get(srcPos + o + 1);
-            final byte c2 = src.get(srcPos + o + 2);
-            final byte c3 = src.get(srcPos + o + 3);
-            dst.put(c2).put(c1).put(c0).put(c3);
-        }
-        dst.flip();
-        return dst;
-    }
-
-    public static void swapRedBlueIfNeeded(ByteBuffer pixels, int width, int height, boolean swap) {
-        if (!swap) return;
-        final int pos = pixels.position();
-        final int pixelCount = width * height;
-        for (int i = 0; i < pixelCount; i++) {
-            final int offset = pos + i * 4;
-            final byte r = pixels.get(offset);
-            final byte b = pixels.get(offset + 2);
-            pixels.put(offset, b);
-            pixels.put(offset + 2, r);
-        }
-        pixels.position(pos);
-    }
-
     public static ByteBuffer prepareUploadBuffer(int format, int type, int dstSdlFormat, ByteBuffer src, int width, int height) {
         if (src == null) return null;
-        if (dstSdlFormat == SDL_GPU_TEXTUREFORMAT_R10G10B10A2_UNORM) return prepareRgb10A2Upload(format, type, src, width, height);
-        final boolean storageBgra = isBgraSdlFormat(dstSdlFormat);
         final ByteBuffer expanded = expandToRGBA(format, src, width, height);
-        if (expanded != null) {
-            swapRedBlueIfNeeded(expanded, width, height, storageBgra);
-            return expanded;
-        }
-        final boolean sourceBgra = (format == GL12.GL_BGRA);
-        if (sourceBgra != storageBgra) {
-            return swapRedBlueCopy(src, width, height);
-        }
-        return src;
+        if (expanded == null) return PixelPack.convertForUpload(format, type, dstSdlFormat, src, width, height);
+        final ByteBuffer converted = PixelPack.convertForUpload(GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, dstSdlFormat, expanded, width, height);
+        if (converted != expanded) MemoryUtil.memFree(expanded);
+        return converted;
     }
 
-    private static ByteBuffer prepareRgb10A2Upload(int format, int type, ByteBuffer src, int width, int height) {
-        if (format == GL11.GL_RGBA && type == GL12.GL_UNSIGNED_INT_2_10_10_10_REV) return src;
-        if ((format == GL11.GL_RGBA || format == GL12.GL_BGRA) && type == GL11.GL_UNSIGNED_BYTE) {
-            final int pixelCount = width * height;
-            final ByteBuffer dst = MemoryUtil.memAlloc(pixelCount * 4);
-            final int srcPos = src.position();
-            final int rOff = format == GL12.GL_BGRA ? 2 : 0;
-            final int bOff = 2 - rOff;
-            for (int i = 0; i < pixelCount; i++) {
-                final int o = i * 4;
-                final int r = src.get(srcPos + o + rOff) & 0xFF;
-                final int g = src.get(srcPos + o + 1) & 0xFF;
-                final int b = src.get(srcPos + o + bOff) & 0xFF;
-                final int a = src.get(srcPos + o + 3) & 0xFF;
-                dst.putInt(o, unorm8ToBits(r, 1023) | unorm8ToBits(g, 1023) << 10 | unorm8ToBits(b, 1023) << 20 | unorm8ToBits(a, 3) << 30);
-            }
-            dst.position(0).limit(pixelCount * 4);
-            return dst;
-        }
-        throw new UnsupportedOperationException("GL_RGB10_A2 upload from format 0x" + Integer.toHexString(format) + " type 0x" + Integer.toHexString(type) + " is not supported on SDL-GPU");
+    private static int unpackRowStride(int width, int pixelBytes, ContextState.PixelStoreState ps) {
+        return alignedRowStride(ps.unpackRowLength > 0 ? ps.unpackRowLength : width, pixelBytes, ps.unpackAlignment);
     }
 
-    private static int unorm8ToBits(int v, int max) {
-        return (v * max + 127) / 255;
+    public static int unpackedBytes(int width, int height, int format, int type, ContextState.PixelStoreState ps) {
+        if (width <= 0 || height <= 0) return 0;
+        final int pixelBytes = GLTypes.pixelBytes(format, type);
+        final int stride = unpackRowStride(width, pixelBytes, ps);
+        return (ps.unpackSkipRows + height - 1) * stride + (ps.unpackSkipPixels + width) * pixelBytes;
     }
 
     public static ByteBuffer applyUnpackPixelStore(ByteBuffer src, int width, int height, int format, int type, ContextState.PixelStoreState ps) {
-        if (src == null || ps == null || ps.isDefault()) return src;
-        final int pixelBytes = glPixelSize(format, type);
-        if (pixelBytes <= 0) return src;
-        final int srcStride = alignedRowStride(ps.unpackRowLength > 0 ? ps.unpackRowLength : width, pixelBytes, ps.unpackAlignment);
+        if (src == null || ps == null) return src;
+        final int pixelBytes = GLTypes.pixelBytes(format, type);
+        final int srcStride = unpackRowStride(width, pixelBytes, ps);
         final int dstStride = width * pixelBytes;
+        if (srcStride == dstStride && ps.unpackSkipRows == 0 && ps.unpackSkipPixels == 0) return src;
         final int totalDst = dstStride * height;
         final ByteBuffer dst = MemoryUtil.memAlloc(totalDst);
         final int basePos = src.position()
             + ps.unpackSkipRows * srcStride
             + ps.unpackSkipPixels * pixelBytes;
         for (int row = 0; row < height; row++) {
-            final int srcRowPos = basePos + row * srcStride;
-            for (int b = 0; b < dstStride; b++) {
-                dst.put(row * dstStride + b, src.get(srcRowPos + b));
-            }
+            dst.put(row * dstStride, src, basePos + row * srcStride, dstStride);
         }
         dst.position(0).limit(totalDst);
         return dst;
