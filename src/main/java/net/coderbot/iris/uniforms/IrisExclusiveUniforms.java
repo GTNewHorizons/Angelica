@@ -1,24 +1,26 @@
 package net.coderbot.iris.uniforms;
 
+import com.gtnewhorizons.angelica.api.terrain.TerrainRendering;
 import com.gtnewhorizons.angelica.compat.etfuturum.EndFlashCompat;
 import com.gtnewhorizons.angelica.compat.etfuturum.EtFuturumCompat;
 import com.gtnewhorizons.angelica.compat.mojang.Camera;
 import com.gtnewhorizons.angelica.compat.mojang.GameModeUtil;
 import com.gtnewhorizons.angelica.render.CloudRenderer;
-import it.unimi.dsi.fastutil.ints.Int2IntMap;
-import it.unimi.dsi.fastutil.objects.Reference2ObjectMap;
-import net.coderbot.iris.block_rendering.BlockMaterialMapping;
-import net.coderbot.iris.block_rendering.BlockRenderingSettings;
 import net.coderbot.iris.gl.uniform.UniformHolder;
 import net.coderbot.iris.gl.uniform.UniformUpdateFrequency;
 import net.minecraft.block.Block;
+import net.minecraft.block.material.Material;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.WorldClient;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.IEntityMultiPart;
+import net.minecraft.entity.boss.IBossDisplayData;
 import net.minecraft.entity.effect.EntityLightningBolt;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.MovingObjectPosition;
+import net.minecraft.world.WorldProvider;
+import net.minecraft.world.WorldProviderEnd;
 import org.joml.Math;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
@@ -29,7 +31,6 @@ import java.util.List;
 
 public class IrisExclusiveUniforms {
 	// Reusable vectors to avoid allocations every frame
-	private static final Vector3d eyePositionCache = new Vector3d();
 	private static final Vector3d relativeEyePositionCache = new Vector3d();
 	private static final Vector3d playerLookCache = new Vector3d();
 	private static final Vector3d playerBodyCache = new Vector3d();
@@ -41,6 +42,11 @@ public class IrisExclusiveUniforms {
 
 	private static int cachedSelectedFrame = -1;
 	private static int cachedSelectedBlockId;
+
+	private static long cachedDragonTick = -1L;
+	private static boolean cachedDragonLoaded;
+
+	private static final float MAX_AIR = 300.0F;
 
 	public static void addIrisExclusiveUniforms(UniformHolder uniforms, FrameUpdateNotifier updateNotifier) {
 		WorldInfoUniforms.addWorldInfoUniforms(uniforms);
@@ -69,6 +75,8 @@ public class IrisExclusiveUniforms {
 		uniforms.uniform1f(UniformUpdateFrequency.PER_TICK, "endFlashIntensity", endFlashStorage::getCurrentEndFlash);
 		uniforms.uniform1f(UniformUpdateFrequency.PER_TICK, "previousEndFlashIntensity", endFlashStorage::getLastEndFlash);
 		uniforms.uniform1b(UniformUpdateFrequency.PER_TICK, "feetInWater", IrisExclusiveUniforms::isFeetInWater);
+		uniforms.uniform1b(UniformUpdateFrequency.ONCE, "inSwimmingAnimation", () -> false);
+		uniforms.uniform1b(UniformUpdateFrequency.PER_TICK, "heavyFog", IrisExclusiveUniforms::isHeavyFog);
 		uniforms.uniform1b(UniformUpdateFrequency.PER_TICK, "isRiding", IrisExclusiveUniforms::isRiding);
 		uniforms.uniform1b(UniformUpdateFrequency.PER_TICK, "vehicleInWater", IrisExclusiveUniforms::isVehicleInWater);
 		uniforms.uniform1i(UniformUpdateFrequency.PER_TICK, "vehicleId", IrisExclusiveUniforms::getVehicleId);
@@ -97,7 +105,7 @@ public class IrisExclusiveUniforms {
 
 	private static float getThunderStrength() {
 		// Note: Ensure this is in the range of 0 to 1 - some custom servers send out of range values.
-		return Math.clamp(0.0F, 1.0F, Minecraft.getMinecraft().theWorld.thunderingStrength);
+		return Math.clamp(0.0F, 1.0F, Minecraft.getMinecraft().theWorld.getWeightedThunderStrength(CapturedRenderingState.INSTANCE.getTickDelta()));
 	}
 
 	private static float getCurrentHealth() {
@@ -121,7 +129,7 @@ public class IrisExclusiveUniforms {
 			return -1;
 		}
 
-		return (float) Minecraft.getMinecraft().thePlayer.getAir() / (float) Minecraft.getMinecraft().thePlayer.getAir();
+		return Minecraft.getMinecraft().thePlayer.getAir() / MAX_AIR;
 	}
 
 	private static float getMaxAir() {
@@ -129,8 +137,7 @@ public class IrisExclusiveUniforms {
 			return -1;
 		}
 
-//		return Minecraft.getMinecraft().thePlayer.getMaxAirSupply();
-		return 300.0F;
+		return MAX_AIR;
 	}
 
 	private static float getMaxHealth() {
@@ -151,14 +158,11 @@ public class IrisExclusiveUniforms {
 	}
 
 	private static Vector3d getEyePosition() {
-        final EntityLivingBase eye = Minecraft.getMinecraft().renderViewEntity;
-        return eyePositionCache.set(eye.posX, eye.posY + eye.getEyeHeight(), eye.posZ);
+		return Camera.INSTANCE.getEntityPos();
 	}
 
 	private static Vector3d getRelativeEyePosition() {
-		final Vector3dc cameraPos = CameraUniforms.getUnshiftedCameraPosition();
-		final Vector3d eyePos = getEyePosition();
-		return relativeEyePositionCache.set(eyePos).sub(cameraPos);
+		return relativeEyePositionCache.set(CameraUniforms.getUnshiftedCameraPosition()).sub(getEyePosition());
 	}
 
 	private static Vector4f getLightningBoltPosition() {
@@ -195,7 +199,31 @@ public class IrisExclusiveUniforms {
 
 	private static boolean isFeetInWater() {
 		final EntityPlayer player = Minecraft.getMinecraft().thePlayer;
-		return player != null && player.isInWater();
+		return player != null && isInShallowWater(player);
+	}
+
+	private static boolean isInShallowWater(Entity entity) {
+		return entity.isInWater() && !entity.isInsideOfMaterial(Material.water);
+	}
+
+	private static boolean isHeavyFog() {
+		final WorldClient level = Minecraft.getMinecraft().theWorld;
+		if (level == null || !(level.provider instanceof WorldProviderEnd)) return false;
+		final long tick = level.getTotalWorldTime();
+		if (tick != cachedDragonTick) {
+			cachedDragonTick = tick;
+			cachedDragonLoaded = isDragonLoaded(level.loadedEntityList);
+		}
+		return cachedDragonLoaded;
+	}
+
+	// Not instanceof EntityDragon: Hardcore Ender Expansion's dragon does not extend it.
+	private static boolean isDragonLoaded(List<Entity> entities) {
+		for (int i = 0, n = entities.size(); i < n; i++) {
+			final Entity entity = entities.get(i);
+			if (entity instanceof IBossDisplayData && entity instanceof IEntityMultiPart) return true;
+		}
+		return false;
 	}
 
 	private static boolean isElytraFlying() {
@@ -209,7 +237,7 @@ public class IrisExclusiveUniforms {
 
 	private static boolean isVehicleInWater() {
 		final EntityPlayer player = Minecraft.getMinecraft().thePlayer;
-		return player != null && player.ridingEntity != null && player.ridingEntity.isInWater();
+		return player != null && player.ridingEntity != null && isInShallowWater(player.ridingEntity);
 	}
 
 	private static int getVehicleId() {
@@ -234,9 +262,8 @@ public class IrisExclusiveUniforms {
 		final double vx = v.prevPosX + (v.posX - v.prevPosX) * delta;
 		final double vy = v.prevPosY + (v.posY - v.prevPosY) * delta;
 		final double vz = v.prevPosZ + (v.posZ - v.prevPosZ) * delta;
-		// Match Angelica's relativeEyePosition convention (entity - camera).
 		final Vector3dc cam = CameraUniforms.getUnshiftedCameraPosition();
-		return relativeVehiclePositionCache.set(vx - cam.x(), vy - cam.y(), vz - cam.z());
+		return relativeVehiclePositionCache.set(cam.x() - vx, cam.y() - vy, cam.z() - vz);
 	}
 
 	private static float getCurrentArmor() {
@@ -293,18 +320,8 @@ public class IrisExclusiveUniforms {
 			cachedSelectedBlockId = 0;
 			return;
 		}
-		final Reference2ObjectMap<Block, Int2IntMap> blockMetaMatches = BlockRenderingSettings.INSTANCE.getBlockMetaMatches();
-		if (blockMetaMatches == null) {
-			cachedSelectedBlockId = 0;
-			return;
-		}
-		final Int2IntMap metaMap = blockMetaMatches.get(block);
-		if (metaMap == null) {
-			cachedSelectedBlockId = 0;
-			return;
-		}
 		final int meta = mc.theWorld.getBlockMetadata(hit.blockX, hit.blockY, hit.blockZ);
-		cachedSelectedBlockId = Math.max(BlockMaterialMapping.resolveId(metaMap, meta), 0);
+		cachedSelectedBlockId = TerrainRendering.getBlockMaterialId(mc.theWorld, block, meta, hit.blockX, hit.blockY, hit.blockZ);
 	}
 
 	private static int getCurrentSelectedBlockId() {
@@ -322,6 +339,16 @@ public class IrisExclusiveUniforms {
 		return (level != null && level.provider != null) ? level.provider.getHeight() : 256;
 	}
 
+	private static int logicalHeight() {
+		final WorldClient level = Minecraft.getMinecraft().theWorld;
+		return (level != null && level.provider != null) ? logicalHeight(level.provider) : 256;
+	}
+
+	// Forge's getActualHeight() is 128 for every dimension without a sky, the End included.
+	private static int logicalHeight(WorldProvider provider) {
+		return provider instanceof WorldProviderEnd ? provider.getHeight() : provider.getActualHeight();
+	}
+
 	public static class WorldInfoUniforms {
 		public static void addWorldInfoUniforms(UniformHolder uniforms) {
 			uniforms.uniform1i(UniformUpdateFrequency.PER_FRAME, "bedrockLevel", () -> 0);
@@ -334,11 +361,11 @@ public class IrisExclusiveUniforms {
                 }
             });
 			uniforms.uniform1i(UniformUpdateFrequency.PER_FRAME, "heightLimit", IrisExclusiveUniforms::worldHeight);
-			uniforms.uniform1i(UniformUpdateFrequency.PER_FRAME, "logicalHeightLimit", IrisExclusiveUniforms::worldHeight);
+			uniforms.uniform1i(UniformUpdateFrequency.PER_FRAME, "logicalHeightLimit", IrisExclusiveUniforms::logicalHeight);
 			uniforms.uniform1b(UniformUpdateFrequency.PER_FRAME, "hasCeiling", () -> {
                 final WorldClient level = Minecraft.getMinecraft().theWorld;
 				if (level != null && level.provider != null) {
-					return level.provider.hasNoSky;
+					return level.provider.hasNoSky && logicalHeight(level.provider) < level.provider.getHeight();
 				} else {
 					return false;
 				}

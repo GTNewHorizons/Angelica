@@ -3,6 +3,7 @@ package com.gtnewhorizons.angelica.mixins.early.angelica;
 import com.gtnewhorizons.angelica.compat.mojang.Camera;
 import com.gtnewhorizons.angelica.experimental.surround.Surround;
 import com.gtnewhorizons.angelica.mixins.interfaces.EntityRendererAccessor;
+import com.gtnewhorizons.angelica.render.LavaFog;
 import com.gtnewhorizons.angelica.rendering.RenderingState;
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import jss.notfine.core.Settings;
@@ -64,6 +65,16 @@ public abstract class MixinEntityRenderer implements EntityRendererAccessor {
     private float captureFov(float fov) {
         RenderingState.INSTANCE.setFov(fov);
         return fov;
+    }
+
+    @Inject(method = "setupFog", at = @At("HEAD"))
+    private void angelica$restoreFogDistances(int startCoords, float partialTicks, CallbackInfo ci) {
+        LavaFog.restoreDistances();
+    }
+
+    @Inject(method = "setupFog", at = @At(value = "INVOKE", target = "Lorg/lwjgl/opengl/GL11;glFogf(IF)V", ordinal = 11, shift = At.Shift.AFTER, remap = false))
+    private void angelica$modernLavaFog(int startCoords, float partialTicks, CallbackInfo ci) {
+        LavaFog.apply(Minecraft.getMinecraft().renderViewEntity);
     }
 
     @ModifyConstant(method = "hurtCameraEffect", constant = @Constant(floatValue = 14.0F))

@@ -14,7 +14,6 @@ import net.coderbot.iris.shaderpack.StringPair;
 import net.coderbot.iris.texture.format.TextureFormat;
 import net.coderbot.iris.texture.format.TextureFormatLoader;
 import net.coderbot.iris.uniforms.VanillaBiomeList;
-import net.minecraft.world.biome.BiomeGenBase;
 import com.gtnewhorizons.angelica.glsm.GLSMQueries;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
 import com.gtnewhorizons.angelica.glsm.backend.BackendManager;
@@ -26,6 +25,7 @@ import org.lwjgl.opengl.GL30;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -325,40 +325,13 @@ public class StandardMacros {
 
 	/**
 	 * Returns vanilla biome ID defines for use in shaders.
-	 * Generates #define BIOME_<BIOME_NAME> <biomeID> for all vanilla biomes.
+	 * Generates #define BIOME_<BIOME_NAME> <biomeID> for the 1.7.10 and modern names of all vanilla biomes.
 	 *
 	 * @return Map of vanilla biome defines and their IDs
 	 */
 	public static Map<String, String> getVanillaBiomeDefines() {
-		final Map<String, String> defines = new HashMap<>();
-
-		for (VanillaBiomeList.BiomeEntry entry : VanillaBiomeList.getVanillaBiomes()) {
-			if (entry.biome != null) {
-				defines.put("BIOME_" + entry.name, String.valueOf(entry.biome.biomeID));
-			}
-		}
-
-		// Modern biome name aliases - map modern names to 1.7.10 equivalents(ish)
-		addModernBiomeAlias(defines, "SWAMP", BiomeGenBase.swampland);
-		addModernBiomeAlias(defines, "SWAMP_HILLS", BiomeGenBase.swampland); // No hills variant in 1.7.10
-
-		// Modern biomes that don't exist in 1.7.10 - add dummy IDs that will never match
-		// This allows shader expressions to parse without errors while always evaluating to false/0
-		// Using negative IDs to avoid conflicts with actual biome IDs
-		defines.put("BIOME_NETHER_WASTES", "-1000");
-		defines.put("BIOME_SOUL_SAND_VALLEY", "-1001");
-		defines.put("BIOME_CRIMSON_FOREST", "-1002");
-		defines.put("BIOME_WARPED_FOREST", "-1003");
-		defines.put("BIOME_BASALT_DELTAS", "-1004");
-		defines.put("BIOME_LUSH_CAVES", "-1005");
-		defines.put("BIOME_PALE_GARDEN", "-1006");
-
+		final Map<String, String> defines = new LinkedHashMap<>();
+		VanillaBiomeList.getIdsByName().forEach((name, id) -> defines.put("BIOME_" + name, String.valueOf(id)));
 		return defines;
-	}
-
-	private static void addModernBiomeAlias(Map<String, String> defines, String modernName, BiomeGenBase biome) {
-		if (biome != null) {
-			defines.put("BIOME_" + modernName, String.valueOf(biome.biomeID));
-		}
 	}
 }

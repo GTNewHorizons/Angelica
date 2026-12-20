@@ -7,6 +7,7 @@ import com.gtnewhorizons.angelica.glsm.states.BlendState;
 import com.gtnewhorizons.angelica.glsm.texture.TextureInfo;
 import com.gtnewhorizons.angelica.glsm.texture.TextureInfoCache;
 import com.gtnewhorizons.angelica.client.rendering.TextureTracker;
+import com.gtnewhorizons.angelica.compat.mojang.GameModeUtil;
 import com.gtnewhorizons.angelica.mixins.interfaces.EntityRendererAccessor;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.compat.dh.DHCompat;
@@ -22,6 +23,7 @@ import net.coderbot.iris.uniforms.transforms.SmoothedFloat;
 import net.coderbot.iris.uniforms.transforms.SmoothedVec2f;
 import net.minecraft.block.material.Material;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.ActiveRenderInfo;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.client.renderer.texture.TextureMap;
 import net.minecraft.entity.Entity;
@@ -49,6 +51,9 @@ public final class CommonUniforms {
 	private static final Vector2i scratch2i = new Vector2i();
 	private static final Vector4i scratch4i = new Vector4i();
 
+	private static int cachedEyeFluidFrame = -1;
+	private static int cachedEyeFluid;
+
 	private CommonUniforms() {
 		// no construction allowed
 	}
@@ -58,7 +63,7 @@ public final class CommonUniforms {
         ViewportUniforms.addViewportUniforms(uniforms);
         WorldTimeUniforms.addWorldTimeUniforms(uniforms);
         SystemTimeUniforms.addSystemTimeUniforms(uniforms);
-		BiomeUniforms.addBiomeUniforms(uniforms);
+		BiomeUniforms.addBiomeUniforms(uniforms, idMap.hasLegacySection());
         new CelestialUniforms(directives.getSunPathRotation()).addCelestialUniforms(uniforms);
         IrisExclusiveUniforms.addIrisExclusiveUniforms(uniforms, updateNotifier);
         IdMapUniforms.addIdMapUniforms(updateNotifier, uniforms, idMap, directives.isOldHandLight());
@@ -269,14 +274,19 @@ public final class CommonUniforms {
 	}
 
 	static int isEyeInWater() {
-        if (client.gameSettings.thirdPersonView == 0 && !client.renderViewEntity.isPlayerSleeping()) {
-            if (client.thePlayer.isInsideOfMaterial(Material.water))
-			return 1;
-            else if (client.thePlayer.isInsideOfMaterial(Material.lava))
-			return 2;
-        }
-			return 0;
+		final int frame = SystemTimeUniforms.COUNTER.getAsInt();
+		if (frame != cachedEyeFluidFrame) {
+			cachedEyeFluidFrame = frame;
+			cachedEyeFluid = getEyeFluid();
 		}
+		return cachedEyeFluid;
+	}
+
+	private static int getEyeFluid() {
+		final Material material = ActiveRenderInfo.getBlockAtEntityViewpoint(client.theWorld, client.renderViewEntity, CapturedRenderingState.INSTANCE.getTickDelta()).getMaterial();
+		if (material == Material.water) return 1;
+		return material == Material.lava && !GameModeUtil.isSpectator() ? 2 : 0;
+	}
 
 	static {
 		GbufferPrograms.init();

@@ -6,6 +6,7 @@ import com.google.common.collect.ImmutableSet;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntList;
 import net.coderbot.iris.shaderpack.OptionalBoolean;
+import net.coderbot.iris.shaderpack.PackShadowDirectives;
 import net.coderbot.iris.shaderpack.include.AbsolutePackPath;
 import net.coderbot.iris.shaderpack.option.values.OptionValues;
 import net.coderbot.iris.shaderpack.parsing.ParsedString;
@@ -89,35 +90,27 @@ public final class OptionAnnotatedSource {
 	// TODO: Use an immutable list type
 	private final ImmutableMap<String, IntList> booleanDefineReferences;
 
-	private static final ImmutableSet<String> VALID_CONST_OPTION_NAMES = ImmutableSet.of(
+	private static final ImmutableSet<String> VALID_CONST_OPTION_NAMES;
+
+	static {
+		final ImmutableSet.Builder<String> names = ImmutableSet.<String>builder().add(
 			"shadowMapResolution",
 			"shadowDistance",
+			"voxelDistance",
 			"shadowDistanceRenderMul",
 			"entityShadowDistanceMul",
 			"shadowIntervalSize",
 			"generateShadowMipmap",
 			"generateShadowColorMipmap",
 			"shadowHardwareFiltering",
-			"shadowHardwareFiltering0",
-			"shadowHardwareFiltering1",
 			"shadowtex0Mipmap",
 			"shadowtexMipmap",
 			"shadowtex1Mipmap",
-			"shadowcolor0Mipmap",
-			"shadowColor0Mipmap",
-			"shadowcolor1Mipmap",
-			"shadowColor1Mipmap",
 			"shadowtex0Nearest",
 			"shadowtexNearest",
 			"shadow0MinMagNearest",
 			"shadowtex1Nearest",
 			"shadow1MinMagNearest",
-			"shadowcolor0Nearest",
-			"shadowColor0Nearest",
-			"shadowColor0MinMagNearest",
-			"shadowcolor1Nearest",
-			"shadowColor1Nearest",
-			"shadowColor1MinMagNearest",
 			"wetnessHalflife",
 			"drynessHalflife",
 			"eyeBrightnessHalflife",
@@ -125,8 +118,17 @@ public final class OptionAnnotatedSource {
 			"sunPathRotation",
 			"ambientOcclusionLevel",
 			"superSamplingLevel",
-			"noiseTextureResolution"
-	);
+			"noiseTextureResolution");
+
+		for (int i = 0; i < PackShadowDirectives.MAX_SHADOW_COLOR_BUFFERS_IRIS; i++) {
+			for (String buffer : new String[] { "shadowcolor" + i, "shadowColor" + i }) {
+				names.add(buffer + "Mipmap", buffer + "Nearest", buffer + "MinMagNearest");
+			}
+			names.add("shadowHardwareFiltering" + i);
+		}
+
+		VALID_CONST_OPTION_NAMES = names.build();
+	}
 
 	public OptionAnnotatedSource(final String source) {
 		// Match any valid newline sequence
