@@ -375,8 +375,7 @@ public final class GlslVulkanPreprocess {
             case "image3D", "iimage3D", "uimage3D" -> "3D";
             default -> null;
         };
-        if (dim == null) return null;
-        return typeText.charAt(0) == 'i' ? "itexture" + dim : typeText.charAt(0) == 'u' ? "utexture" + dim : "texture" + dim;
+        return dim == null ? null : typeText.replace("image", "texture");
     }
 
     private static @Nullable String separateTextureType(String typeText) {

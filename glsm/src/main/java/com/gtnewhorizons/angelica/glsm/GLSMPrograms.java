@@ -178,10 +178,11 @@ public final class GLSMPrograms {
             ProgramBinaryCache.markRetrievable(program);
         }
         RENDER_BACKEND.linkProgram(program);
-        if (ShaderManager.isEnabled() && RENDER_BACKEND.getProgrami(program, GL20.GL_LINK_STATUS) == GL11.GL_FALSE) {
+        if (RENDER_BACKEND.getProgrami(program, GL20.GL_LINK_STATUS) == GL11.GL_TRUE) {
+            CompatUniformManager.onLinkProgram(program);
+        } else if (ShaderManager.isEnabled()) {
             LOGGER.warn("Program {} failed to link: {}", program, RENDER_BACKEND.getProgramInfoLog(program));
         }
-        CompatUniformManager.onLinkProgram(program);
     }
 
     public static void glProgramParameteri(int program, int pname, int value) {

@@ -1,5 +1,6 @@
 package me.jellysquid.mods.sodium.client.gui.options.control.element;
 
+import lombok.Getter;
 import me.jellysquid.mods.sodium.client.gui.options.Option;
 import me.jellysquid.mods.sodium.client.gui.options.control.ControlElement;
 import me.jellysquid.mods.sodium.client.gui.options.control.ControlValueFormatter;
@@ -68,10 +69,10 @@ public class SodiumControlElementFactory implements ControlElementFactory {
         }
     }
 
-    private static class SliderControlElement extends SodiumControlElement<Integer> {
+    public static final class SliderControlElement extends SodiumControlElement<Integer> {
         private static final int THUMB_WIDTH = 2, TRACK_HEIGHT = 1;
 
-        private final Rect2i sliderBounds;
+        @Getter private final Rect2i sliderBounds;
         private final ControlValueFormatter formatter;
 
         private final int min;

@@ -60,6 +60,9 @@ class AttributeTransformer {
 
 		if (parameters.type == ShaderType.VERTEX) {
 			mapCoreProfileInputs(transformer, declaredInterface);
+			if (transformer.containsCall("mc_chunkFade")) {
+				transformer.injectVariable("const float mc_chunkFade = -1.0;");
+			}
 
 			if (!particleVertex && !weatherVertex) {
 				if (lineVertex) {

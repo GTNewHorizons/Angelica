@@ -27,6 +27,7 @@ public final class SpirvPatcher {
     private SpirvPatcher() {}
 
     public static <M> M remap(ByteBuffer spirv, BindingPolicy<M> policy, int glShaderType) {
+        keepFunctionSignaturesInNames(spirv.asIntBuffer());
         final BindingAssignment<M> assignment = SpirvReflector.withSpvc(spirv, null,
             (compiler, resources, stack) -> policy.assign(compiler, resources, stack, glShaderType));
         if (assignment == null) return policy.emptyMap();
@@ -34,6 +35,20 @@ public final class SpirvPatcher {
             patchSpirvDecorations(spirv.asIntBuffer(), assignment.newSet(), assignment.newBinding());
         }
         return assignment.map();
+    }
+
+    // SPIRV-Cross cuts a name at '(' and, for Metal (MoltenVK included), lets a function called bias or level hide the sample option
+    private static void keepFunctionSignaturesInNames(IntBuffer words) {
+        for (int i = SPIRV_HEADER_WORDS; i < words.limit(); i = nextInstruction(words, i)) {
+            if ((words.get(i) & 0xFFFF) != Spv.SpvOpName) continue;
+            for (int w = i + 2; w < nextInstruction(words, i); w++) {
+                int chars = words.get(w);
+                for (int shift = 0; shift < Integer.SIZE; shift += Byte.SIZE) {
+                    if ((chars >>> shift & 0xFF) == '(') chars ^= ('(' ^ '_') << shift;
+                }
+                words.put(w, chars);
+            }
+        }
     }
 
     private static void patchSpirvDecorations(IntBuffer words, Int2IntOpenHashMap idToNewSet, Int2IntOpenHashMap idToNewBinding) {

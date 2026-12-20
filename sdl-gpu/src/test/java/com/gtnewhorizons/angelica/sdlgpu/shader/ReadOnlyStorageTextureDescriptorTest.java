@@ -92,6 +92,12 @@ class ReadOnlyStorageTextureDescriptorTest {
     }
 
     @Test
+    void readOnlyFloatImageBecomesFloatTexture() {
+        final String out = preprocess("#version 460 core\nlayout(rgba8) readonly uniform image2D ripples;\nlayout(location = 0) out vec4 fragColor;\nvoid main() { fragColor = imageLoad(ripples, ivec2(0)); }", GL20.GL_FRAGMENT_SHADER);
+        assertTrue(out.contains("uniform texture2D ripples"), out);
+    }
+
+    @Test
     void extensionIsAnchoredToTheRealVersionDirectiveNotACommentMentioningIt() {
         final String source = "// ported, bumped #version to 150\n" + FRAGMENT_READONLY_IMAGE;
         final String out = preprocess(source, GL20.GL_FRAGMENT_SHADER);

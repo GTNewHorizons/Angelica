@@ -20,6 +20,7 @@ import net.coderbot.iris.gl.program.ProgramBuilder;
 import net.coderbot.iris.gl.program.ProgramSamplers;
 import net.coderbot.iris.gl.program.ProgramUniforms;
 import net.coderbot.iris.gl.sampler.SamplerLimits;
+import net.coderbot.iris.gl.shader.ShaderCompileException;
 import net.coderbot.iris.gl.state.FogMode;
 import net.coderbot.iris.gl.texture.TextureAccess;
 import net.coderbot.iris.pipeline.PatchedShaderPrinter;
@@ -108,7 +109,7 @@ public class FinalPassRenderer {
 			final Pass pass = new Pass();
 			final ProgramDirectives directives = source.getDirectives();
 
-			final Map<PatchShaderType, String> transformed = getTransformed(source, precomputedTransformFuture, stageName);
+			final Map<PatchShaderType, String> transformed = getTransformed(source, precomputedTransformFuture);
 			pass.program = createProgramFromTransformed(source, transformed, flippedBuffers, flippedAtLeastOnce, context.shadowTargetsSupplier());
 			pass.computes = createComputes(pack.getFinalCompute(), flippedBuffers, flippedAtLeastOnce, context.shadowTargetsSupplier());
 			pass.stageReadsFromAlt = flippedBuffers;
@@ -163,7 +164,7 @@ public class FinalPassRenderer {
 		GLSMFramebuffer.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, 0);
 	}
 
-	private Map<PatchShaderType, String> getTransformed(ProgramSource source, CompletableFuture<Map<PatchShaderType, String>> precomputedTransformFuture, String stageName) {
+	private Map<PatchShaderType, String> getTransformed(ProgramSource source, CompletableFuture<Map<PatchShaderType, String>> precomputedTransformFuture) {
 		if (precomputedTransformFuture != null) {
 			try {
 				final Map<PatchShaderType, String> result = precomputedTransformFuture.join();
@@ -171,7 +172,7 @@ public class FinalPassRenderer {
 					return result;
 				}
 			} catch (CompletionException e) {
-				throw new RuntimeException("Shader transformation failed for '" + source.getName() + "' in stage '" + stageName + "'", e.getCause() != null ? e.getCause() : e);
+				throw new ShaderCompileException(source.getName(), e);
 			}
 		}
 		return TransformPatcher.patchComposite(

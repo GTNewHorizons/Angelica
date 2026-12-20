@@ -172,7 +172,7 @@ class PulledTerrainDrawGLTest {
         final int previousMaxGlslVersion = TransformTestSupport.pinGlslVersion(330);
         final Map<PatchShaderType, String> sources;
         try {
-            sources = TransformPatcher.patchCeleritasTerrain(String.format(PACK_VERTEX, entityType), null, PACK_FRAGMENT, new IrisQuadRelativeChunkVertexType(), mode);
+            sources = TransformPatcher.patchCeleritasTerrain(String.format(PACK_VERTEX, entityType), null, PACK_FRAGMENT, new IrisQuadRelativeChunkVertexType(), mode, false);
         } finally {
             TransformTestSupport.restoreGlslVersion(previousMaxGlslVersion);
         }

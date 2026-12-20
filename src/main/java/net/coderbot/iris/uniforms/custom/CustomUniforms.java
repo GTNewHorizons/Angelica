@@ -26,6 +26,13 @@ import net.coderbot.iris.parsing.IrisFunctions;
 import net.coderbot.iris.parsing.IrisOptions;
 import net.coderbot.iris.parsing.VectorType;
 import net.coderbot.iris.uniforms.custom.cached.CachedUniform;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Vector2fc;
+import org.joml.Vector2ic;
+import org.joml.Vector3fc;
+import org.joml.Vector3ic;
+import org.joml.Vector4fc;
+import org.joml.Vector4ic;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -332,6 +339,45 @@ public class CustomUniforms implements FunctionContext {
 		}
 
 		this.uniformOrder.removeAll(unused);
+	}
+
+	/** The value the pack would get now, or null if the pack has no uniform or variable of that name. */
+	public @Nullable String valueOf(String name) {
+		final CachedUniform uniform = this.inputHolder.containsKey(name) ? this.inputHolder.getUniform(name) : this.variables.get(name);
+		if (uniform == null) return null;
+		refresh(uniform);
+		final FunctionReturn value = new FunctionReturn();
+		uniform.writeTo(value);
+		return format(uniform.getType(), value);
+	}
+
+	public Set<String> names() {
+		final Set<String> names = new ObjectOpenHashSet<>(this.variables.keySet());
+		for (CachedUniform input : this.inputHolder.getAll()) names.add(input.getName());
+		return names;
+	}
+
+	/** Uniforms in uniformOrder were updated this frame; updating them again would step smooth() a second time. */
+	private void refresh(CachedUniform uniform) {
+		if (this.uniformOrder.contains(uniform)) return;
+		for (CachedUniform dependency : this.dependsOn.getOrDefault(uniform, List.of())) refresh(dependency);
+		uniform.update();
+	}
+
+	static String format(Type type, FunctionReturn value) {
+		if (type == Type.Boolean) return Boolean.toString(value.booleanReturn);
+		if (type == Type.Int) return Integer.toString(value.intReturn);
+		if (type == Type.Float) return Float.toString(value.floatReturn);
+		return switch (value.objectReturn) {
+			case Vector2fc v -> "(" + v.x() + ", " + v.y() + ")";
+			case Vector3fc v -> "(" + v.x() + ", " + v.y() + ", " + v.z() + ")";
+			case Vector4fc v -> "(" + v.x() + ", " + v.y() + ", " + v.z() + ", " + v.w() + ")";
+			case Vector2ic v -> "(" + v.x() + ", " + v.y() + ")";
+			case Vector3ic v -> "(" + v.x() + ", " + v.y() + ", " + v.z() + ")";
+			case Vector4ic v -> "(" + v.x() + ", " + v.y() + ", " + v.z() + ", " + v.w() + ")";
+			case null -> "null";
+			default -> value.objectReturn.toString();
+		};
 	}
 
 	@Override

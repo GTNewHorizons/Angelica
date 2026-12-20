@@ -163,8 +163,8 @@ public class TransformPatcher {
         return patchAttributes(vertex, geometry, null, null, fragment, inputs);
     }
 
-    public static Map<PatchShaderType, String> patchCeleritasTerrain(String vertex, String geometry, String fragment, ChunkVertexType vertexType, VertexFetchMode vertexFetchMode) {
-        return transform(vertex, geometry, null, null, fragment, new CeleritasTerrainParameters(Patch.CELERITAS_TERRAIN, vertexType, vertexFetchMode));
+    public static Map<PatchShaderType, String> patchCeleritasTerrain(String vertex, String geometry, String fragment, ChunkVertexType vertexType, VertexFetchMode vertexFetchMode, boolean chunkFade) {
+        return transform(vertex, geometry, null, null, fragment, new CeleritasTerrainParameters(Patch.CELERITAS_TERRAIN, vertexType, vertexFetchMode, chunkFade));
     }
 
     public static Map<PatchShaderType, String> patchComposite(String vertex, String geometry, String fragment) {

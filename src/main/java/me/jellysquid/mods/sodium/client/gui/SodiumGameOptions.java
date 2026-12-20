@@ -306,6 +306,7 @@ public class SodiumGameOptions {
         public BiomeBlendMode biomeBlendMode = BiomeBlendMode.FANCY;
         public GraphicsQuality grassQuality = GraphicsQuality.DEFAULT;
         public boolean useCeleritasSmoothLighting = true;
+        public int chunkFadeInDuration = 750;
         public TextureFilterMode textureFilterMode = TextureFilterMode.RGSS_ANISOTROPIC;
         public TexelSampling texelSampling = TexelSampling.LINEAR;
         public MipmapGeneration mipmapGeneration = MipmapGeneration.MODERN_VANILLA;

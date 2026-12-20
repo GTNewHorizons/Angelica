@@ -25,6 +25,7 @@ import net.coderbot.iris.gl.program.ProgramBuilder;
 import net.coderbot.iris.gl.program.ProgramSamplers;
 import net.coderbot.iris.gl.program.ProgramUniforms;
 import net.coderbot.iris.gl.sampler.SamplerLimits;
+import net.coderbot.iris.gl.shader.ShaderCompileException;
 import net.coderbot.iris.gl.state.FogMode;
 import net.coderbot.iris.gl.texture.TextureAccess;
 import net.coderbot.iris.pipeline.PatchedShaderPrinter;
@@ -138,7 +139,7 @@ public class CompositeRenderer {
 			final ProgramDirectives directives = source.getDirectives();
 
 			final long _passStart = System.nanoTime();
-			Map<PatchShaderType, String> transformed = getTransformed(source, transformFutures, i, stageName);
+			Map<PatchShaderType, String> transformed = getTransformed(source, transformFutures, i);
 			final long _afterTx = System.nanoTime();
 			pass.program = createProgramFromTransformed(source, transformed, flipped, flippedAtLeastOnceSnapshot, context.shadowTargetsSupplier());
 			final long _afterProg = System.nanoTime();
@@ -215,7 +216,7 @@ public class CompositeRenderer {
 		OpenGlHelper.func_153171_g/*glBindFramebuffer*/(GL30.GL_READ_FRAMEBUFFER, 0);
 	}
 
-	private Map<PatchShaderType, String> getTransformed(ProgramSource source, Map<Integer, CompletableFuture<Map<PatchShaderType, String>>> transformFutures, int index, String stageName) {
+	private Map<PatchShaderType, String> getTransformed(ProgramSource source, Map<Integer, CompletableFuture<Map<PatchShaderType, String>>> transformFutures, int index) {
 		if (transformFutures != null) {
 			final CompletableFuture<Map<PatchShaderType, String>> future = transformFutures.get(index);
 			if (future != null) {
@@ -225,7 +226,7 @@ public class CompositeRenderer {
 						return result;
 					}
 				} catch (CompletionException e) {
-					throw new RuntimeException("Shader transformation failed for '" + source.getName() + "' in stage '" + stageName + "' (pass " + index + ")", e.getCause() != null ? e.getCause() : e);
+					throw new ShaderCompileException(source.getName(), e);
 				}
 			}
 		}

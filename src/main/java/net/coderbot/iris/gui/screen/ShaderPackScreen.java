@@ -1,5 +1,6 @@
 package net.coderbot.iris.gui.screen;
 
+import lombok.Getter;
 import com.gtnewhorizons.angelica.AngelicaMod;
 import com.gtnewhorizons.angelica.glsm.GLSMAttribStack;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
@@ -8,6 +9,7 @@ import com.gtnewhorizons.angelica.lwjgl3.SdlFileDrop;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.gui.GuiUtil;
 import net.coderbot.iris.gui.NavigationController;
+import net.coderbot.iris.gui.ShaderLoadFailure;
 import net.coderbot.iris.gui.element.ShaderPackOptionList;
 import net.coderbot.iris.gui.element.ShaderPackSelectionList;
 import net.coderbot.iris.gui.element.shaderselection.ShaderPackEntry;
@@ -101,7 +103,7 @@ public class ShaderPackScreen extends GuiScreen implements HudHideable {
 
     private final String irisTextComponent;
 
-    private ShaderPackSelectionList shaderPackList;
+    @Getter private ShaderPackSelectionList shaderPackList;
 
     private @Nullable ShaderPackOptionList shaderOptionList = null;
     private @Nullable NavigationController navigation = null;
@@ -706,7 +708,7 @@ public class ShaderPackScreen extends GuiScreen implements HudHideable {
             discardChanges();
         }
 
-        this.mc.displayGuiScreen(parent);
+        this.mc.displayGuiScreen(ShaderLoadFailure.screenOver(parent));
     }
 
     @Override

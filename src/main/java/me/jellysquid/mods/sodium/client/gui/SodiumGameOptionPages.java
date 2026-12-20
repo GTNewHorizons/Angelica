@@ -285,6 +285,18 @@ public class SodiumGameOptionPages {
                     .setImpact(OptionImpact.LOW)
                     .setFlags(OptionFlag.REQUIRES_RENDERER_RELOAD)
                     .build())
+                .add(OptionImpl.createBuilder(int.class, sodiumOpts)
+                    .setName(I18n.format("sodium.options.chunk_fade_in_duration.name"))
+                    .setTooltip(I18n.format("sodium.options.chunk_fade_in_duration.tooltip"))
+                    .setControl(option -> new SliderControl(option, 0, 2000, 50, ControlValueFormatter.quantityOrDisabled("sodium.options.chunk_fade_in_duration.value", "options.off")))
+                    .setBinding((opts, value) -> {
+                            final boolean toggled = (value == 0) != (opts.quality.chunkFadeInDuration == 0);
+                            opts.quality.chunkFadeInDuration = value;
+                            if (toggled) TerrainVertexFormats.requestPackReload();
+                        }, opts -> opts.quality.chunkFadeInDuration)
+                    .setImpact(OptionImpact.LOW)
+                    .setFlags(OptionFlag.REQUIRES_RENDERER_RELOAD)
+                    .build())
                 .add(textureFilterMode)
                 .add(texelSampling)
                 .add(anisotropicFilteringSlider(vanillaOpts, textureFilterMode::getValue),
@@ -410,7 +422,7 @@ public class SodiumGameOptionPages {
                         .setImpact(OptionImpact.MEDIUM)
                         .setBinding((opts, value) -> {
                                 opts.performance.useVertexPulling = value;
-                                TerrainVertexFormats.reloadPack();
+                                TerrainVertexFormats.requestPackReload();
                             }, opts -> opts.performance.useVertexPulling)
                         .setFlags(OptionFlag.REQUIRES_RENDERER_RELOAD)
                         .setEnabled(TerrainVertexFormats.pullingSupported())

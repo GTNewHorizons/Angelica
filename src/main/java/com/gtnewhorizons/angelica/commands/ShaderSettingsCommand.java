@@ -1,12 +1,14 @@
 package com.gtnewhorizons.angelica.commands;
 
 import net.coderbot.iris.Iris;
+import net.coderbot.iris.gui.ShaderLoadFailure;
 import net.coderbot.iris.screenshot.ShaderSettingsScreenshots;
 import net.coderbot.iris.shaderpack.ShaderPack;
 import net.coderbot.iris.shaderpack.option.MergedStringOption;
 import net.coderbot.iris.shaderpack.option.OptionSet;
 import net.coderbot.iris.shaderpack.option.Profile;
 import net.coderbot.iris.shaderpack.option.values.OptionValues;
+import net.coderbot.iris.uniforms.custom.CustomUniforms;
 import net.minecraft.client.Minecraft;
 import net.minecraft.command.CommandBase;
 import net.minecraft.command.ICommandSender;
@@ -33,7 +35,7 @@ import java.util.Set;
 import java.util.TreeSet;
 
 public final class ShaderSettingsCommand {
-    private static final String[] SUBCOMMANDS = {"set", "get", "reset", "profile", "import", "pack", "debug", "cache", "screenshots", "reload"};
+    private static final String[] SUBCOMMANDS = {"set", "get", "reset", "profile", "import", "pack", "debug", "cache", "screenshots", "reload", "error", "uniform"};
     private static final String USAGE = "/angelica shaders <" + String.join("|", SUBCOMMANDS) + ">";
     private static final String OFF = "off";
     private static final List<String> BOOLEAN_VALUES = List.of("true", "false");
@@ -57,6 +59,8 @@ public final class ShaderSettingsCommand {
             case "cache" -> cache(sender, args);
             case "screenshots" -> screenshots(sender, args);
             case "reload" -> reload(sender);
+            case "error" -> showError(sender);
+            case "uniform" -> uniform(sender, args);
             default -> reply(sender, "Usage: " + USAGE);
         }
     }
@@ -74,6 +78,12 @@ public final class ShaderSettingsCommand {
                 case "debug", "cache", "screenshots" -> CommandBase.getListOfStringsMatchingLastWord(args, "on", OFF);
                 default -> new ArrayList<>();
             };
+        }
+        if ("uniform".equals(subcommand)) {
+            final CustomUniforms uniforms = UniformReadout.current();
+            final Set<String> names = uniforms == null ? new TreeSet<>() : new TreeSet<>(uniforms.names());
+            if (args.length == 2) names.add("watch");
+            return CommandBase.getListOfStringsFromIterableMatchingLastWord(args, names);
         }
         if (args.length == 3 && "set".equals(subcommand)) {
             final List<String> allowed = Iris.getCurrentPack().flatMap(pack -> allowedValues(optionSet(pack), args[1])).orElse(List.of());
@@ -222,6 +232,10 @@ public final class ShaderSettingsCommand {
             Iris.clearShaderPackOptionQueue();
         }
         final boolean reloaded = Iris.applySelection(name, true);
+        if (!reloaded && Iris.isFallback()) {
+            reload(sender);
+            return;
+        }
         reportLoaded(sender, "Shader pack " + name + (reloaded ? " (reloaded)" : " is already active"));
     }
 
@@ -263,7 +277,11 @@ public final class ShaderSettingsCommand {
             error(sender, "Shader reload failed; see the log");
             return;
         }
-        reply(sender, "Shaders reloaded");
+        reportLoaded(sender, "Shaders reloaded");
+    }
+
+    private static void showError(ICommandSender sender) {
+        if (!ShaderLoadFailure.requestScreen()) reply(sender, "No shader pack has failed to load");
     }
 
     private static void setOption(ICommandSender sender, String name, String value) {
@@ -280,10 +298,36 @@ public final class ShaderSettingsCommand {
     }
 
     private static void reportLoaded(ICommandSender sender, String message) {
-        if (Iris.isFallback()) {
-            error(sender, "The shader pack failed to load; see the log");
-        } else {
-            reply(sender, message);
+        if (!Iris.isFallback()) reply(sender, message);
+    }
+
+    private static void uniform(ICommandSender sender, String[] args) {
+        final boolean watch = args.length >= 2 && "watch".equals(args[1]);
+        if (watch && args.length == 3 && OFF.equals(args[2])) {
+            UniformReadout.watch(null);
+            reply(sender, "Stopped watching uniforms");
+            return;
+        }
+        final int first = watch ? 2 : 1;
+        if (args.length <= first) {
+            reply(sender, "Usage: /angelica shaders uniform [watch] <name>... | uniform watch off");
+            return;
+        }
+        final CustomUniforms uniforms = UniformReadout.current();
+        if (uniforms == null) {
+            error(sender, "No shader pack is running");
+            return;
+        }
+        final List<String> names = List.of(Arrays.copyOfRange(args, first, args.length));
+        if (watch) {
+            UniformReadout.watch(names);
+            reply(sender, "Watching " + String.join(", ", names) + "; stop with /angelica shaders uniform watch off");
+            return;
+        }
+        for (String name : names) {
+            final String line = UniformReadout.describe(name, uniforms.valueOf(name));
+            Iris.logger.info("Uniform: {}", line);
+            reply(sender, line);
         }
     }
 

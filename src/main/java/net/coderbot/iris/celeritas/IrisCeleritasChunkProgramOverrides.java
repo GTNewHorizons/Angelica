@@ -7,6 +7,7 @@ import net.coderbot.iris.Iris;
 import net.coderbot.iris.gl.blending.BlendModeOverride;
 import net.coderbot.iris.gl.blending.BufferBlendOverride;
 import net.coderbot.iris.gl.program.ProgramSamplers;
+import net.coderbot.iris.gl.shader.ShaderCompileException;
 import net.coderbot.iris.pipeline.WorldRenderingPipeline;
 import net.coderbot.iris.pipeline.transform.PatchShaderType;
 import net.coderbot.iris.shadows.ShadowRenderingState;
@@ -25,7 +26,6 @@ import org.lwjgl.opengl.KHRDebug;
 
 import java.util.EnumMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Function;
 
@@ -40,7 +40,7 @@ public class IrisCeleritasChunkProgramOverrides {
         final Optional<String> source = info.sources().get(PatchShaderType.VERTEX);
 
         return source.map(s -> new GlShader(ShaderType.VERTEX,
-            "iris:celeritas-terrain-" + pass.toString().toLowerCase(Locale.ROOT) + ".vsh", s))
+            info.sourceName() + ".vsh", s))
             .orElse(null);
     }
 
@@ -50,7 +50,7 @@ public class IrisCeleritasChunkProgramOverrides {
         final Optional<String> source = info.sources().get(PatchShaderType.GEOMETRY);
 
         return source.map(s -> new GlShader(ShaderType.GEOM,
-            "iris:celeritas-terrain-" + pass.toString().toLowerCase(Locale.ROOT) + ".gsh", s))
+            info.sourceName() + ".gsh", s))
             .orElse(null);
     }
 
@@ -60,7 +60,7 @@ public class IrisCeleritasChunkProgramOverrides {
         final Optional<String> source = info.sources().get(PatchShaderType.FRAGMENT);
 
         return source.map(s -> new GlShader(ShaderType.FRAGMENT,
-            "iris:celeritas-terrain-" + pass.toString().toLowerCase(Locale.ROOT) + ".fsh", s))
+            info.sourceName() + ".fsh", s))
             .orElse(null);
     }
 
@@ -180,7 +180,11 @@ public class IrisCeleritasChunkProgramOverrides {
                     this.programs.put(pass, null);
                     continue;
                 }
-                this.programs.put(pass, create.apply(pass));
+                try {
+                    this.programs.put(pass, create.apply(pass));
+                } catch (RuntimeException e) {
+                    throw new ShaderCompileException(pipeline.getPassInfo(pass).sourceName(), e);
+                }
             }
         } else {
             deleteShaders();
@@ -203,7 +207,13 @@ public class IrisCeleritasChunkProgramOverrides {
         }
 
         if (!shadersCreated) {
-            createShaders(celeritasPipeline, configuration);
+            try {
+                createShaders(celeritasPipeline, configuration);
+            } catch (RuntimeException e) {
+                deleteShaders();
+                shadersCreated = true;
+                Iris.terrainFailed(e);
+            }
         }
 
         final boolean isShadow = ShadowRenderingState.areShadowsCurrentlyBeingRendered();

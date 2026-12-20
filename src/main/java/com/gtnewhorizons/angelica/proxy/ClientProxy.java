@@ -36,6 +36,7 @@ import com.gtnewhorizon.gtnhlib.client.renderer.vao.VAOManager;
 import com.gtnewhorizons.angelica.client.font.DarkModeUtils;
 import com.gtnewhorizons.angelica.client.font.FontProviderBitmap;
 import com.gtnewhorizons.angelica.commands.AngelicaCommand;
+import com.gtnewhorizons.angelica.commands.UniformReadout;
 import com.gtnewhorizons.angelica.AngelicaMod;
 import com.gtnewhorizons.angelica.common.BlockError;
 import com.gtnewhorizons.angelica.common.BlockIsbrhTest;
@@ -367,6 +368,8 @@ public final class ClientProxy extends CommonProxy {
             CloudRenderer.getCloudRenderer().checkSettings();
         }
         TerrainVertexFormats.reloadPackIfPending();
+        if (Iris.enabled) Iris.onClientTick(mc);
+        UniformReadout.onClientTick(mc);
     }
 
     // This only disables FOV changes from vanilla, leaving mod FOV changes untouched

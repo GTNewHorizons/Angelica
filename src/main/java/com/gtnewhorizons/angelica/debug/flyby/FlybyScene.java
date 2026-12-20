@@ -3,7 +3,9 @@ package com.gtnewhorizons.angelica.debug.flyby;
 import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
 import net.minecraft.command.CommandBase;
+import net.coderbot.iris.Iris;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
@@ -18,6 +20,7 @@ import net.minecraft.nbt.NBTTagString;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.tileentity.TileEntityDispenser;
+import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.ChunkCoordinates;
 import net.minecraft.util.MathHelper;
 import net.minecraft.world.World;
@@ -30,6 +33,7 @@ import org.apache.logging.log4j.Logger;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -122,19 +126,36 @@ final class FlybyScene {
         }
     }
 
+    static boolean runsOnClient(String line) {
+        return FlybyGui.handles(line) || line.startsWith("file ") || isClientCommand(withoutSlash(line));
+    }
+
+    private static String withoutSlash(String line) {
+        return line.startsWith("/") ? line.substring(1) : line;
+    }
+
+    private static boolean isClientCommand(String command) {
+        final int space = command.indexOf(' ');
+        return ClientCommandHandler.instance.getCommands().containsKey(space < 0 ? command : command.substring(0, space));
+    }
+
     static boolean run(MinecraftServer server, FlybyCommandSender sender, String line) {
+        if (FlybyGui.handles(line)) {
+            Minecraft.getMinecraft().func_152344_a(() -> FlybyGui.run(line));
+            return true;
+        }
         try {
+            if (line.startsWith("file ")) return moveFile(line);
+            if (line.equals("ride")) return ride(sender);
             if (line.startsWith("tile ")) return placeTile(sender, line);
             if (line.startsWith("activate ")) return activate(sender, line);
             if (line.startsWith("fill ")) return fill(sender, line);
-        } catch (NBTException | RuntimeException e) {
+        } catch (NBTException | IOException | RuntimeException e) {
             LOGGER.warn("Flyby scene: '{}' failed", line, e);
             return false;
         }
-        final String name = line.startsWith("/") ? line.substring(1) : line;
-        final int space = name.indexOf(' ');
-        final String first = space < 0 ? name : name.substring(0, space);
-        if (ClientCommandHandler.instance.getCommands().containsKey(first)) {
+        final String name = withoutSlash(line);
+        if (isClientCommand(name)) {
             final Minecraft mc = Minecraft.getMinecraft();
             mc.func_152344_a(() -> {
                 if (ClientCommandHandler.instance.executeCommand(mc.thePlayer, "/" + name) <= 0) LOGGER.warn("flyby scene command did not execute: {}", line);
@@ -142,6 +163,35 @@ final class FlybyScene {
             return true;
         }
         return server.getCommandManager().executeCommand(sender, line) != 0;
+    }
+
+    private static boolean moveFile(String line) throws IOException {
+        final String[] args = line.split("\\s+");
+        if (args.length != 4 || !"move".equals(args[1])) return false;
+        final Path packs = Iris.getShaderpacksDirectory().toAbsolutePath().normalize();
+        final Path from = packs.resolve(args[2]).normalize();
+        final Path to = packs.resolve(args[3]).normalize();
+        if (!from.startsWith(packs) || !to.startsWith(packs) || from.equals(packs) || to.equals(packs)) return false;
+        Files.move(from, to);
+        return true;
+    }
+
+    private static boolean ride(FlybyCommandSender sender) {
+        final EntityPlayerMP player = sender.player();
+        final ChunkCoordinates anchor = sender.getPlayerCoordinates();
+        final AxisAlignedBB area = AxisAlignedBB.getBoundingBox(anchor.posX - 16, anchor.posY - 16, anchor.posZ - 16, anchor.posX + 16, anchor.posY + 16, anchor.posZ + 16);
+        final List<Entity> entities = sender.getEntityWorld().getEntitiesWithinAABBExcludingEntity(player, area);
+        Entity nearest = null;
+        for (Entity entity : entities) {
+            if (entity instanceof EntityLivingBase || !entity.canBeCollidedWith()) continue;
+            if (nearest == null || entity.getDistanceSq(anchor.posX, anchor.posY, anchor.posZ) < nearest.getDistanceSq(anchor.posX, anchor.posY, anchor.posZ)) nearest = entity;
+        }
+        if (nearest == null) {
+            LOGGER.warn("Flyby scene: nothing to ride within 16 blocks of {} {} {}", anchor.posX, anchor.posY, anchor.posZ);
+            return false;
+        }
+        nearest.interactFirst(player);
+        return player.ridingEntity != null;
     }
 
     private static boolean placeTile(FlybyCommandSender sender, String line) throws NBTException {

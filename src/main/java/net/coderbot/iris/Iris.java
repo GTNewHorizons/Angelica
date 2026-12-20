@@ -32,6 +32,7 @@ import net.coderbot.iris.config.IrisConfig;
 import net.coderbot.iris.gbuffer_overrides.matching.InputAvailability;
 import net.coderbot.iris.gl.program.RetainedPrograms;
 import net.coderbot.iris.gl.shader.StandardMacros;
+import net.coderbot.iris.gui.ShaderLoadFailure;
 import net.coderbot.iris.gui.screen.ShaderPackScreen;
 import net.coderbot.iris.pipeline.DeferredWorldRenderingPipeline;
 import net.coderbot.iris.pipeline.FixedFunctionWorldRenderingPipeline;
@@ -147,6 +148,7 @@ public class Iris {
     private static String IRIS_VERSION;
     @Getter
     private static boolean fallback;
+    private static Exception terrainFailure;
 
     public static boolean loadedIncompatiblePack() {
         return DHCompat.lastPackIncompatible();
@@ -227,7 +229,7 @@ public class Iris {
             final Minecraft mc = Minecraft.getMinecraft();
             try {
                 reload();
-                if (mc.thePlayer != null) mc.thePlayer.addChatMessage(new ChatComponentText(I18n.format("iris.shaders.reloaded")));
+                if (!fallback && mc.thePlayer != null) mc.thePlayer.addChatMessage(new ChatComponentText(I18n.format("iris.shaders.reloaded")));
 
             } catch (Exception e) {
                 logger.error("Error while reloading Shaders for Iris!", e);
@@ -357,7 +359,7 @@ public class Iris {
         irisConfig.save();
 
         reload();
-        if (minecraft.thePlayer != null) {
+        if (!fallback && minecraft.thePlayer != null) {
             minecraft.thePlayer.addChatMessage(new ChatComponentText(enabled ? I18n.format("iris.shaders.toggled", currentPackName) : I18n.format("iris.shaders.disabled")));
         }
     }
@@ -390,6 +392,7 @@ public class Iris {
     }
 
     public static void loadShaderpack() {
+        ShaderLoadFailure.clear();
         if (irisConfig == null) {
             if (!initialized) {
                 throw new IllegalStateException("Iris::loadShaderpack was called, but Iris::onInitializeClient wasn't" + " called yet. How did this happen?");
@@ -453,6 +456,18 @@ public class Iris {
         }
     }
 
+    private static boolean loadFailed(String name, String reason) {
+        logger.error("Failed to load the shaderpack \"{}\": {}", name, reason);
+        ShaderLoadFailure.report(name, "iris.shaders.loadFailed." + reason);
+        return false;
+    }
+
+    private static boolean loadFailed(String name, Exception e) {
+        logger.error("Failed to load the shaderpack \"{}\"!", name, e);
+        ShaderLoadFailure.report(name, e);
+        return false;
+    }
+
     private static boolean loadExternalShaderpack(String name) {
         final Path shaderPackRoot;
         final Path shaderPackConfigTxt;
@@ -461,9 +476,7 @@ public class Iris {
             shaderPackRoot = getShaderpacksDirectory().resolve(name);
             shaderPackConfigTxt = getShaderpacksDirectory().resolve(name + ".txt");
         } catch (InvalidPathException e) {
-            logger.error("Failed to load the shaderpack \"{}\" because it contains invalid characters in its path", name);
-
-            return false;
+            return loadFailed(name, "invalidName");
         }
 
         final Path shaderPackPath;
@@ -474,38 +487,27 @@ public class Iris {
             try {
                 optionalPath = loadExternalZipShaderpack(shaderPackRoot);
             } catch (FileSystemNotFoundException | NoSuchFileException e) {
-                logger.error("Failed to load the shaderpack \"{}\" because it does not exist in your shaderpacks folder!", name);
-
-                return false;
+                return loadFailed(name, "missing");
             } catch (ZipException e) {
-                logger.error("The shaderpack \"{}\" appears to be corrupted, please try downloading it again!", name);
-
-                return false;
+                return loadFailed(name, "corrupt");
             } catch (IOException e) {
-                logger.error("Failed to load the shaderpack \"{}\"!", name);
-                logger.error("", e);
-
-                return false;
+                return loadFailed(name, e);
             }
 
-            if (optionalPath.isPresent()) {
-                shaderPackPath = optionalPath.get();
-            } else {
-                logger.error("Could not load the shaderpack \"{}\" because it appears to lack a \"shaders\" directory", name);
-                return false;
+            if (optionalPath.isEmpty()) {
+                return loadFailed(name, "noShadersFolder");
             }
+            shaderPackPath = optionalPath.get();
         } else {
             if (!Files.exists(shaderPackRoot)) {
-                logger.error("Failed to load the shaderpack \"{}\" because it does not exist!", name);
-                return false;
+                return loadFailed(name, "missing");
             }
 
             // If it's a folder-based shaderpack, just use the shaders subdirectory
             shaderPackPath = shaderPackRoot.resolve("shaders");
 
             if (!Files.exists(shaderPackPath)) {
-                logger.error("Could not load the shaderpack \"{}\" because it appears to lack a \"shaders\" directory", name);
-                return false;
+                return loadFailed(name, "noShadersFolder");
             }
         }
 
@@ -531,12 +533,10 @@ public class Iris {
             final Properties configsToSave = saveShaderPackConfig(currentPack, shaderPackConfigTxt);
             currentPackSettings = irisConfig.shouldSaveCompiledShaders() ? describeSettings(name, shaderPackRoot, currentPack.getShaderPackOptions().getRealtimeSettings().withSourceValues(configsToSave), environmentDefines, true) : null;
         } catch (Exception e) {
-            logger.error("Failed to load the shaderpack \"{}\"!", name);
-            logger.error("", e);
-
-            return false;
+            return loadFailed(name, e);
         }
 
+        if (!currentPack.getMissingFeatures().isEmpty()) ShaderLoadFailure.reportMissingFeatures(name, currentPack.getMissingFeatures());
         fallback = false;
         currentPackName = name;
         ProgramBinaryCache.usePack(name);
@@ -862,6 +862,7 @@ public class Iris {
      */
     private static void destroyEverything() {
         awaitProgramSetWarmup();
+        terrainFailure = null;
         if (currentPack != null && currentPackState != null) {
             preparedPack = new SoftReference<>(new PreparedPack(currentPackState, currentPack));
         }
@@ -1071,15 +1072,15 @@ public class Iris {
      */
     private static WorldRenderingPipeline createPipeline(String dimensionName) {
         awaitProgramSetWarmup();
+        if (terrainFailure != null) return pipelineFailed(terrainFailure);
         if (currentPack == null) {
             // Completely disables shader-based rendering
             PerFrameUniformBlockHarvester.clear();
             return new FixedFunctionWorldRenderingPipeline();
         }
 
-        final ProgramSet programs = currentPack.getProgramSet(dimensionName);
-
         try {
+            final ProgramSet programs = currentPack.getProgramSet(dimensionName);
             shaderPackLoadId++;
             ShaderTransformExecutor.prepare();
             PerFrameUniformBlockHarvester.harvest(programs);
@@ -1092,15 +1093,36 @@ public class Iris {
             }
             long endTime = System.nanoTime();
             logger.info("[Load #{}] Total shaderpack load time for '{}' in dimension '{}': {} ms", shaderPackLoadId, currentPackName, dimensionName, String.format("%.1f", (endTime - startTime) / 1_000_000.0));
+            if (fallback) {
+                fallback = false;
+                ShaderLoadFailure.resolved();
+            }
             return pipeline;
         } catch (Exception e) {
-            logger.error("Failed to create shader rendering pipeline, disabling shaders!", e);
-            // TODO: This should be reverted if a dimension change causes shaders to compile again
-            fallback = true;
-            PerFrameUniformBlockHarvester.clear();
-
-            return new FixedFunctionWorldRenderingPipeline();
+            return pipelineFailed(e);
         }
+    }
+
+    private static WorldRenderingPipeline pipelineFailed(Exception e) {
+        logger.error("Failed to create shader rendering pipeline, disabling shaders!", e);
+        terrainFailure = null;
+        fallback = true;
+        PerFrameUniformBlockHarvester.clear();
+        ShaderLoadFailure.report(currentPackName, e);
+        return new FixedFunctionWorldRenderingPipeline();
+    }
+
+    /** Terrain programs compile while a frame is drawn, when the pipeline can't be replaced; the next client tick does it. */
+    public static void terrainFailed(Exception e) {
+        terrainFailure = e;
+    }
+
+    public static void onClientTick(Minecraft mc) {
+        if (terrainFailure != null) {
+            getPipelineManager().destroyPipeline();
+            getPipelineManager().preparePipeline(getCurrentDimensionName());
+        }
+        ShaderLoadFailure.onClientTick(mc);
     }
 
     @NotNull

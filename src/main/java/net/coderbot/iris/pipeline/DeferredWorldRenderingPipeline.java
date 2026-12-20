@@ -33,6 +33,7 @@ import com.gtnewhorizons.angelica.glsm.hooks.GLSMHooks;
 import com.gtnewhorizons.angelica.glsm.hooks.PendingProgramSelection;
 import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
 import com.gtnewhorizons.angelica.glsm.texture.TextureInfoCache;
+import com.gtnewhorizons.angelica.proxy.ClientProxy;
 import com.gtnewhorizons.angelica.rendering.RenderingState;
 import com.gtnewhorizons.angelica.rendering.celeritas.TerrainVertexFormats;
 import com.gtnewhorizons.angelica.rendering.tesr.BatchEligibility;
@@ -69,6 +70,7 @@ import net.coderbot.iris.gl.program.ProgramImages;
 import net.coderbot.iris.gl.program.ProgramSamplers;
 import net.coderbot.iris.gl.sampler.GlSampler;
 import net.coderbot.iris.gl.sampler.SamplerHolder;
+import net.coderbot.iris.gl.shader.ShaderCompileException;
 import net.coderbot.iris.gl.state.FogMode;
 import com.gtnewhorizons.angelica.glsm.texture.DepthBufferFormat;
 import com.gtnewhorizons.angelica.glsm.texture.TextureType;
@@ -181,6 +183,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 	@Nullable
 	private final ShadowCompositeRenderer shadowCompositeRenderer;
 
+    @Getter
     private final CustomUniforms customUniforms;
 
 	private final int shadowMapResolution;
@@ -557,7 +560,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 					this.attributeTransforms.put(entry.getKey(), entry.getValue().join());
 				} catch (Exception e) {
 					Iris.logger.error("Failed to transform shader: {}", entry.getKey().getLeft(), e);
-					throw new RuntimeException("Shader transformation failed for " + entry.getKey().getLeft(), e);
+					throw new ShaderCompileException(entry.getKey().getLeft(), e);
 				}
 			}
 			Iris.logger.info("[Load #{}] DWRP phase=attribute-join elapsed_ms={}", Iris.getShaderPackLoadId(), String.format("%.1f", (System.nanoTime() - _tLast) / 1_000_000.0));
@@ -1168,7 +1171,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 		}
 		final Program program = pass.select(Instancing.NONE, GLSMRasterizer.clipEmulationActive());
 		final GlFramebuffer expected = isBeforeTranslucent ? pass.framebufferBeforeTranslucents : pass.framebufferAfterTranslucents;
-		if (program != null && GLSMPrograms.getActiveProgram() == program.getProgramId() && GLSMFramebuffer.getDrawFramebuffer() == expected.getId()) {
+		if (GLSMPrograms.getActiveProgram() == (program != null ? program.getProgramId() : 0) && GLSMFramebuffer.getDrawFramebuffer() == expected.getId()) {
 			return;
 		}
 		pass.use();
@@ -1498,7 +1501,11 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 			final Program selected = select(activeInstancing, GLSMRasterizer.clipEmulationActive());
 			liveProgram = selected;
 			if (activeInstancing == Instancing.NONE) boundProgram = selected;
-			if (selected != null) selected.use();
+			if (selected != null) {
+				selected.use();
+			} else {
+				Program.unbind();
+			}
 			DeferredWorldRenderingPipeline.this.customUniforms.push(selected == null || selected == program ? this : selected);
 		}
 
@@ -2810,7 +2817,8 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
 	private static CompletableFuture<Map<PatchShaderType, String>> submitCeleritasTerrainTransform(ProgramSource source, ChunkVertexType vertexType) {
 		final VertexFetchMode fetchMode = VertexFetchMode.select(vertexType.getLayout());
-		return Iris.ShaderTransformExecutor.submitTracked(() -> TransformPatcher.patchCeleritasTerrain(source.getVertexSource().orElse(null), source.getGeometrySource().orElse(null), source.getFragmentSource().orElse(null), vertexType, fetchMode));
+		final boolean chunkFade = ClientProxy.options().quality.chunkFadeInDuration > 0 && !source.getName().startsWith("shadow");
+		return Iris.ShaderTransformExecutor.submitTracked(() -> TransformPatcher.patchCeleritasTerrain(source.getVertexSource().orElse(null), source.getGeometrySource().orElse(null), source.getFragmentSource().orElse(null), vertexType, fetchMode, chunkFade));
 	}
 
 	private static Int2ObjectArrayMap<CompletableFuture<String>> submitSetupComputeTransforms(ComputeSource[] compute,

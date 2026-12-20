@@ -80,6 +80,7 @@ class TerrainShaderLinkTest {
         final ShaderConstants.Builder b = ShaderConstants.builder();
         b.addAll(fog.getDefines());
         b.add("USE_FRAGMENT_DISCARD");
+        b.add("USE_CHUNK_FADE_IN");
         if (mode.isPulled()) {
             b.add("USE_VERTEX_PULLING");
         }

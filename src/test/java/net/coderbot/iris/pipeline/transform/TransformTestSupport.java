@@ -85,7 +85,7 @@ public final class TransformTestSupport {
     public static RwImageStoreExtractor.Result extractTerrainVoxelizer(ChunkVertexType vertexType, VertexFetchMode mode) {
         final int savedGlsl = pinGlslVersion(460);
         try {
-            final Map<PatchShaderType, String> out = ShaderTransformer.transform(TERRAIN_VOX_VERTEX, null, null, null, TERRAIN_VOX_FRAGMENT, new CeleritasTerrainParameters(Patch.CELERITAS_TERRAIN, vertexType, mode));
+            final Map<PatchShaderType, String> out = ShaderTransformer.transform(TERRAIN_VOX_VERTEX, null, null, null, TERRAIN_VOX_FRAGMENT, new CeleritasTerrainParameters(Patch.CELERITAS_TERRAIN, vertexType, mode, false));
             return RwImageStoreExtractor.tryExtract(out.get(PatchShaderType.VERTEX), PatchShaderType.VERTEX, "CELERITAS_TERRAIN");
         } finally {
             restoreGlslVersion(savedGlsl);

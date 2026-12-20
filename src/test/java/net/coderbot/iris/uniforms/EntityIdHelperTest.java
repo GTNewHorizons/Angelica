@@ -93,4 +93,33 @@ class EntityIdHelperTest {
             else EntityList.classToStringMapping.put(entity.getClass(), previousName);
         }
     }
+
+    @Test
+    void etFuturumBoatsTakeTheVanillaBoatIdWhenThePackNamesNoneOfTheirOwn() {
+        final BlockRenderingSettings settings = BlockRenderingSettings.INSTANCE;
+        final Object2IntFunction<NamespacedId> previousIds = settings.getEntityIds();
+        final Entity entity = mock(Entity.class);
+        final NamespacedId boat = new NamespacedId("Boat");
+        final NamespacedId chestBoat = new NamespacedId("minecraft", "chest_boat");
+        final String previousName = EntityList.classToStringMapping.get(entity.getClass());
+        try {
+            EntityList.classToStringMapping.put(entity.getClass(), "etfuturum.new_boat");
+            settings.setEntityIds(key -> boat.equals(key) ? 1612 : -1);
+            assertEquals(1612, EntityIdHelper.getEntityId(entity));
+
+            EntityList.classToStringMapping.put(entity.getClass(), "etfuturum.chest_boat");
+            settings.setEntityIds(key -> chestBoat.equals(key) ? 1613 : boat.equals(key) ? 1612 : -1);
+            assertEquals(1613, EntityIdHelper.getEntityId(entity));
+            settings.setEntityIds(key -> boat.equals(key) ? 1612 : -1);
+            assertEquals(1612, EntityIdHelper.getEntityId(entity));
+
+            final NamespacedId own = new NamespacedId("etfuturum.chest_boat");
+            settings.setEntityIds(key -> own.equals(key) ? 7 : boat.equals(key) ? 1612 : -1);
+            assertEquals(7, EntityIdHelper.getEntityId(entity), "a pack entry for the mod entity itself wins");
+        } finally {
+            settings.setEntityIds(previousIds);
+            if (previousName == null) EntityList.classToStringMapping.remove(entity.getClass());
+            else EntityList.classToStringMapping.put(entity.getClass(), previousName);
+        }
+    }
 }

@@ -1,5 +1,6 @@
 package net.coderbot.iris.pipeline.transform;
 
+import net.coderbot.iris.pipeline.transform.parameter.CeleritasTerrainParameters;
 import net.coderbot.iris.pipeline.transform.parameter.Parameters;
 import org.taumc.glsl.Transformer;
 
@@ -25,6 +26,14 @@ class CeleritasTransformer {
     }
 
     public static void transformVertex(Transformer transformer, Parameters parameters) {
+        final boolean readsFade = transformer.containsCall("mc_chunkFade");
+        final boolean fades = readsFade && ((CeleritasTerrainParameters) parameters).chunkFade;
+        if (fades) {
+            transformer.injectVariable("uniform vec4 iris_ChunkFade[64];");
+            transformer.injectVariable("float mc_chunkFade;");
+        } else if (readsFade) {
+            transformer.injectVariable("const float mc_chunkFade = 1.0;");
+        }
         transformer.injectVariable("uniform vec3 u_RegionOffset;");
         transformer.injectVariable("vec4 iris_LightTexCoord;");
         transformer.injectFunction("vec4 iris_ftransform() { return gl_ModelViewProjectionMatrix * _celeritas_getVertexPosition(); }");
@@ -35,7 +44,8 @@ class CeleritasTransformer {
             "void _celeritas_init() { " +
             "_vert_init(); " +
             "_vert_color = _vert_color * iris_ColorModulator; " +
-            "iris_LightTexCoord = vec4(vec2(_vert_tex_light_coord), 0.0, 1.0); }");
+            "iris_LightTexCoord = vec4(vec2(_vert_tex_light_coord), 0.0, 1.0);" +
+            (fades ? " mc_chunkFade = iris_ChunkFade[_draw_id >> 2u][_draw_id & 3u]; }" : " }"));
         transformer.prependMain("_celeritas_init();");
         transformShared(transformer, parameters);
 

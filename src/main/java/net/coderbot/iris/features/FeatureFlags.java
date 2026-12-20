@@ -20,6 +20,7 @@ public enum FeatureFlags {
 	REVERSED_CULLING(() -> true, () -> true),
 	CAN_DISABLE_WEATHER(() -> true, () -> true),
 	TEXTURE_FILTERING(() -> true, () -> true),
+	FADE_VARIABLE(() -> true, () -> true),
 	UNKNOWN(() -> false, () -> false);
 
 	private final BooleanSupplier irisRequirement;
