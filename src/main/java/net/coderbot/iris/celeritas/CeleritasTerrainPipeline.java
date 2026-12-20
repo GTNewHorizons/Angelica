@@ -8,7 +8,6 @@ import net.coderbot.iris.Iris;
 import net.coderbot.iris.gl.blending.BlendModeOverride;
 import net.coderbot.iris.gl.blending.BufferBlendOverride;
 import net.coderbot.iris.gl.framebuffer.GlFramebuffer;
-import net.coderbot.iris.shaderpack.loading.ProgramId;
 import net.coderbot.iris.gl.program.ProgramImages;
 import net.coderbot.iris.gl.program.ProgramSamplers;
 import net.coderbot.iris.gl.program.ProgramUniforms;
@@ -50,7 +49,6 @@ public class CeleritasTerrainPipeline {
         private GlFramebuffer framebuffer;
         private BlendModeOverride blendModeOverride;
         private List<BufferBlendOverride> bufferBlendOverrides;
-        private float alphaReference;
 
         private PassInfo() {
             for (PatchShaderType type : PatchShaderType.VALUES) {
@@ -101,32 +99,23 @@ public class CeleritasTerrainPipeline {
         gbufferProgramSource.put(IrisTerrainPass.SHADOW_CUTOUT, shadowCutoutSource);
         gbufferProgramSource.put(IrisTerrainPass.SHADOW_TRANSLUCENT, shadowTranslucentSource);
 
-        // Initialize PassInfo, framebuffers, blend modes, and alpha in single pass
+        // Initialize PassInfo, framebuffers, and blend modes in single pass
         for (IrisTerrainPass pass : IrisTerrainPass.VALUES) {
             PassInfo passInfo = new PassInfo();
             passInfoMap.put(pass, passInfo);
 
             // Set up framebuffer, blend mode, and buffer blend overrides
-            final ProgramId programId = switch (pass) {
-                case GBUFFER_SOLID -> ProgramId.TerrainSolid;
-                case GBUFFER_CUTOUT -> ProgramId.TerrainCutout;
-                case GBUFFER_TRANSLUCENT -> ProgramId.Water;
-                case SHADOW_TRANSLUCENT -> ProgramId.ShadowWater;
-                case SHADOW -> ProgramId.ShadowSolid;
-                case SHADOW_CUTOUT -> ProgramId.ShadowCutout;
-            };
+            final Optional<ProgramSource> programSource = gbufferProgramSource.get(pass);
+            passInfo.blendModeOverride = programSource.flatMap(source -> source.getDirectives().getBlendModeOverride()).orElse(null);
 
             if (pass.isShadow()) {
                 passInfo.framebuffer = shadowFramebuffer;
-                passInfo.blendModeOverride = programId.getBlendModeOverride();
                 passInfo.bufferBlendOverrides = Collections.emptyList();
             } else if (renderTargets != null) {
                 ImmutableSet<Integer> flipped = pass == IrisTerrainPass.GBUFFER_TRANSLUCENT ? flippedAfterTranslucent : flippedAfterPrepare;
 
-                Optional<ProgramSource> programSource = gbufferProgramSource.get(pass);
                 programSource.ifPresentOrElse(source -> {
                     passInfo.framebuffer = renderTargets.createGbufferFramebuffer(flipped, source.getDirectives().getDrawBuffers());
-                    passInfo.blendModeOverride = source.getDirectives().getBlendModeOverride().orElse(programId.getBlendModeOverride());
 
                     passInfo.bufferBlendOverrides = new ArrayList<>();
                     source.getDirectives().getBufferBlendOverrides().forEach(information -> {
@@ -137,19 +126,11 @@ public class CeleritasTerrainPipeline {
                     });
                 }, () -> {
                     passInfo.framebuffer = renderTargets.createGbufferFramebuffer(flipped, new int[] {0});
-                    passInfo.blendModeOverride = programId.getBlendModeOverride();
                     passInfo.bufferBlendOverrides = Collections.emptyList();
                 });
             } else {
-                passInfo.blendModeOverride = programId.getBlendModeOverride();
                 passInfo.bufferBlendOverrides = Collections.emptyList();
             }
-
-            // Set alpha reference
-            passInfo.alphaReference = switch (pass) {
-                case GBUFFER_CUTOUT, SHADOW_CUTOUT -> 0.1f;
-                default -> 0.0f;
-            };
         }
 
         // Process and apply shader sources

@@ -831,6 +831,16 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 	}
 
 	@Override
+	public boolean shouldDisableFrustumCulling() {
+		return !packDirectives.shouldUseFrustumCulling();
+	}
+
+	@Override
+	public boolean shouldDisableOcclusionCulling() {
+		return !packDirectives.shouldUseOcclusionCulling();
+	}
+
+	@Override
 	public CloudSetting getCloudSetting() {
 		return cloudSetting;
 	}

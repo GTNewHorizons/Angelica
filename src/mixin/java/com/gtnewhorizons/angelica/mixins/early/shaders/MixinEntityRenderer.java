@@ -8,6 +8,8 @@ import com.gtnewhorizons.angelica.glsm.GLSMCurrentAttribs;
 import com.gtnewhorizons.angelica.glsm.GLSMDepthStencilAlpha;
 import com.gtnewhorizons.angelica.rendering.celeritas.CeleritasWorldRenderer;
 import com.gtnewhorizons.angelica.rendering.tesr.EntityShadowReplay;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import jss.notfine.core.SettingsManager;
 import net.coderbot.iris.Iris;
@@ -19,6 +21,7 @@ import net.coderbot.iris.pipeline.HandRenderer;
 import com.gtnewhorizons.angelica.compat.thaumcraft.ThaumometerScreen;
 import net.coderbot.iris.pipeline.WorldRenderingPhase;
 import net.coderbot.iris.pipeline.WorldRenderingPipeline;
+import net.coderbot.iris.shadows.frustum.fallback.NonCullingFrustum;
 import net.coderbot.iris.uniforms.CapturedRenderingState;
 import net.coderbot.iris.uniforms.SystemTimeUniforms;
 import net.irisshaders.iris.api.v0.IrisApi;
@@ -84,6 +87,11 @@ public abstract class MixinEntityRenderer implements IResourceManagerReloadListe
     private void iris$disableVanillaRenderHand() {
         @Surround.Skip
         boolean skip = IrisApi.getInstance().isShaderPackInUse();
+    }
+
+    @WrapOperation(method = "renderWorld(FJ)V", at = @At(value = "NEW", target = "net/minecraft/client/renderer/culling/Frustrum"))
+    private Frustrum iris$disableFrustumCulling(Operation<Frustrum> original) {
+        return Iris.getPipelineManager().getPipelineNullable().shouldDisableFrustumCulling() ? new NonCullingFrustum() : original.call();
     }
 
     @Inject(at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/RenderGlobal;clipRenderersByFrustum(Lnet/minecraft/client/renderer/culling/ICamera;F)V"), method = "renderWorld(FJ)V")

@@ -9,6 +9,7 @@ import com.gtnewhorizons.angelica.mixins.interfaces.SectionRenderDataStorageRegi
 import com.gtnewhorizons.angelica.rendering.celeritas.AngelicaRenderPassConfiguration;
 import com.gtnewhorizons.angelica.rendering.celeritas.TerrainDrawStats;
 import lombok.Getter;
+import net.coderbot.iris.Iris;
 import net.coderbot.iris.pipeline.ShadowRenderer;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -403,10 +404,10 @@ public final class GpuTerrainCuller {
         if (uboBytes == null) {
             uboBytes = FrustumExtractor.allocateUboByteBuffer();
         }
-        final boolean shadow = ShadowRenderer.ACTIVE;
+        final boolean bypass = ShadowRenderer.ACTIVE || Iris.enabled && Iris.getPipelineManager().getPipelineNullable().shouldDisableFrustumCulling();
         if (mvp == null) mvp = new Matrix4f();
         FrustumExtractor.writeFrustum(matrices.projection(), matrices.modelView(), camera, mvp, uboBytes);
-        FrustumExtractor.patchBypassFrustum(shadow, uboBytes);
+        FrustumExtractor.patchBypassFrustum(bypass, uboBytes);
 
         frustumUboBytes = uboBytes;
     }

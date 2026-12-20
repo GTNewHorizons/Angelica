@@ -17,6 +17,7 @@ import com.gtnewhorizons.angelica.rendering.celeritas.world.WorldSlice;
 import com.gtnewhorizons.angelica.rendering.celeritas.world.cloned.ClonedChunkSectionCache;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import net.coderbot.iris.Iris;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.WorldClient;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
@@ -133,7 +134,8 @@ public class AngelicaRenderSectionManager extends RenderSectionManager {
                 return false;
             }
         }
-        return ClientProxy.options().performance.useOcclusionCulling;
+        return ClientProxy.options().performance.useOcclusionCulling
+            && !(Iris.enabled && Iris.getPipelineManager().getPipelineNullable().shouldDisableOcclusionCulling());
     }
 
     @Override
