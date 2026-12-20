@@ -21,7 +21,7 @@ BAD_LINE = re.compile(
     r"Flyby debugEntries:|Flyby: debug entry list is not available|Flyby: unknown debugProfile|"
     r"Debug screen compat entry for \S+ failed to register|"
     r"Failed to (?:load|save|set aside the unreadable) debug screen profile|toggle listeners kept changing|"
-    r"Flyby heap check: (?:FAIL|SKIPPED)"
+    r"Flyby heap check: (?:FAIL|SKIPPED)|Flyby gui: .* FAIL(?: |$)"
 )
 OVERLAY_RE = re.compile(r"Flyby debug overlay shot=(\d+) mode=(\w+)(?:.* renderers=(\S*))?")
 LINE_RE = re.compile(r"Flyby debug line shot=(\d+) id=(\S+) text=(.*)")
@@ -99,6 +99,26 @@ def check_lines(variant_dir, lines, opts, reasons):
     for pat in opts.get("require_line") or []:
         if not any(re.search(pat, l) for l in lines):
             reasons.append("missing line /" + pat + "/")
+    for pat in opts.get("forbid_line") or []:
+        if any(re.search(pat, l) for l in lines):
+            reasons.append("forbidden line /" + pat + "/")
+    for start, end, pat, want in opts.get("count_line") or []:
+        got = count_between(lines, start, end, pat)
+        if got != int(want):
+            reasons.append(str(got) + " lines /" + pat + "/ between /" + start + "/ and /" + end + "/, expected " + str(want))
+
+
+def count_between(lines, start, end, pat):
+    count = None
+    for l in lines:
+        if count is None:
+            if re.search(start, l):
+                count = 0
+        elif re.search(end, l):
+            return count
+        elif re.search(pat, l):
+            count += 1
+    return -1
 
 
 def check(variant_dir, exit_status, new_crashes, opts=None):
@@ -263,6 +283,12 @@ def self_test():
             ("line-ok", GOOD_LOG, {"require_line": ["Flyby complete"]}, 0),
             ("line-missing", GOOD_LOG, {"require_line": ["Loading mod Thaum"]}, 1),
             ("line-latest", GOOD_LOG, {"require_line": ["only here"]}, 0),
+            ("forbid-ok", GOOD_LOG, {"forbid_line": ["Loading mod Thaum"]}, 0),
+            ("forbid-hit", GOOD_LOG, {"forbid_line": ["Flyby complete"]}, 1),
+            ("count-ok", GOOD_LOG + ["A start", "x load", "B end", "x load"], {"count_line": [("A start", "B end", "load", "1")]}, 0),
+            ("count-wrong", GOOD_LOG + ["A start", "x load", "x load", "B end"], {"count_line": [("A start", "B end", "load", "1")]}, 1),
+            ("count-no-end", GOOD_LOG + ["A start", "x load"], {"count_line": [("A start", "B end", "load", "1")]}, 1),
+            ("gui-fail", GOOD_LOG + ["[10:00:06] [Client thread/WARN] [Angelica/Flyby/]: Flyby gui: click Apply FAIL no match"], {}, 1),
             ("dup-fail", GOOD_LOG + ov, {"forbid_dup": True}, 1),
             ("dup-ok", GOOD_LOG + ov_dup[:3] + ov_dup[4:5], {"forbid_dup": True}, 0),
             ("dup-spaces-fail", GOOD_LOG + ov_dup, {"forbid_dup": True}, 1),
@@ -304,6 +330,8 @@ def main(argv):
     ap.add_argument("--require-renderers", metavar="a,b")
     ap.add_argument("--require-mod", action="append", metavar="NAME")
     ap.add_argument("--require-line", action="append", metavar="REGEX")
+    ap.add_argument("--forbid-line", action="append", metavar="REGEX")
+    ap.add_argument("--count-line", action="append", nargs=4, metavar=("START", "END", "REGEX", "N"))
     ap.add_argument("--forbid-dup", action="store_true")
     a = ap.parse_args(argv[1:])
     return check(a.variant_dir, a.exit_status, a.new_crashes, vars(a))

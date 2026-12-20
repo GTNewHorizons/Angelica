@@ -206,13 +206,16 @@ public class ShaderPackSelectionList extends IrisGuiSlot {
         this.screen.refreshScreenSwitchButton();
     }
 
-    public void select(String name) {
-        for (BaseEntry entry : this.entries) {
-            if (entry instanceof ShaderPackEntry shaderPackEntry && name.equals(shaderPackEntry.getPackName())) {
-                setSelected(shaderPackEntry);
-                return;
-            }
+    public int indexOf(String packName) {
+        for (int i = 0; i < this.entries.size(); i++) {
+            if (this.entries.get(i) instanceof ShaderPackEntry entry && packName.equals(entry.getPackName())) return i;
         }
+        return -1;
+    }
+
+    public void select(String name) {
+        final int index = indexOf(name);
+        if (index >= 0) setSelected((ShaderPackEntry) this.entries.get(index));
     }
 
     @Override

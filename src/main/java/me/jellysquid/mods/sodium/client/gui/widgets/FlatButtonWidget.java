@@ -1,17 +1,18 @@
 package me.jellysquid.mods.sodium.client.gui.widgets;
 
 import com.gtnewhorizons.angelica.compat.mojang.Drawable;
+import lombok.Getter;
 import lombok.Setter;
 import me.jellysquid.mods.sodium.client.util.Dim2i;
 
 public class FlatButtonWidget extends AbstractWidget implements Drawable {
-    private final Dim2i dim;
-    private final String label;
+    @Getter private final Dim2i dim;
+    @Getter private final String label;
     private final Runnable action;
 
     @Setter private boolean selected;
-    @Setter private boolean enabled = true;
-    @Setter private boolean visible = true;
+    @Getter @Setter private boolean enabled = true;
+    @Getter @Setter private boolean visible = true;
     @Setter private boolean leftAligned;
 
     public FlatButtonWidget(Dim2i dim, String label, Runnable action) {

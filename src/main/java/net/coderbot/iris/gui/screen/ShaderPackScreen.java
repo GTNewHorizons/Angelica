@@ -1,5 +1,6 @@
 package net.coderbot.iris.gui.screen;
 
+import lombok.Getter;
 import com.gtnewhorizons.angelica.AngelicaMod;
 import com.gtnewhorizons.angelica.glsm.GLSMAttribStack;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
@@ -102,7 +103,7 @@ public class ShaderPackScreen extends GuiScreen implements HudHideable {
 
     private final String irisTextComponent;
 
-    private ShaderPackSelectionList shaderPackList;
+    @Getter private ShaderPackSelectionList shaderPackList;
 
     private @Nullable ShaderPackOptionList shaderOptionList = null;
     private @Nullable NavigationController navigation = null;

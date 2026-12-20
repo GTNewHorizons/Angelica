@@ -48,6 +48,7 @@ import net.minecraft.world.storage.ThreadedFileIOBase;
 import net.minecraftforge.common.DimensionManager;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.Display;
 
 import java.lang.management.GarbageCollectorMXBean;
@@ -275,6 +276,7 @@ public final class FlybyRunner {
         if (worldChangesDiscarded && mc.getIntegratedServer() == null) {
             worldChangesDiscarded = false;
         }
+        if (mc.isGamePaused()) this.advanceScene(null);
         if (this.state == State.IDLE || this.state == State.DONE) return;
 
         if (mc.theWorld == null && (this.state == State.PREPARING || this.state == State.WARMUP || this.state == State.RUNNING || this.state == State.SETTLE)) {
@@ -651,7 +653,7 @@ public final class FlybyRunner {
 
     private void holdPosition(EntityClientPlayerMP player) {
         final int last = this.pathX.length - 1;
-        if (last < 0) return;
+        if (last < 0 || player.ridingEntity != null) return;
 
         player.motionX = 0.0D;
         player.motionY = 0.0D;
@@ -668,6 +670,7 @@ public final class FlybyRunner {
     }
 
     private void applyPosition(EntityClientPlayerMP player, int index) {
+        if (player.ridingEntity != null) return;
         final int i = Math.min(index, this.pathX.length - 1);
         final int prev = Math.max(0, i - 1);
 
@@ -735,7 +738,7 @@ public final class FlybyRunner {
             this.clearScene(server);
         }
 
-        this.runDeferred(server);
+        this.advanceScene(server);
 
         final FlybyRequest request = this.pendingRequest.getAndSet(null);
         if (request == null) return;
@@ -948,21 +951,23 @@ public final class FlybyRunner {
 
         final ChunkCoordinates anchor = new ChunkCoordinates(MathHelper.floor_double(request.originX()), MathHelper.floor_double(feetY + 0.5D), MathHelper.floor_double(request.originZ()));
         this.sceneSender = new FlybyCommandSender(player, anchor);
-        this.sceneTick = 0;
-        for (String raw : this.sceneCommands) {
-            final String line = FlybyScene.expand(raw, anchor.posX, anchor.posY, anchor.posZ);
-            if (!line.startsWith("after ")) {
-                this.runSceneLine(server, line);
-                continue;
+        synchronized (this.sceneDeferred) {
+            this.sceneTick = 0;
+            for (String raw : this.sceneCommands) {
+                final String line = FlybyScene.expand(raw, anchor.posX, anchor.posY, anchor.posZ);
+                if (!line.startsWith("after ")) {
+                    this.runSceneLine(server, line);
+                    continue;
+                }
+                final FlybyScene.Deferred deferred = FlybyScene.deferred(line);
+                if (deferred == null) {
+                    LOGGER.warn("flyby scene command did not execute: {}", line);
+                } else {
+                    this.sceneDeferred.add(deferred);
+                }
             }
-            final FlybyScene.Deferred deferred = FlybyScene.deferred(line);
-            if (deferred == null) {
-                LOGGER.warn("flyby scene command did not execute: {}", line);
-            } else {
-                this.sceneDeferred.add(deferred);
-            }
+            LOGGER.info("Flyby scene: ran {} commands, {} deferred", this.sceneCommands.length - this.sceneDeferred.size(), this.sceneDeferred.size());
         }
-        LOGGER.info("Flyby scene: ran {} commands, {} deferred", this.sceneCommands.length - this.sceneDeferred.size(), this.sceneDeferred.size());
         if (Tracy.ENABLED) Tracy.message("flyby scene " + this.sceneCommands.length + " commands");
         int total = 0;
         for (WorldServer world : server.worldServers) {
@@ -977,25 +982,30 @@ public final class FlybyRunner {
         }
     }
 
-    private void runDeferred(MinecraftServer server) {
-        if (this.sceneDeferred.isEmpty()) return;
+    /** A paused game stops server ticks, so the client tick advances the scene then and runs only client-side lines. */
+    private void advanceScene(@Nullable MinecraftServer server) {
+        synchronized (this.sceneDeferred) {
+            if (this.sceneDeferred.isEmpty()) return;
 
-        this.sceneTick++;
-        int i = 0;
-        while (i < this.sceneDeferred.size()) {
-            final FlybyScene.Deferred deferred = this.sceneDeferred.get(i);
-            if (deferred.ticks() > this.sceneTick) {
-                i++;
-                continue;
+            this.sceneTick++;
+            int i = 0;
+            while (i < this.sceneDeferred.size()) {
+                final FlybyScene.Deferred deferred = this.sceneDeferred.get(i);
+                if (deferred.ticks() > this.sceneTick || (server == null && !FlybyScene.runsOnClient(deferred.line()))) {
+                    i++;
+                    continue;
+                }
+                this.sceneDeferred.remove(i);
+                LOGGER.info("Flyby scene: tick {} {}", this.sceneTick, deferred.line().length() > 80 ? deferred.line().substring(0, 80) : deferred.line());
+                this.runSceneLine(server, deferred.line());
             }
-            this.sceneDeferred.remove(i);
-            LOGGER.info("Flyby scene: tick {} {}", this.sceneTick, deferred.line().length() > 80 ? deferred.line().substring(0, 80) : deferred.line());
-            this.runSceneLine(server, deferred.line());
         }
     }
 
     private void clearScene(MinecraftServer server) {
-        this.sceneDeferred.clear();
+        synchronized (this.sceneDeferred) {
+            this.sceneDeferred.clear();
+        }
         this.sceneSender = null;
         int remaining = 0;
         int cleared = 0;

@@ -25,7 +25,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 
 public class SearchTextFieldComponent extends AbstractWidget {
-    protected final Dim2i dim;
+    @Getter protected final Dim2i dim;
     protected final List<OptionPage> pages;
     private final FontRenderer textRenderer = Minecraft.getMinecraft().fontRenderer;
     private final Predicate<String> textPredicate = Objects::nonNull;

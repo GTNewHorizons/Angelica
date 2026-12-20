@@ -349,7 +349,7 @@ public enum Mixins implements IMixins {
         )
     ),
 
-    ANGELICA_FLYBY(new MixinBuilder("Flyby benchmark scene support: freeze world saving, hold chunks, suppress undead sunlight burn")
+    ANGELICA_FLYBY(new MixinBuilder("Flyby benchmark scene support: freeze world saving, hold chunks, suppress undead sunlight burn, drive menus")
         .setPhase(Phase.EARLY)
         .setApplyIf(() -> SystemProperties.debugTooling())
         .addClientMixins(
@@ -357,6 +357,7 @@ public enum Mixins implements IMixins {
             , "angelica.debug.MixinAnvilChunkLoader_FlybyDiscard"
             , "angelica.debug.MixinWorldServer_FlybyDiscard"
             , "angelica.debug.MixinEntityUndead_FlybySunlight"
+            , "angelica.debug.MixinGuiScreen_FlybyInput"
         )
     ),
 

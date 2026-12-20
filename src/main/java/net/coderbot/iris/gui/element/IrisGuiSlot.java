@@ -86,8 +86,8 @@ public abstract class IrisGuiSlot extends GuiSlot {
         final int elementRight = this.width / 2 + this.getListWidth() / 2 - hitRightInset() + hitXShift();
         final int relativeY = mouseY - this.top + (int) this.amountScrolled - hitYOffset();
         boolean handled = false;
-        final boolean leftMouseDown = Mouse.isButtonDown(0);
-        final boolean rightMouseDown = Mouse.isButtonDown(1);
+        final boolean leftMouseDown = mouseButton == 0;
+        final boolean rightMouseDown = mouseButton == 1;
 
         if (mouseX <= this.left || mouseX >= this.right || mouseY <= this.top || mouseY >= this.bottom) {
             return false;
