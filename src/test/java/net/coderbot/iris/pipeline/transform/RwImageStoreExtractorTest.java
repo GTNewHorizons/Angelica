@@ -2,7 +2,7 @@ package net.coderbot.iris.pipeline.transform;
 
 import com.gtnewhorizons.angelica.rendering.celeritas.iris.IrisExtendedChunkVertexType;
 import com.gtnewhorizons.angelica.rendering.celeritas.iris.IrisQuadRelativeChunkVertexType;
-import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager;
+import com.gtnewhorizons.angelica.spirv.transform.PerFrameBlockInjector;
 import org.embeddedt.embeddium.impl.render.chunk.vertex.format.ChunkVertexType;
 import org.embeddedt.embeddium.impl.render.chunk.vertex.format.VertexFetchMode;
 import org.junit.jupiter.api.AfterEach;
@@ -112,7 +112,7 @@ class RwImageStoreExtractorTest {
     }
 
     @Test void compute_ssboBindingDoesNotCollideWithShaderpackSlots() {
-        assertTrue(RwImageStoreExtractor.VG_VBUF_SSBO_BINDING > ShaderManager.PER_FRAME_BLOCK_BINDING, "VG_VBUF_SSBO_BINDING must sit above shaderpack buffer.N slots 0-12 and the Angelica blocks at 14/15; got " + RwImageStoreExtractor.VG_VBUF_SSBO_BINDING);
+        assertTrue(RwImageStoreExtractor.VG_VBUF_SSBO_BINDING > PerFrameBlockInjector.PER_FRAME_BLOCK_BINDING, "VG_VBUF_SSBO_BINDING must sit above shaderpack buffer.N slots 0-12 and the Angelica blocks at 14/15; got " + RwImageStoreExtractor.VG_VBUF_SSBO_BINDING);
     }
 
     @Test void compute_hoistsAttributeDependentGlobalInitializers() {

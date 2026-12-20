@@ -6,7 +6,7 @@ import com.gtnewhorizons.angelica.sdlgpu.SDLGPURenderBackend;
 import com.gtnewhorizons.angelica.sdlgpu.device.Device;
 import com.gtnewhorizons.angelica.sdlgpu.frame.FrameManager.FrameState;
 import com.gtnewhorizons.angelica.sdlgpu.resource.ResourceManager;
-import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager;
+import com.gtnewhorizons.angelica.spirv.transform.PerFrameBlockInjector;
 
 final class SdlFramePlots {
 
@@ -102,14 +102,14 @@ final class SdlFramePlots {
         Tracy.plotInt(PLOT_EXT_UBO_PUSHES, f.externalUboPushesThisFrame);
         Tracy.plotInt(PLOT_EXT_UBO_PUSH_SKIPS, f.externalUboPushSkipsThisFrame);
         Tracy.plotInt(PLOT_PERSISTENT_DRAINS, f.persistentDrainsThisFrame);
-        Tracy.plotInt(PLOT_PER_FRAME_BLOCK_FLUSHES, f.uniformBlockFlushesThisFrame[ShaderManager.BLOCK_PER_FRAME]);
+        Tracy.plotInt(PLOT_PER_FRAME_BLOCK_FLUSHES, f.uniformBlockFlushesThisFrame[PerFrameBlockInjector.BLOCK_PER_FRAME]);
         Tracy.plotInt(PLOT_PER_FRAME_BLOCK_PASS_BREAKS, f.perFrameBlockPassBreaksThisFrame);
         Tracy.plotInt(PLOT_BATCH_BREAK_PIPELINE, f.batchBreakPipelineThisFrame);
         Tracy.plotInt(PLOT_BATCH_BREAK_SAMPLER, f.batchBreakSamplerThisFrame);
         Tracy.plotInt(PLOT_STATE_APPLIES, f.stateAppliesThisFrame);
-        Tracy.plotInt(PLOT_PER_FRAME_BLOCK_BYTES, f.uniformBlockBytesThisFrame[ShaderManager.BLOCK_PER_FRAME]);
-        Tracy.plotInt(PLOT_PER_PASS_BLOCK_FLUSHES, f.uniformBlockFlushesThisFrame[ShaderManager.BLOCK_PER_PASS]);
-        Tracy.plotInt(PLOT_PER_PASS_BLOCK_BYTES, f.uniformBlockBytesThisFrame[ShaderManager.BLOCK_PER_PASS]);
+        Tracy.plotInt(PLOT_PER_FRAME_BLOCK_BYTES, f.uniformBlockBytesThisFrame[PerFrameBlockInjector.BLOCK_PER_FRAME]);
+        Tracy.plotInt(PLOT_PER_PASS_BLOCK_FLUSHES, f.uniformBlockFlushesThisFrame[PerFrameBlockInjector.BLOCK_PER_PASS]);
+        Tracy.plotInt(PLOT_PER_PASS_BLOCK_BYTES, f.uniformBlockBytesThisFrame[PerFrameBlockInjector.BLOCK_PER_PASS]);
         Tracy.plotInt(PLOT_ACQUIRE_WAIT_US, f.acquireWaitNanosThisFrame / 1000);
         Tracy.plotInt(PLOT_GPU_WAIT_US, f.gpuWaitNanosThisFrame / 1000);
         final long nowNanos = System.nanoTime();

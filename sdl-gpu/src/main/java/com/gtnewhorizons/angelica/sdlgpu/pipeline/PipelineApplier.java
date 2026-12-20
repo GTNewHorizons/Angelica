@@ -29,11 +29,13 @@ import com.gtnewhorizons.angelica.sdlgpu.sampler.SamplerBinder;
 import com.gtnewhorizons.angelica.sdlgpu.sampler.MovedSamplerCopies;
 import com.gtnewhorizons.angelica.sdlgpu.sampler.StorageBufferBinder;
 import com.gtnewhorizons.angelica.sdlgpu.sampler.StorageTextureBinder;
-import com.gtnewhorizons.angelica.sdlgpu.shader.MatrixMarshal;
 import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager;
-import com.gtnewhorizons.angelica.sdlgpu.shader.Std140Writer;
 import com.gtnewhorizons.angelica.sdlgpu.shader.UniformStaging;
-import com.gtnewhorizons.angelica.sdlgpu.util.MemoryAccess;
+import com.gtnewhorizons.angelica.spirv.util.MemoryAccess;
+import com.gtnewhorizons.angelica.spirv.transform.PerFrameBlockInjector;
+import com.gtnewhorizons.angelica.spirv.link.UniformMemberInfo;
+import com.gtnewhorizons.angelica.spirv.uniform.MatrixMarshal;
+import com.gtnewhorizons.angelica.spirv.uniform.Std140Writer;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import org.lwjgl.system.MemoryUtil;
@@ -805,7 +807,7 @@ public final class PipelineApplier {
     }
 
     public void flushUniformBlocks(ContextState st) {
-        for (int b = 0; b < ShaderManager.BLOCK_COUNT; b++) {
+        for (int b = 0; b < PerFrameBlockInjector.BLOCK_COUNT; b++) {
             flushUniformBlock(st, b);
         }
         frameManager.endCopyPassIfActive();
@@ -820,7 +822,7 @@ public final class PipelineApplier {
             resourceManager.createBuffer(block.glId, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, size);
             block.allocSize = size;
 
-            st.boundSsboByIndex[ShaderManager.BLOCK_BINDINGS[b]] = block.glId;
+            st.boundSsboByIndex[PerFrameBlockInjector.BLOCK_BINDINGS[b]] = block.glId;
             st.ssboBindGen++;
 
             block.staging(size);
@@ -888,8 +890,8 @@ public final class PipelineApplier {
         }
         us.uniformDataBySlot[location] = data;
         us.uniformValueHashBySlot[location] = valueKey;
-        for (int b = 0; b < ShaderManager.BLOCK_COUNT; b++) {
-            final ShaderManager.UniformMemberInfo info = prog.blockInfoBySlot[b][location];
+        for (int b = 0; b < PerFrameBlockInjector.BLOCK_COUNT; b++) {
+            final UniformMemberInfo info = prog.blockInfoBySlot[b][location];
             if (info == null) continue;
             final ContextState.UniformBlockState block = st.uniformBlocks[b];
             if (prog.blockSize[b] > block.size) block.size = prog.blockSize[b];
@@ -905,7 +907,7 @@ public final class PipelineApplier {
             }
             writeMember(st, prog, blockFb, prog.blockSize[b], info, data, location, false);
             block.dirty = true;
-            if (VERIFY_PER_FRAME_BLOCK && b == ShaderManager.BLOCK_PER_FRAME && block.flushedThisFrame) {
+            if (VERIFY_PER_FRAME_BLOCK && b == PerFrameBlockInjector.BLOCK_PER_FRAME && block.flushedThisFrame) {
                 notePerFrameBlockDrift(prog, location);
             }
             return;
@@ -914,7 +916,7 @@ public final class PipelineApplier {
     }
 
     private void putArrayElement(ContextState st, ShaderManager.ProgramObject prog, UniformStaging us, int base, int location, float[] data) {
-        final ShaderManager.UniformMemberInfo baseInfo = prog.memberInfo(base);
+        final UniformMemberInfo baseInfo = prog.memberInfo(base);
         if (baseInfo == null) return;
         final int len = prog.arrayLenBySlot[location];
         final int index = prog.arrayIndexBySlot[location];
@@ -947,8 +949,8 @@ public final class PipelineApplier {
             return;
         }
         us.uniformValueHashBySlot[base] = storageHash;
-        for (int b = 0; b < ShaderManager.BLOCK_COUNT; b++) {
-            final ShaderManager.UniformMemberInfo info = prog.blockInfoBySlot[b][location];
+        for (int b = 0; b < PerFrameBlockInjector.BLOCK_COUNT; b++) {
+            final UniformMemberInfo info = prog.blockInfoBySlot[b][location];
             if (info == null) continue;
             final ContextState.UniformBlockState block = st.uniformBlocks[b];
             if (prog.blockSize[b] > block.size) block.size = prog.blockSize[b];
@@ -957,7 +959,7 @@ public final class PipelineApplier {
             if (hashSlot >= 0) block.setHash(hashSlot, storageHash);
             writeMember(st, prog, blockFb, prog.blockSize[b], info, data, location, false);
             block.dirty = true;
-            if (VERIFY_PER_FRAME_BLOCK && b == ShaderManager.BLOCK_PER_FRAME && block.flushedThisFrame) {
+            if (VERIFY_PER_FRAME_BLOCK && b == PerFrameBlockInjector.BLOCK_PER_FRAME && block.flushedThisFrame) {
                 notePerFrameBlockDrift(prog, base);
             }
             return;
@@ -966,12 +968,12 @@ public final class PipelineApplier {
     }
 
     private void writeStages(ContextState st, ShaderManager.ProgramObject prog, UniformStaging us, int location, float[] data) {
-        final ShaderManager.UniformMemberInfo vs = prog.vsInfoBySlot[location];
+        final UniformMemberInfo vs = prog.vsInfoBySlot[location];
         if (vs != null && us.vsUniformFb != null) {
             writeMember(st, prog, us.vsUniformFb, prog.vertexUboSize, vs, data, location, true);
             us.vsUniformDirty = true;
         }
-        final ShaderManager.UniformMemberInfo fs = prog.fsInfoBySlot[location];
+        final UniformMemberInfo fs = prog.fsInfoBySlot[location];
         if (fs != null && us.fsUniformFb != null) {
             writeMember(st, prog, us.fsUniformFb, prog.fragmentUboSize, fs, data, location, false);
             us.fsUniformDirty = true;
@@ -1000,12 +1002,12 @@ public final class PipelineApplier {
         putUniform(st, location, out);
     }
 
-    private static int elementCount(ShaderManager.UniformMemberInfo info, float[] data) {
+    private static int elementCount(UniformMemberInfo info, float[] data) {
         final int floatsPerElement = info.vectorSize() * info.columns();
         return floatsPerElement <= 0 ? 0 : data.length / floatsPerElement;
     }
 
-    private void writeMember(ContextState st, ShaderManager.ProgramObject prog, FloatBuffer ubo, int uboSize, ShaderManager.UniformMemberInfo info, float[] data, int loc, boolean isVs) {
+    private void writeMember(ContextState st, ShaderManager.ProgramObject prog, FloatBuffer ubo, int uboSize, UniformMemberInfo info, float[] data, int loc, boolean isVs) {
         final int count = Math.min(elementCount(info, data), info.arrayLen());
         if (count <= 0) return;
         final int dataBytes = count * info.vectorSize() * info.columns() * 4;

@@ -33,5 +33,8 @@ project(":glsm").projectDir = file("../glsm")
 include("lwjgl3-backend")
 project(":lwjgl3-backend").projectDir = file("../lwjgl3-backend")
 
+include("spirv-shader")
+project(":spirv-shader").projectDir = file("../spirv-shader")
+
 include("sdl-gpu")
 project(":sdl-gpu").projectDir = file("../sdl-gpu")

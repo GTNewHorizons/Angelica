@@ -1,15 +1,15 @@
 package com.gtnewhorizons.angelica.sdlgpu.shader;
 
 import com.gtnewhorizons.angelica.glsm.shader.ShaderCacheIO;
-import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager.BlockReflection;
-import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager.FsInput;
 import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager.GraphicsBindingMap;
-import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager.PrewarmTransformResult;
-import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager.ResourceCounts;
-import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager.StageReflection;
-import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager.UboMember;
-import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager.VsInput;
-import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager.VsOutput;
+import com.gtnewhorizons.angelica.spirv.transform.ShaderTransform;
+import com.gtnewhorizons.angelica.spirv.reflect.BlockReflection;
+import com.gtnewhorizons.angelica.spirv.reflect.FsInput;
+import com.gtnewhorizons.angelica.spirv.reflect.ResourceCounts;
+import com.gtnewhorizons.angelica.spirv.reflect.StageReflection;
+import com.gtnewhorizons.angelica.spirv.reflect.UboMember;
+import com.gtnewhorizons.angelica.spirv.reflect.VsInput;
+import com.gtnewhorizons.angelica.spirv.reflect.VsOutput;
 
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
@@ -85,12 +85,12 @@ final class ShaderStageSerializer {
         return bytes.toByteArray();
     }
 
-    static PrewarmTransformResult decodeTransform(byte[] data) {
+    static ShaderTransform.Transformed decodeTransform(byte[] data) {
         try {
             final ByteBuffer in = ByteBuffer.wrap(data);
             final String source = readStr(in);
             final Set<String> bools = readStrSet(in);
-            return new PrewarmTransformResult(source, bools);
+            return new ShaderTransform.Transformed(source, bools);
         } catch (RuntimeException e) {
             return null;
         }

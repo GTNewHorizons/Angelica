@@ -17,7 +17,6 @@ import com.gtnewhorizons.angelica.proxy.ClientProxy;
 import com.gtnewhorizons.angelica.rendering.StateAwareTessellator;
 import com.gtnewhorizons.angelica.rendering.celeritas.TerrainVertexFormats;
 import com.gtnewhorizons.angelica.rendering.celeritas.api.IrisShaderProviderHolder;
-import com.gtnewhorizons.angelica.sdlgpu.SDLGPUGate;
 import com.gtnewhorizons.angelica.utils.AngelicaJar;
 import cpw.mods.fml.client.registry.ClientRegistry;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
@@ -175,7 +174,7 @@ public class Iris {
                 ShaderTransformer.clearCache();
                 GlslVulkanPreprocess.clearCache();
                 if (RenderSystem.isGLES() || RenderSystem.requiresSpirvShaders()) SpirvCompiler.clearCache();
-                SDLGPUGate.clearShaderPrewarmCache();
+                RenderSystem.clearShaderPrewarmCache();
             });
         }
 

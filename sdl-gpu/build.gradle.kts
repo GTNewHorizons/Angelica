@@ -59,6 +59,7 @@ repositories {
 
 dependencies {
     api(project(":glsm"))
+    api(project(":spirv-shader"))
 
     compileOnly(libs.lwjgl3ify) { artifact { classifier = "dev" }; isTransitive = false }
     compileOnly(libs.retrofuturabootstrap) { isTransitive = false }
@@ -79,6 +80,7 @@ dependencies {
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testImplementation(testFixtures(project(":glsm")))
+    testImplementation(testFixtures(project(":spirv-shader")))
     testImplementation(project(":glsm")) {
         capabilities { requireCapability("${project.group}:glsm-stubs") }
     }

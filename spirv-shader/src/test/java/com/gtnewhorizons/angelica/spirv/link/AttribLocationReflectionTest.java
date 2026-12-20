@@ -1,0 +1,113 @@
+package com.gtnewhorizons.angelica.spirv.link;
+
+
+import com.gtnewhorizons.angelica.spirv.reflect.BlockReflection;
+import com.gtnewhorizons.angelica.spirv.reflect.ResourceCounts;
+import com.gtnewhorizons.angelica.spirv.reflect.StageReflection;
+import com.gtnewhorizons.angelica.spirv.reflect.VsInput;
+import org.junit.jupiter.api.Test;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL20;
+import org.lwjgl.util.spvc.Spvc;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class AttribLocationReflectionTest {
+
+    private static StageReflection reflectionWith(VsInput... inputs) {
+        return new StageReflection(
+            ResourceCounts.EMPTY, List.of(), List.of(), List.of(), List.of(), 0, List.of(),
+            List.of(inputs), List.of(), List.of(), -1, 0, 0, 0, 0, BlockReflection.emptyBlocks(), List.of());
+    }
+
+    private static ByteBuffer spirvWithWord(int offset, int value) {
+        final ByteBuffer buf = ByteBuffer.allocateDirect((offset + 1) * 4).order(ByteOrder.nativeOrder());
+        buf.asIntBuffer().put(offset, value);
+        return buf;
+    }
+
+    @Test
+    void autoMappedAttributeIsResolved() {
+        final LinkedProgram prog = new LinkedProgram(16);
+        prog.vertexSpirv = spirvWithWord(2, 0);
+        ProgramLinker.applyAttribLocationsAndInputMask(prog, reflectionWith(new VsInput("vertexId", 2, 0, 1, Spvc.SPVC_BASETYPE_FP32)));
+
+        assertEquals(0, prog.resolvedAttribLocations.getInt("vertexId"));
+        assertEquals(1, prog.vertexInputMask);
+        assertEquals(-1, prog.resolvedAttribLocations.getInt("doesNotExist"));
+    }
+
+    @Test
+    void explicitBindingPatchesSpirvAndResolvedMap() {
+        final LinkedProgram prog = new LinkedProgram(16);
+        prog.attribLocationBindings.put("vertexId", 5);
+        prog.vertexSpirv = spirvWithWord(2, 0);
+        ProgramLinker.applyAttribLocationsAndInputMask(prog, reflectionWith(new VsInput("vertexId", 2, 0, 1, Spvc.SPVC_BASETYPE_FP32)));
+
+        assertEquals(5, prog.vertexSpirv.asIntBuffer().get(2));
+        assertEquals(5, prog.resolvedAttribLocations.getInt("vertexId"));
+        assertEquals(1 << 5, prog.vertexInputMask);
+    }
+
+    @Test
+    void relinkRefreshesResolvedLocations() {
+        final LinkedProgram prog = new LinkedProgram(16);
+        prog.vertexSpirv = spirvWithWord(2, 0);
+        final StageReflection vs = reflectionWith(new VsInput("vertexId", 2, 0, 1, Spvc.SPVC_BASETYPE_FP32));
+        ProgramLinker.applyAttribLocationsAndInputMask(prog, vs);
+        assertEquals(0, prog.resolvedAttribLocations.getInt("vertexId"));
+
+        prog.attribLocationBindings.put("vertexId", 3);
+        prog.vertexSpirv = spirvWithWord(2, 0);
+        ProgramLinker.applyAttribLocationsAndInputMask(prog, vs);
+        assertEquals(3, prog.resolvedAttribLocations.getInt("vertexId"));
+        assertEquals(1 << 3, prog.vertexInputMask);
+    }
+
+    @Test
+    void activeAttribNamesComeFromReflectionOnceLinked() {
+        final LinkedProgram prog = new LinkedProgram(16);
+        prog.vertexSpirv = spirvWithWord(6, 1);
+        final ByteBuffer buf = prog.vertexSpirv;
+        buf.asIntBuffer().put(3, 0);
+        ProgramLinker.applyAttribLocationsAndInputMask(prog, reflectionWith(
+            new VsInput("a_Pos", 3, 0, 3, Spvc.SPVC_BASETYPE_FP32),
+            new VsInput("vertexId", 6, 1, 1, Spvc.SPVC_BASETYPE_FP32)));
+        prog.linked = true;
+
+        assertEquals(List.of("a_Pos", "vertexId"), prog.getActiveAttribNames());
+    }
+
+    @Test
+    void activeAttribNamesCacheInvalidatedOnRelink() {
+        final LinkedProgram prog = new LinkedProgram(16);
+        prog.vertexSpirv = spirvWithWord(2, 0);
+        ProgramLinker.applyAttribLocationsAndInputMask(
+            prog, reflectionWith(new VsInput("first", 2, 0, 1, Spvc.SPVC_BASETYPE_FP32)));
+        prog.linked = true;
+        assertEquals(List.of("first"), prog.getActiveAttribNames());
+
+        prog.vertexSpirv = spirvWithWord(2, 0);
+        ProgramLinker.applyAttribLocationsAndInputMask(
+            prog, reflectionWith(new VsInput("second", 2, 0, 1, Spvc.SPVC_BASETYPE_FP32)));
+        assertEquals(List.of("second"), prog.getActiveAttribNames());
+    }
+
+    @Test
+    void attribGlTypeFromReflection() {
+        final LinkedProgram prog = new LinkedProgram(16);
+        prog.vertexSpirv = spirvWithWord(6, 1);
+        prog.vertexSpirv.asIntBuffer().put(3, 0);
+        ProgramLinker.applyAttribLocationsAndInputMask(prog, reflectionWith(
+            new VsInput("vertexId", 3, 0, 1, Spvc.SPVC_BASETYPE_FP32),
+            new VsInput("cell", 6, 1, 3, Spvc.SPVC_BASETYPE_INT32)));
+
+        assertEquals(GL11.GL_FLOAT, prog.getAttribGlType("vertexId"));
+        assertEquals(GL20.GL_INT_VEC3, prog.getAttribGlType("cell"));
+        assertEquals(GL20.GL_FLOAT_VEC4, prog.getAttribGlType("unknown"));
+    }
+}

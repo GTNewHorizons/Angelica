@@ -1,7 +1,7 @@
 package com.gtnewhorizons.angelica.sdlgpu;
 
 import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
-import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager;
+import com.gtnewhorizons.angelica.spirv.transform.PerFrameBlockInjector;
 import org.embeddedt.embeddium.impl.render.chunk.vertex.format.VertexFetchGenerator;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.GL11;
@@ -72,7 +72,7 @@ class SDLGPUBufferQueryTest {
     @Test
     void shaderStorageBindingsStayBelowTheVertexDataBinding() {
         final int bindings = new SDLGPURenderBackend().getInteger(GL43.GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS);
-        assertTrue(bindings <= VertexFetchGenerator.VERTEX_DATA_STORAGE_BINDING, "GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS " + bindings + " lets celeritas pull vertices from storage binding " + VertexFetchGenerator.VERTEX_DATA_STORAGE_BINDING + ", which collides with ShaderManager.PER_FRAME_BLOCK_BINDING " + ShaderManager.PER_FRAME_BLOCK_BINDING);
+        assertTrue(bindings <= VertexFetchGenerator.VERTEX_DATA_STORAGE_BINDING, "GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS " + bindings + " lets celeritas pull vertices from storage binding " + VertexFetchGenerator.VERTEX_DATA_STORAGE_BINDING + ", which collides with PerFrameBlockInjector.PER_FRAME_BLOCK_BINDING " + PerFrameBlockInjector.PER_FRAME_BLOCK_BINDING);
     }
 
     @Test

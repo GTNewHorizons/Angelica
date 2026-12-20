@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.sdlgpu.shader;
 
+import com.gtnewhorizons.angelica.spirv.reflect.StageReflection;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -17,7 +18,7 @@ import org.lwjgl.util.spvc.SpvcReflectedResource;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 
-import static com.gtnewhorizons.angelica.sdlgpu.shader.SpirvTestShaders.compileOrFail;
+import static com.gtnewhorizons.angelica.spirv.SpirvTestShaders.compileOrFail;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -244,7 +245,7 @@ class ComputeSpirvRemapTest {
     void mixedRoRw_reflectionSplitCounts() {
         final ByteBuffer spirv = compileOrFail(COMPUTE_MIXED, Shaderc.shaderc_compute_shader);
         try {
-            final ShaderManager.StageReflection refl = ShaderManager.reflectStage(spirv, false);
+            final StageReflection refl = ShaderManager.reflectStage(spirv, false);
             assertEquals(2, refl.numReadonlyStorageBuffers());
             assertEquals(2, refl.numReadwriteStorageBuffers());
             assertEquals(1, refl.numReadonlyStorageTextures());

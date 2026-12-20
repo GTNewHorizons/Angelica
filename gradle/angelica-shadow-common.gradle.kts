@@ -13,6 +13,7 @@ tasks.named<ShadowJar>("shadowJar") {
         exclude(project(rootProject.path))
         exclude(project(":glsm"))
         exclude(project(":lwjgl3-backend"))
+        exclude(project(":spirv-shader"))
         exclude(project(":sdl-gpu"))
         exclude(dependency("org.taumc:.*:.*"))
         exclude(dependency("org.embeddedt.celeritas:.*:.*"))
@@ -24,5 +25,6 @@ tasks.named<ShadowJar>("shadowJar") {
     relocate("com.gtnewhorizons.angelica.config", "com.gtnewhorizons.angelica.config")
     relocate("com.gtnewhorizons.angelica.glsm", "com.gtnewhorizons.angelica.glsm")
     relocate("com.gtnewhorizons.angelica.lwjgl3", "com.gtnewhorizons.angelica.lwjgl3")
+    relocate("com.gtnewhorizons.angelica.spirv", "com.gtnewhorizons.angelica.spirv")
     relocate("com.gtnewhorizons.angelica.sdlgpu", "com.gtnewhorizons.angelica.sdlgpu")
 }

@@ -10,7 +10,7 @@ import com.gtnewhorizons.angelica.sdlgpu.sampler.SamplerBinder;
 import com.gtnewhorizons.angelica.sdlgpu.sampler.StorageBufferBinder;
 import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager;
 import com.gtnewhorizons.angelica.sdlgpu.shader.UniformStaging;
-import com.gtnewhorizons.angelica.sdlgpu.util.MemoryAccess;
+import com.gtnewhorizons.angelica.spirv.util.MemoryAccess;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.sdl.SDL_GPUStorageBufferReadWriteBinding;
 import org.lwjgl.sdl.SDL_GPUStorageTextureReadWriteBinding;

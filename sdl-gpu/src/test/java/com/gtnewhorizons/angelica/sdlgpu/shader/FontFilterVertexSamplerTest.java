@@ -3,6 +3,9 @@ package com.gtnewhorizons.angelica.sdlgpu.shader;
 import com.gtnewhorizons.angelica.glsm.shader.GlslVulkanPreprocess;
 import com.gtnewhorizons.angelica.glsm.testutil.TestPaths;
 import com.gtnewhorizons.angelica.sdlgpu.sampler.SamplerLookup;
+import com.gtnewhorizons.angelica.spirv.transform.ShaderTransformChain;
+import com.gtnewhorizons.angelica.spirv.reflect.StageReflection;
+import com.gtnewhorizons.angelica.spirv.reflect.UboMember;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.GL20;
@@ -11,7 +14,7 @@ import org.lwjgl.util.shaderc.Shaderc;
 import java.nio.ByteBuffer;
 import java.util.List;
 
-import static com.gtnewhorizons.angelica.sdlgpu.shader.SpirvTestShaders.compileOrFail;
+import static com.gtnewhorizons.angelica.spirv.SpirvTestShaders.compileOrFail;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.lwjgl.system.MemoryUtil.memFree;
@@ -28,7 +31,7 @@ class FontFilterVertexSamplerTest {
         return src;
     }
 
-    private static ShaderManager.StageReflection reflect(String source) {
+    private static StageReflection reflect(String source) {
         final ByteBuffer spirv = compileOrFail(source, Shaderc.shaderc_vertex_shader);
         try {
             return ShaderManager.reflectStage(spirv, true);
@@ -48,9 +51,9 @@ class FontFilterVertexSamplerTest {
 
     @Test
     void looseVec3UniformReflectsWithAStd140Offset() {
-        final List<ShaderManager.UboMember> members = reflect(runSdlPipeline(FONT_FILTER_VSH)).uboMembers();
+        final List<UboMember> members = reflect(runSdlPipeline(FONT_FILTER_VSH)).uboMembers();
 
-        final ShaderManager.UboMember lightmap = members.stream()
+        final UboMember lightmap = members.stream()
             .filter(m -> m.name().endsWith("u_Lightmap"))
             .findFirst()
             .orElseThrow(() -> new AssertionError("u_Lightmap missing from the default uniform block: " + members));

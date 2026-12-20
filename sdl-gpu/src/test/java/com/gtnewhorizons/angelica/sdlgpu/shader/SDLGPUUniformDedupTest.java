@@ -3,6 +3,7 @@ package com.gtnewhorizons.angelica.sdlgpu.shader;
 
 import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
 import com.gtnewhorizons.angelica.sdlgpu.pipeline.PipelineApplier;
+import com.gtnewhorizons.angelica.spirv.link.UniformMemberInfo;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,10 +32,10 @@ class SDLGPUUniformDedupTest {
         prog.fragmentUboSize = 16;
         prog.nextUniformLocation = 3;
         for (int i = 0; i < 3; i++) {
-            prog.vertexMemberInfo.put(i, new ShaderManager.UniformMemberInfo(
+            prog.vertexMemberInfo.put(i, new UniformMemberInfo(
                 i * 16, 16, 0, true, 4, 1, 0, 1));
         }
-        prog.fragmentMemberInfo.put(2, new ShaderManager.UniformMemberInfo(0, 16, 0, false, 4, 1, 0, 1));
+        prog.fragmentMemberInfo.put(2, new UniformMemberInfo(0, 16, 0, false, 4, 1, 0, 1));
         prog.buildUniformSlotArrays();
         st.boundProgramObj = prog;
         st.boundProgram = 1;

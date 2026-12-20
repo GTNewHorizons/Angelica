@@ -60,7 +60,7 @@ class GLSM_ExitCaptureCoverage_UnitTest {
     void everyRenderSystemCallRejectsTheExitCapture() {
         counted = Set.of("reject");
         final List<String> missing = missing(RENDER_SYSTEM, name -> !name.equals("initRenderer") && !name.equals("getVRAM")
-            && !name.matches("(supports|has|is|getMax|getGl|parse|probe|requires|wants|hides|prefers|bufferTexturesAre|shaderPackMacros).*"), method -> reachesCapture(RENDER_SYSTEM, method)
+            && !name.matches("(supports|has|is|getMax|getGl|parse|probe|requires|wants|hides|prefers|bufferTexturesAre|shaderPackMacros|prewarmShader|clearShaderPrewarmCache).*"), method -> reachesCapture(RENDER_SYSTEM, method)
             && (!calls(method, owner -> owner.startsWith(PACKAGE + "backend/") || owner.startsWith(PACKAGE + "dsa/"))
                 || calls(method, GlsmClasses.classes()::contains, "rejectExitCapture", "beforeUncapturedStateChange")));
         assertTrue(missing.isEmpty(), "RenderSystem methods that do not reject an exit capture:\n  " + String.join("\n  ", missing));

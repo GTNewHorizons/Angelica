@@ -2,9 +2,9 @@ package com.gtnewhorizons.angelica.sdlgpu.pipeline;
 
 import com.gtnewhorizons.angelica.sdlgpu.SdlTestRig;
 import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
-import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager;
 import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager.ProgramObject;
-import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager.UniformMemberInfo;
+import com.gtnewhorizons.angelica.spirv.transform.PerFrameBlockInjector;
+import com.gtnewhorizons.angelica.spirv.link.UniformMemberInfo;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.util.spvc.Spvc;
@@ -31,7 +31,7 @@ class PerFrameBlockDedupTest {
 
     @Test
     void identicalValueFromASecondProgramDoesNotDirtyTheBlock() {
-        for (int b = 0; b < ShaderManager.BLOCK_COUNT; b++) {
+        for (int b = 0; b < PerFrameBlockInjector.BLOCK_COUNT; b++) {
             final ProgramObject a = programWithBlockMemberAt(16, b);
             final ProgramObject c = programWithBlockMemberAt(16, b);
 
@@ -48,8 +48,8 @@ class PerFrameBlockDedupTest {
 
     @Test
     void changedValueFromASecondProgramStillDirties() {
-        final ProgramObject a = programWithBlockMemberAt(16, ShaderManager.BLOCK_PER_FRAME);
-        final ProgramObject b = programWithBlockMemberAt(16, ShaderManager.BLOCK_PER_FRAME);
+        final ProgramObject a = programWithBlockMemberAt(16, PerFrameBlockInjector.BLOCK_PER_FRAME);
+        final ProgramObject b = programWithBlockMemberAt(16, PerFrameBlockInjector.BLOCK_PER_FRAME);
 
         st.boundProgramObj = a;
         applier.putUniform(st, 0, new float[]{0.75f});
@@ -64,22 +64,22 @@ class PerFrameBlockDedupTest {
 
     @Test
     void distinctOffsetsAreTrackedSeparately() {
-        st.boundProgramObj = programWithBlockMemberAt(16, ShaderManager.BLOCK_PER_FRAME);
+        st.boundProgramObj = programWithBlockMemberAt(16, PerFrameBlockInjector.BLOCK_PER_FRAME);
         applier.putUniform(st, 0, new float[]{0.75f});
         st.uniformBlocks[0].dirty = false;
 
-        st.boundProgramObj = programWithBlockMemberAt(32, ShaderManager.BLOCK_PER_FRAME);
+        st.boundProgramObj = programWithBlockMemberAt(32, PerFrameBlockInjector.BLOCK_PER_FRAME);
         applier.putUniform(st, 0, new float[]{0.75f});
         assertTrue(st.uniformBlocks[0].dirty, "same value at a different offset is a different member");
     }
 
     @Test
     void blocksTrackHashesIndependently() {
-        st.boundProgramObj = programWithBlockMemberAt(16, ShaderManager.BLOCK_PER_FRAME);
+        st.boundProgramObj = programWithBlockMemberAt(16, PerFrameBlockInjector.BLOCK_PER_FRAME);
         applier.putUniform(st, 0, new float[]{0.75f});
         st.uniformBlocks[0].dirty = false;
 
-        st.boundProgramObj = programWithBlockMemberAt(16, ShaderManager.BLOCK_PER_PASS);
+        st.boundProgramObj = programWithBlockMemberAt(16, PerFrameBlockInjector.BLOCK_PER_PASS);
         applier.putUniform(st, 0, new float[]{0.75f});
         assertTrue(st.uniformBlocks[1].dirty, "per-pass block has its own hash slots");
         assertFalse(st.uniformBlocks[0].dirty, "per-frame block untouched");
@@ -98,12 +98,12 @@ class PerFrameBlockDedupTest {
 
             final PipelineApplier realApplier = new PipelineApplier(rig.frameManager, rig.resourceManager, null, null, null, null, null, null, null, null);
             final ContextState cs = new ContextState();
-            cs.boundProgramObj = programWithBlockMemberAt(16, ShaderManager.BLOCK_PER_FRAME);
+            cs.boundProgramObj = programWithBlockMemberAt(16, PerFrameBlockInjector.BLOCK_PER_FRAME);
             realApplier.putUniform(cs, 0, new float[]{0.5f});
-            cs.boundProgramObj = programWithBlockMemberAt(16, ShaderManager.BLOCK_PER_PASS);
+            cs.boundProgramObj = programWithBlockMemberAt(16, PerFrameBlockInjector.BLOCK_PER_PASS);
             realApplier.putUniform(cs, 0, new float[]{0.5f});
-            assertTrue(cs.uniformBlocks[ShaderManager.BLOCK_PER_FRAME].dirty, "setup: per-frame block must be dirty");
-            assertTrue(cs.uniformBlocks[ShaderManager.BLOCK_PER_PASS].dirty, "setup: per-pass block must be dirty");
+            assertTrue(cs.uniformBlocks[PerFrameBlockInjector.BLOCK_PER_FRAME].dirty, "setup: per-frame block must be dirty");
+            assertTrue(cs.uniformBlocks[PerFrameBlockInjector.BLOCK_PER_PASS].dirty, "setup: per-pass block must be dirty");
 
             realApplier.flushUniformBlocks(cs);
 

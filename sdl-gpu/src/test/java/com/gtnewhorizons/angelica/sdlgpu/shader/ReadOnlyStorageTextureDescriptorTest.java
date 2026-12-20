@@ -1,6 +1,7 @@
 package com.gtnewhorizons.angelica.sdlgpu.shader;
 
 import com.gtnewhorizons.angelica.glsm.shader.GlslVulkanPreprocess;
+import com.gtnewhorizons.angelica.spirv.reflect.StageReflection;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.opengl.GL20;
@@ -18,7 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import static com.gtnewhorizons.angelica.sdlgpu.shader.SpirvTestShaders.compileOrFail;
+import static com.gtnewhorizons.angelica.spirv.SpirvTestShaders.compileOrFail;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -126,7 +127,7 @@ class ReadOnlyStorageTextureDescriptorTest {
         final ByteBuffer spirv = compileRewritten();
         try {
             ShaderManager.remapSpirvForSDLGPU(spirv, GL20.GL_FRAGMENT_SHADER);
-            final ShaderManager.StageReflection refl = ShaderManager.reflectStage(spirv, false);
+            final StageReflection refl = ShaderManager.reflectStage(spirv, false);
 
             assertEquals(1, refl.counts().numSamplers(), "only gtexture consumes a sampler slot");
             assertEquals(1, refl.counts().numStorageTextures(), "voxel_img must be handed to SDL as a storage texture");

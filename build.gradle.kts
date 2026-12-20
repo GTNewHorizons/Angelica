@@ -199,7 +199,7 @@ tasks.test {
     classpath = archScanAsm + classpath
     javaAgent(glsmMutableStaticsAgent)
     jvmArgs("-Dceleritas.lwjglService=org.taumc.celeritas.lwjgl.HeadlessTestLWJGLService")
-    dependsOn(":glsm:classes", ":lwjgl3-backend:classes", ":sdl-gpu:classes")
+    dependsOn(":glsm:classes", ":lwjgl3-backend:classes", ":spirv-shader:classes", ":sdl-gpu:classes")
 }
 
 val downgradeRootMainClasses = tasks.named<DowngradeFiles>("downgradeMainClasses")

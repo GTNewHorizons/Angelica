@@ -6,9 +6,9 @@ import com.gtnewhorizons.angelica.glsm.shader.ShaderDiskCache;
 import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
 import com.gtnewhorizons.angelica.glsm.testutil.TestPaths;
 import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager;
-import com.gtnewhorizons.angelica.sdlgpu.shader.SpirvTestShaders;
 import com.gtnewhorizons.angelica.sdlgpu.shader.cross.CrossCompileCache;
-import com.gtnewhorizons.angelica.sdlgpu.shader.cross.CrossCompileUtil;
+import com.gtnewhorizons.angelica.spirv.SpirvTestShaders;
+import com.gtnewhorizons.angelica.spirv.patch.SpirvPatcher;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -30,7 +30,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
-import static com.gtnewhorizons.angelica.sdlgpu.shader.SpirvTestShaders.compileOrFail;
+import static com.gtnewhorizons.angelica.spirv.SpirvTestShaders.compileOrFail;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -445,7 +445,7 @@ class MslCrossCompileTest {
     void textureAtomicsLeaveRasterStagesAtMsl22() {
         final ByteBuffer spirv = compileOrFail(FRAGMENT_IMAGE_ATOMIC_GLSL, Shaderc.shaderc_fragment_shader);
         try {
-            assertTrue(CrossCompileUtil.usesImageAtomics(spirv));
+            assertTrue(SpirvPatcher.usesImageAtomics(spirv));
             final String base = fragmentMsl(spirv, false);
             Reflect.<Map<?, ?>>get(cache(), "cache").clear();
             final String atomics = fragmentMsl(spirv, true);
@@ -492,8 +492,8 @@ class MslCrossCompileTest {
         final ByteBuffer atomic = compileOrFail(IMAGE_ATOMIC_GLSL, Shaderc.shaderc_compute_shader);
         final ByteBuffer plain = compileOrFail(CHUNK_CULL_GLSL, Shaderc.shaderc_compute_shader);
         try {
-            assertTrue(CrossCompileUtil.usesImageAtomics(atomic));
-            assertFalse(CrossCompileUtil.usesImageAtomics(plain));
+            assertTrue(SpirvPatcher.usesImageAtomics(atomic));
+            assertFalse(SpirvPatcher.usesImageAtomics(plain));
         } finally {
             MemoryUtil.memFree(atomic);
             MemoryUtil.memFree(plain);

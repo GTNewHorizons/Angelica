@@ -88,3 +88,4 @@ jvmdowngrader-java-api = { module = "xyz.wagyourtail.jvmdowngrader:jvmdowngrader
 
 [bundles]
 lwjgl3-sdlgpu = ["lwjgl3", "lwjgl3-sdl", "lwjgl3-spvc", "lwjgl3-shaderc"]
+lwjgl3-spirv = ["lwjgl3", "lwjgl3-spvc", "lwjgl3-shaderc"]

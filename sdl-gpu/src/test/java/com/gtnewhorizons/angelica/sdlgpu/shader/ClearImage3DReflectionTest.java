@@ -2,6 +2,8 @@ package com.gtnewhorizons.angelica.sdlgpu.shader;
 
 import com.gtnewhorizons.angelica.glsm.shader.GlslVulkanPreprocess;
 import com.gtnewhorizons.angelica.glsm.testutil.TestPaths;
+import com.gtnewhorizons.angelica.spirv.reflect.StageReflection;
+import com.gtnewhorizons.angelica.spirv.reflect.UboMember;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.GL43;
 import org.lwjgl.system.MemoryUtil;
@@ -10,7 +12,7 @@ import org.lwjgl.util.shaderc.Shaderc;
 import java.nio.ByteBuffer;
 import java.util.List;
 
-import static com.gtnewhorizons.angelica.sdlgpu.shader.SpirvTestShaders.compileOrFail;
+import static com.gtnewhorizons.angelica.spirv.SpirvTestShaders.compileOrFail;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ClearImage3DReflectionTest {
@@ -37,7 +39,7 @@ class ClearImage3DReflectionTest {
         assertTrue((boolean) compiledField.get(obj), "clear compute must compile");
         final var reflField = objClass.getDeclaredField("reflection");
         reflField.setAccessible(true);
-        assertTrue(reflField.get(obj) == ShaderManager.StageReflection.EMPTY,
+        assertTrue(reflField.get(obj) == StageReflection.EMPTY,
             "compute shaders must not receive the graphics-convention reflection; link reflects the compute-remapped copy");
 
         final var spirvField = objClass.getDeclaredField("spirv");
@@ -48,7 +50,7 @@ class ClearImage3DReflectionTest {
         try {
             ShaderManager.remapSpirvForComputeSDLGPU(copy);
             final List<String> members = ShaderManager.reflectStage(copy, false)
-                .uboMembers().stream().map(ShaderManager.UboMember::name).toList();
+                .uboMembers().stream().map(UboMember::name).toList();
             assertTrue(members.contains("u_extent"),
                 "link-time reflection of the pristine compute SPIR-V must expose the clear uniforms; got " + members);
         } finally {
@@ -63,8 +65,8 @@ class ClearImage3DReflectionTest {
         final ByteBuffer spirv = compileOrFail(src, Shaderc.shaderc_compute_shader);
         try {
             ShaderManager.remapSpirvForComputeSDLGPU(spirv);
-            final ShaderManager.StageReflection refl = ShaderManager.reflectStage(spirv, false);
-            final List<String> members = refl.uboMembers().stream().map(ShaderManager.UboMember::name).toList();
+            final StageReflection refl = ShaderManager.reflectStage(spirv, false);
+            final List<String> members = refl.uboMembers().stream().map(UboMember::name).toList();
             assertTrue(members.contains("u_extent"), "clear uniforms must reflect as UBO members; got uboSize=" + refl.uboSize() + " members=" + members + " extraNames=" + refl.extraUniformNames());
         } finally {
             MemoryUtil.memFree(spirv);

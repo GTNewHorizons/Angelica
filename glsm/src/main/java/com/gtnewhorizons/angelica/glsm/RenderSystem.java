@@ -10,6 +10,7 @@ import com.gtnewhorizons.angelica.glsm.dsa.DSAUnsupported;
 import com.gtnewhorizons.angelica.glsm.ffp.ShaderManager;
 import com.gtnewhorizons.angelica.glsm.texture.TextureInfoCache;
 import org.taumc.celeritas.lwjgl.LWJGLServiceProvider;
+import org.taumc.glsl.grammar.GLSLParser;
 import lombok.Getter;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
@@ -450,6 +451,12 @@ public class RenderSystem {
     public static boolean prefersUnorderedBufferWrites() { return RENDER_BACKEND.prefersUnorderedBufferWrites(); }
     public static boolean bufferTexturesAreStorageBuffers() { return RENDER_BACKEND.bufferTexturesAreStorageBuffers(); }
     public static boolean supportsOcclusionQueries() { return RENDER_BACKEND.supportsOcclusionQueries(); }
+
+    public static void prewarmShader(String transformedSource, GLSLParser.Translation_unitContext bodyTree, int headerLen, int glShaderType) {
+        RENDER_BACKEND.prewarmShader(transformedSource, bodyTree, headerLen, glShaderType);
+    }
+
+    public static void clearShaderPrewarmCache() { RENDER_BACKEND.clearShaderPrewarmCache(); }
 
     public static boolean isClipDistanceEmulated() {
         return clipDistanceEmulated;

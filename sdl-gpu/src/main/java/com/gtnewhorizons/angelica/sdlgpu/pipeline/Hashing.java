@@ -1,6 +1,6 @@
 package com.gtnewhorizons.angelica.sdlgpu.pipeline;
 
-import com.gtnewhorizons.angelica.sdlgpu.util.MemoryAccess;
+import com.gtnewhorizons.angelica.spirv.util.MemoryAccess;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
