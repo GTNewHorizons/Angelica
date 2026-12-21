@@ -41,7 +41,7 @@ class AttribLocationPatchTest {
         return new StageReflection(e.counts(), e.samplerNames(), e.unusedSamplerNames(), e.extraUniformNames(),
             e.storageImageNames(), e.uboSize(), e.uboMembers(), List.of(inputs), e.outputs(),
             e.maxOutputLocation(), e.numReadonlyStorageBuffers(), e.numReadwriteStorageBuffers(),
-            e.numReadonlyStorageTextures(), e.numReadwriteStorageTextures(), e.blocks(), e.bufferTextureNames());
+            e.numReadonlyStorageTextures(), e.numReadwriteStorageTextures(), e.blocks(), e.bufferTextureNames(), e.hasFlatInputs());
     }
 
     @Test

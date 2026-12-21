@@ -197,7 +197,8 @@ public final class IndexedDrawCapture {
             if (mode == GL11.GL_QUADS) {
                 bakedIndexCount = PrimitiveConverter.outputCount(GL11.GL_QUADS, indicesCount);
                 indexData = MemoryUtilities.memAlloc(bakedIndexCount * GLTypes.sizeBytes(GL11.GL_UNSIGNED_INT));
-                PrimitiveConverter.translate(GL11.GL_QUADS, GLStateManager.ctx().provokingVertex, indexSrcAddr, srcIndexType, indicesCount, minVtx, MemoryUtilities.memAddress0(indexData), GL11.GL_UNSIGNED_INT);
+                final int provokingVertex = GLStateManager.ctx().provokingVertex;
+                PrimitiveConverter.translate(GL11.GL_QUADS, provokingVertex, provokingVertex, indexSrcAddr, srcIndexType, indicesCount, minVtx, MemoryUtilities.memAddress0(indexData), GL11.GL_UNSIGNED_INT);
                 bakedDrawMode = GL11.GL_TRIANGLES;
             } else {
                 bakedIndexCount = indicesCount;

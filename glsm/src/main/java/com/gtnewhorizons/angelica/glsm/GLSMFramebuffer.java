@@ -679,6 +679,7 @@ public final class GLSMFramebuffer {
     public static void glReadPixels(int x, int y, int width, int height, int format, int type, long pixels) {
         rejectExitCapture();
         RENDER_BACKEND.readPixels(x, y, width, height, format, GLSMTextures.remapPixelTypeForGLES(format, type), pixels);
+        if (ProvokingVertexEmulation.ENABLED) ProvokingVertexEmulation.onWrite(ctx().boundPixelPackBuffer);
     }
 
     public static ScreenCapture createScreenCapture(int width, int height) {

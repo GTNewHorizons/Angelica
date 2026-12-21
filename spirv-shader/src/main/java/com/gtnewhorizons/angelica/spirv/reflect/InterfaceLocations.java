@@ -18,8 +18,13 @@ public final class InterfaceLocations {
 
     private final Int2IntOpenHashMap inputs = newCountMap();
     private final Int2IntOpenHashMap outputs = newCountMap();
+    private boolean flatInputs;
 
     private InterfaceLocations() {}
+
+    public boolean hasFlatInputs() {
+        return flatInputs;
+    }
 
     public int inputCount(int location) {
         return inputs.get(location);
@@ -41,6 +46,8 @@ public final class InterfaceLocations {
         final int[] location = new int[bound];
         Arrays.fill(location, NO_LOCATION);
         final boolean[] patch = new boolean[bound];
+        final boolean[] flat = new boolean[bound];
+        final boolean[] flatMember = new boolean[bound];
         final Int2ObjectOpenHashMap<int[]> structMembers = new Int2ObjectOpenHashMap<>();
         final Int2IntOpenHashMap variableStorage = new Int2IntOpenHashMap();
         final Int2IntOpenHashMap variableType = new Int2IntOpenHashMap();
@@ -68,6 +75,11 @@ public final class InterfaceLocations {
                     if (target >= bound) break;
                     if (decoration == Spv.SpvDecorationLocation) location[target] = w.get(i + 3);
                     else if (decoration == Spv.SpvDecorationPatch) patch[target] = true;
+                    else if (decoration == Spv.SpvDecorationFlat) flat[target] = true;
+                }
+                case Spv.SpvOpMemberDecorate -> {
+                    final int target = w.get(i + 1);
+                    if (target < bound && w.get(i + 3) == Spv.SpvDecorationFlat) flatMember[target] = true;
                 }
                 default -> {}
             }
@@ -77,10 +89,16 @@ public final class InterfaceLocations {
             final var e = it.next();
             final int id = e.getIntKey();
             final int storage = e.getIntValue();
+            final int pointer = variableType.get(id);
+            if (storage == Spv.SpvStorageClassInput) {
+                final int pointee = op[pointer] == Spv.SpvOpTypePointer ? second[pointer] : pointer;
+                final int block = op[pointee] == Spv.SpvOpTypeArray ? first[pointee] : pointee;
+                if (flatMember[block] && op[block] == Spv.SpvOpTypeStruct) out.flatInputs = true;
+            }
             if (location[id] == NO_LOCATION) continue;
             final boolean input = storage == Spv.SpvStorageClassInput;
             if (!input && storage != Spv.SpvStorageClassOutput) continue;
-            final int pointer = variableType.get(id);
+            if (input && flat[id]) out.flatInputs = true;
             int type = op[pointer] == Spv.SpvOpTypePointer ? second[pointer] : pointer;
             if (!patch[id] && arrayedPerVertex(stage, input) && op[type] == Spv.SpvOpTypeArray) type = first[type];
             final int count = locationsOf(type, op, first, second, structMembers);

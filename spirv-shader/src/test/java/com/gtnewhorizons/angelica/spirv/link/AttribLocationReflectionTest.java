@@ -21,7 +21,7 @@ class AttribLocationReflectionTest {
     private static StageReflection reflectionWith(StageVariable... inputs) {
         return new StageReflection(
             ResourceCounts.EMPTY, List.of(), List.of(), List.of(), List.of(), 0, List.of(),
-            List.of(inputs), List.of(), -1, 0, 0, 0, 0, BlockReflection.emptyBlocks(), List.of());
+            List.of(inputs), List.of(), -1, 0, 0, 0, 0, BlockReflection.emptyBlocks(), List.of(), false);
     }
 
     private static ByteBuffer spirvWithWord(int offset, int value) {

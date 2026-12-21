@@ -1163,8 +1163,17 @@ public class SDLGPURenderBackend extends RenderBackend {
         // Legitimate no-op: GL_FIXED_ONLY is the GL default read clamp and SDL GPU has no other.
     }
 
+    @Override public int fixedProvokingVertex() {
+        return GL32.GL_FIRST_VERTEX_CONVENTION;
+    }
+
+    @Override public boolean programHasFlatFragmentInputs(int program) {
+        final ShaderManager.ProgramObject prog = shaderManager.getProgram(program);
+        return prog != null && prog.fragment != null && prog.fragment.reflection.hasFlatInputs();
+    }
+
     @Override public void provokingVertex(int provokeMode) {
-        // Legitimate no-op: SDL GPU exposes no provoking-vertex control.
+        // Legitimate no-op: GLSM reorders indices instead.
     }
 
     @Override public void sampleCoverage(float value, boolean invert) {

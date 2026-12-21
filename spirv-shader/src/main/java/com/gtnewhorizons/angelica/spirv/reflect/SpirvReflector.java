@@ -269,7 +269,8 @@ public final class SpirvReflector {
             roRwBuf[0], roRwBuf[1],
             roRwImg[0], roRwImg[1],
             blocks,
-            List.of(bufferTextureNames));
+            List.of(bufferTextureNames),
+            locations.hasFlatInputs());
     }
 
     private static void addStageVariable(long compiler, SpvcReflectedResource r, IntBuffer pBinaryOffset, boolean input, InterfaceLocations locations, List<StageVariable> out) {

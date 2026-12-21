@@ -14,6 +14,10 @@ public final class FragmentShaderGenerator {
 
     private FragmentShaderGenerator() {}
 
+    public static boolean hasFlatInputs(FragmentKey key) {
+        return key.lineStipple();
+    }
+
     public static String generate(FragmentKey key) {
         final StringBuilder sb = new StringBuilder(2048);
         sb.append("#version 330 core\n\n");
@@ -76,7 +80,7 @@ public final class FragmentShaderGenerator {
         if (key.fogMode() != FragmentKey.FOG_NONE) {
             sb.append("in float v_FogCoord;\n");
         }
-        if (key.lineStipple()) {
+        if (hasFlatInputs(key)) {
             sb.append("flat in vec2 v_LineStart;\n");
         }
         sb.append('\n');

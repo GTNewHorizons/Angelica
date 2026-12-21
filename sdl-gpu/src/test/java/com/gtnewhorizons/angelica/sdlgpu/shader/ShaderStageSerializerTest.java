@@ -160,6 +160,24 @@ class ShaderStageSerializerTest {
     }
 
     @Test
+    void geometryStageRoundTrips() {
+        final Staged s = stage(GEOMETRY, Shaderc.shaderc_geometry_shader, GL32.GL_GEOMETRY_SHADER);
+        assertTrue(s.reflection().outputs().stream().anyMatch(v -> v.locationCount() > 1), "needs an array output");
+        assertTrue(s.reflection().hasFlatInputs(), "needs a flat input");
+
+        final ShaderStageSerializer.Stage d = ShaderStageSerializer.decode(ShaderStageSerializer.encode(s.spirv(), s.reflection(), s.map(), Set.of(), GEOMETRY));
+        assertNotNull(d);
+        assertReflectionEquals(s.reflection(), d.reflection());
+    }
+
+    @Test
+    void otherFormatVersionIsRejected() {
+        final byte[] enc = encodedVertex();
+        enc[3]++;
+        assertNull(ShaderStageSerializer.decode(enc));
+    }
+
+    @Test
     void nullableFieldsSurvive() {
         final byte[] spirv = {1, 2, 3, 4};
         final ShaderStageSerializer.Stage d = ShaderStageSerializer.decode(ShaderStageSerializer.encode(spirv, StageReflection.EMPTY, ShaderManager.GraphicsBindingMap.EMPTY, null, null));

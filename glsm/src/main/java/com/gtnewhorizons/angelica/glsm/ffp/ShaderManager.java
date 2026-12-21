@@ -183,7 +183,7 @@ public final class ShaderManager {
         if (programId != lastBoundProgramId) {
             if (Tracy.ENABLED) variantSwitches++;
             RENDER_BACKEND.useProgram(programId);
-            glCtx.setEffectiveProgram(programId);
+            glCtx.setEffectiveFfpProgram(programId, FragmentShaderGenerator.hasFlatInputs(currentProgram.getFragmentKey()));
             lastBoundProgramId = programId;
         }
     }

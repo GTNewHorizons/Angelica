@@ -27,6 +27,10 @@ class PrimitiveConverterTest {
     private static final int QUADS = GL11.GL_QUADS;
     private static final int STRIP = GL11.GL_QUAD_STRIP;
     private static final int POLY = GL11.GL_POLYGON;
+    private static final int LINES = GL11.GL_LINES;
+    private static final int LSTRIP = GL11.GL_LINE_STRIP;
+    private static final int TRIS = GL11.GL_TRIANGLES;
+    private static final int TSTRIP = GL11.GL_TRIANGLE_STRIP;
     private static final int GENERATED = 0;
     private static final int NO_RESTART = 0;
     private static final int P = -1;
@@ -34,7 +38,7 @@ class PrimitiveConverterTest {
     private static final int GUARD = 8;
     private static final byte GUARD_BYTE = 0x5A;
 
-    record Row(int mode, int pv, int srcType, int first, int minVtx, int count, int[] in, boolean restart, int restartIndex, int dstType, int bound, int[] expected) {}
+    record Row(int mode, int inPv, int outPv, int srcType, int first, int minVtx, int count, int[] in, boolean restart, int restartIndex, int dstType, int bound, int[] expected) {}
 
     static Stream<Arguments> conversions() {
         return Stream.of(
@@ -99,7 +103,50 @@ class PrimitiveConverterTest {
             rs("strip L restart middle", STRIP, L, US, R16, 18, ints(10, 11, 12, 13, R16, 14, 15, 16, 17), 12, 10, 13, 10, 11, 13, 16, 14, 17, 14, 15, 17),
             rs("strip F restart middle", STRIP, F, US, R16, 18, ints(10, 11, 12, 13, R16, 14, 15, 16, 17), 10, 11, 13, 10, 13, 12, 14, 15, 17, 14, 17, 16),
             rs("strip L odd restart enabled", STRIP, L, US, R16, 6, ints(10, 11, 12, 13, 14), 12, 10, 13, 10, 11, 13),
-            rs("strip ubyte restart count 3", STRIP, L, UB, 0xFF, 0, ints(10, 11, 12))
+            rs("strip ubyte restart count 3", STRIP, L, UB, 0xFF, 0, ints(10, 11, 12)),
+
+            gen("lines L", LINES, L, 0, 5, 0, 1, 2, 3),
+            gen("line strip F", LSTRIP, F, 0, 3, 0, 1, 1, 2),
+            gen("triangles L count 7", TRIS, L, 0, 7, 0, 1, 2, 3, 4, 5),
+            gen("tristrip L", TSTRIP, L, 0, 5, 0, 1, 2, 2, 1, 3, 2, 3, 4),
+            gen("tristrip F", TSTRIP, F, 0, 5, 0, 1, 2, 1, 3, 2, 2, 3, 4),
+            gen("tristrip odd first keeps winding", TSTRIP, L, 3, 4, 3, 4, 5, 5, 4, 6),
+            gen("triangles count 2", TRIS, L, 0, 2),
+
+            genTo("lines F->L", LINES, F, L, 0, 4, 1, 0, 3, 2),
+            genTo("lines L->F odd count", LINES, L, F, 0, 5, 1, 0, 3, 2),
+            genTo("line strip F->L", LSTRIP, F, L, 0, 4, 1, 0, 2, 1, 3, 2),
+            genTo("loop L->F", LOOP, L, F, 10, 4, 11, 10, 12, 11, 13, 12, 10, 13),
+            genTo("triangles F->L", TRIS, F, L, 0, 6, 1, 2, 0, 4, 5, 3),
+            genTo("triangles L->F count 7", TRIS, L, F, 0, 7, 2, 0, 1, 5, 3, 4),
+            genTo("tristrip L->F", TSTRIP, L, F, 0, 5, 2, 0, 1, 3, 2, 1, 4, 2, 3),
+            genTo("tristrip F->L", TSTRIP, F, L, 0, 5, 1, 2, 0, 3, 2, 1, 3, 4, 2),
+            genTo("fan L->F", FAN, L, F, 10, 5, 12, 10, 11, 13, 10, 12, 14, 10, 13),
+            genTo("fan F->L", FAN, F, L, 10, 5, 12, 10, 11, 13, 10, 12, 14, 10, 13),
+            genTo("polygon L->F", POLY, L, F, 0, 5, 0, 1, 2, 0, 2, 3, 0, 3, 4),
+            genTo("polygon F->L", POLY, F, L, 0, 5, 1, 2, 0, 2, 3, 0, 3, 4, 0),
+            genTo("quads L->F", QUADS, L, F, 0, 8, 3, 0, 1, 3, 1, 2, 7, 4, 5, 7, 5, 6),
+            genTo("quads F->L", QUADS, F, L, 0, 8, 1, 2, 0, 2, 3, 0, 5, 6, 4, 6, 7, 4),
+            genTo("quad strip L->F", STRIP, L, F, 0, 6, 3, 2, 0, 3, 0, 1, 5, 4, 2, 5, 2, 3),
+            genTo("quad strip F->L", STRIP, F, L, 0, 6, 1, 3, 0, 3, 2, 0, 3, 5, 2, 5, 4, 2),
+
+            xlTo("triangles L->F ushort", TRIS, L, F, US, ints(7, 3, 9, 5, 8, 6), 9, 7, 3, 6, 5, 8),
+            xlTo("triangles F->L uint", TRIS, F, L, UI, ints(7, 3, 9, 5, 8, 6), 3, 9, 7, 8, 6, 5),
+            xlTo("lines F->L ubyte widen", LINES, F, L, UB, ints(7, 3, 9, 5), 3, 7, 5, 9),
+            xlTo("line strip L->F uint", LSTRIP, L, F, UI, ints(7, 3, 9), 3, 7, 9, 3),
+            xlTo("tristrip L->F ushort", TSTRIP, L, F, US, ints(7, 3, 9, 5), 9, 7, 3, 5, 9, 3),
+            xlTo("tristrip F->L uint", TSTRIP, F, L, UI, ints(7, 3, 9, 5), 3, 9, 7, 5, 9, 3),
+            xlTo("quads L->F ubyte", QUADS, L, F, UB, ints(7, 3, 9, 5), 5, 7, 3, 5, 3, 9),
+
+            rsTo("triangles L->F restart middle", TRIS, L, F, US, R16, 6, ints(10, 11, 12, R16, 13, 14, 15), 12, 10, 11, 15, 13, 14),
+            rsTo("triangles restart breaks triangle", TRIS, L, F, US, R16, 6, ints(10, 11, R16, 12, 13, 14), 14, 12, 13),
+            rs("triangles L restart same pv", TRIS, L, UI, 9, 6, ints(10, 11, 9, 12, 13, 14), 12, 13, 14),
+            rsTo("lines F->L restart", LINES, F, L, US, R16, 4, ints(10, R16, 11, 12), 12, 11),
+            rsTo("line strip L->F restart", LSTRIP, L, F, US, R16, 10, ints(10, 11, R16, 12, 13, 14), 11, 10, 13, 12, 14, 13),
+            rsTo("tristrip L->F restart resets parity", TSTRIP, L, F, US, R16, 18, ints(10, 11, 12, 13, R16, 14, 15, 16), 12, 10, 11, 13, 12, 11, 16, 14, 15),
+            rsTo("loop F->L restart middle", LOOP, F, L, US, R16, 10, ints(10, 11, R16, 12, 13), 11, 10, 10, 11, 13, 12, 12, 13),
+            rsTo("fan L->F restart middle", FAN, L, F, US, R16, 15, ints(10, 11, 12, R16, 13, 14, 15), 12, 10, 11, 15, 13, 14),
+            rsTo("quads F->L restart middle", QUADS, F, L, US, R16, 12, ints(10, 11, 12, 13, R16, 14, 15, 16, 17), 11, 12, 10, 12, 13, 10, 15, 16, 14, 16, 17, 14)
         );
     }
 
@@ -114,11 +161,12 @@ class PrimitiveConverterTest {
         try {
             final int written;
             if (src == null) {
-                written = PrimitiveConverter.generate(row.mode, row.pv, row.first, row.count, memAddress0(dst), row.dstType);
+                PrimitiveConverter.generate(row.mode, row.inPv, row.outPv, row.first, row.count, memAddress0(dst), row.dstType);
+                written = row.bound;
             } else if (row.restart) {
-                written = PrimitiveConverter.translateRestart(row.mode, row.pv, memAddress0(src), row.srcType, row.count, row.restartIndex, memAddress0(dst), row.dstType);
+                written = PrimitiveConverter.translateRestart(row.mode, row.inPv, row.outPv, memAddress0(src), row.srcType, row.count, row.restartIndex, memAddress0(dst), row.dstType);
             } else {
-                written = PrimitiveConverter.translate(row.mode, row.pv, memAddress0(src), row.srcType, row.count, row.minVtx, memAddress0(dst), row.dstType);
+                written = PrimitiveConverter.translate(row.mode, row.inPv, row.outPv, memAddress0(src), row.srcType, row.count, row.minVtx, memAddress0(dst), row.dstType);
             }
             assertEquals(row.expected.length, written, "indices written");
             assertIndices(dst, row.dstType, row.expected);
@@ -127,6 +175,37 @@ class PrimitiveConverterTest {
             }
         } finally {
             if (src != null) MemoryUtilities.memFree(src);
+            MemoryUtilities.memFree(dst);
+        }
+    }
+
+    record Rotation(int inPv, int outPv, int type, int phase, int[] in, int[] expected) {}
+
+    static Stream<Arguments> phaseRotations() {
+        return Stream.of(
+            Arguments.of("phase 0 ushort", new Rotation(L, F, US, 0, ints(10, 11, 12, 13, 14, 15), ints(12, 10, 11, 15, 13, 14))),
+            Arguments.of("phase 1 ushort", new Rotation(L, F, US, 1, ints(9, 10, 11, 12, 13, 14, 15), ints(9, 12, 10, 11, 15, 13, 14))),
+            Arguments.of("phase 2 ushort", new Rotation(L, F, US, 2, ints(8, 9, 10, 11, 12, 13, 14, 15), ints(8, 9, 12, 10, 11, 15, 13, 14))),
+            Arguments.of("phase 0 uint", new Rotation(L, F, UI, 0, ints(10, 11, 12, 70000, 70001, 70002), ints(12, 10, 11, 70002, 70000, 70001))),
+            Arguments.of("phase 1 uint", new Rotation(L, F, UI, 1, ints(9, 10, 11, 12, 13, 14, 15), ints(9, 12, 10, 11, 15, 13, 14))),
+            Arguments.of("phase 2 uint", new Rotation(L, F, UI, 2, ints(8, 9, 10, 11, 12), ints(8, 9, 12, 10, 11))),
+            Arguments.of("phase 1 trailing partial ushort", new Rotation(L, F, US, 1, ints(9, 10, 11, 12, 13, 14, 15, 16, 17), ints(9, 12, 10, 11, 15, 13, 14, 16, 17))),
+            Arguments.of("phase 0 trailing partial uint", new Rotation(L, F, UI, 0, ints(10, 11, 12, 13), ints(12, 10, 11, 13))),
+            Arguments.of("phase 2 shorter than phase", new Rotation(L, F, US, 2, ints(8, 9), ints(8, 9))),
+            Arguments.of("phase 1 F->L", new Rotation(F, L, US, 1, ints(9, 10, 11, 12, 13, 14, 15), ints(9, 11, 12, 10, 14, 15, 13)))
+        );
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("phaseRotations")
+    void rotatesTrianglesFromPhase(String name, Rotation row) {
+        final ByteBuffer src = indices(row.type, row.in);
+        final ByteBuffer dst = MemoryUtilities.memAlloc(row.in.length * GLTypes.sizeBytes(row.type));
+        try {
+            PrimitiveConverter.rotateTrianglesFromPhase(row.inPv, row.outPv, memAddress0(src), memAddress0(dst), row.type, row.in.length, row.phase);
+            assertIndices(dst, row.type, row.expected);
+        } finally {
+            MemoryUtilities.memFree(src);
             MemoryUtilities.memFree(dst);
         }
     }
@@ -238,29 +317,42 @@ class PrimitiveConverterTest {
 
     @Test
     void rejectsUnsupportedInputs() {
-        assertThrows(IllegalArgumentException.class, () -> PrimitiveConverter.outputMode(GL11.GL_TRIANGLES));
-        assertThrows(IllegalArgumentException.class, () -> PrimitiveConverter.outputCount(GL11.GL_TRIANGLE_STRIP, 4));
-        assertThrows(IllegalArgumentException.class, () -> PrimitiveConverter.translate(QUADS, L, 0L, UI, 4, 0, 0L, US));
-        assertThrows(IllegalArgumentException.class, () -> PrimitiveConverter.translate(QUADS, L, 0L, UB, 4, 0, 0L, UB));
-        assertThrows(IllegalArgumentException.class, () -> PrimitiveConverter.translate(QUADS, L, 0L, GL11.GL_FLOAT, 4, 0, 0L, UI));
-        assertThrows(IllegalArgumentException.class, () -> PrimitiveConverter.generate(QUADS, GL11.GL_ZERO, 0, 4, 0L, US));
+        assertThrows(IllegalArgumentException.class, () -> PrimitiveConverter.outputMode(GL11.GL_POINTS));
+        assertThrows(IllegalArgumentException.class, () -> PrimitiveConverter.outputCount(GL32.GL_TRIANGLES_ADJACENCY, 6));
+        assertThrows(IllegalArgumentException.class, () -> PrimitiveConverter.translate(QUADS, L, L, 0L, UI, 4, 0, 0L, US));
+        assertThrows(IllegalArgumentException.class, () -> PrimitiveConverter.translate(QUADS, L, L, 0L, UB, 4, 0, 0L, UB));
+        assertThrows(IllegalArgumentException.class, () -> PrimitiveConverter.translate(QUADS, L, L, 0L, GL11.GL_FLOAT, 4, 0, 0L, UI));
+        assertThrows(IllegalArgumentException.class, () -> PrimitiveConverter.generate(QUADS, GL11.GL_ZERO, L, 0, 4, 0L, US));
+        assertThrows(IllegalArgumentException.class, () -> PrimitiveConverter.generate(QUADS, L, GL11.GL_ZERO, 0, 4, 0L, US));
         assertThrows(IllegalArgumentException.class, () -> PrimitiveConverter.widen(0L, UI, 1, 0, 0L, US));
     }
 
     private static Arguments gen(String name, int mode, int pv, int first, int count, int... expected) {
-        return Arguments.of(name, new Row(mode, pv, GENERATED, first, 0, count, null, false, NO_RESTART, PrimitiveConverter.generatedIndexType(first, count), expected.length, expected));
+        return genTo(name, mode, pv, pv, first, count, expected);
+    }
+
+    private static Arguments genTo(String name, int mode, int inPv, int outPv, int first, int count, int... expected) {
+        return Arguments.of(name, new Row(mode, inPv, outPv, GENERATED, first, 0, count, null, false, NO_RESTART, PrimitiveConverter.generatedIndexType(first, count), expected.length, expected));
     }
 
     private static Arguments xl(String name, int mode, int pv, int srcType, int[] in, int... expected) {
         return rebased(name, mode, pv, srcType, 0, in, expected);
     }
 
+    private static Arguments xlTo(String name, int mode, int inPv, int outPv, int srcType, int[] in, int... expected) {
+        return Arguments.of(name, new Row(mode, inPv, outPv, srcType, 0, 0, in.length, in, false, NO_RESTART, PrimitiveConverter.translatedIndexType(srcType), expected.length, expected));
+    }
+
     private static Arguments rebased(String name, int mode, int pv, int srcType, int minVtx, int[] in, int... expected) {
-        return Arguments.of(name, new Row(mode, pv, srcType, 0, minVtx, in.length, in, false, NO_RESTART, PrimitiveConverter.translatedIndexType(srcType), expected.length, expected));
+        return Arguments.of(name, new Row(mode, pv, pv, srcType, 0, minVtx, in.length, in, false, NO_RESTART, PrimitiveConverter.translatedIndexType(srcType), expected.length, expected));
     }
 
     private static Arguments rs(String name, int mode, int pv, int srcType, int restartIndex, int bound, int[] in, int... expected) {
-        return Arguments.of(name, new Row(mode, pv, srcType, 0, 0, in.length, in, true, restartIndex, PrimitiveConverter.translatedIndexType(srcType), bound, expected));
+        return rsTo(name, mode, pv, pv, srcType, restartIndex, bound, in, expected);
+    }
+
+    private static Arguments rsTo(String name, int mode, int inPv, int outPv, int srcType, int restartIndex, int bound, int[] in, int... expected) {
+        return Arguments.of(name, new Row(mode, inPv, outPv, srcType, 0, 0, in.length, in, true, restartIndex, PrimitiveConverter.translatedIndexType(srcType), bound, expected));
     }
 
     private static int[] ints(int... v) {

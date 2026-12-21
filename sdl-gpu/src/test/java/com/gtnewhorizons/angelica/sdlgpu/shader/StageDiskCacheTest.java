@@ -95,8 +95,8 @@ class StageDiskCacheTest {
     private static byte[] poison(String marker) {
         final StageReflection reflection = new StageReflection(
             ResourceCounts.EMPTY, List.of(marker), List.of(), List.of(), List.of(), 0, List.of(), List.of(), List.of(),
-            -1, 0, 0, 0, 0, BlockReflection.emptyBlocks(), List.of());
-        return ShaderStageSerializer.encode(POISON_SPIRV, ShaderType.VERTEX, reflection, ShaderManager.GraphicsBindingMap.EMPTY, Set.of("poison_bool"), "poison_source");
+            -1, 0, 0, 0, 0, BlockReflection.emptyBlocks(), List.of(), false);
+        return ShaderStageSerializer.encode(POISON_SPIRV, reflection, ShaderManager.GraphicsBindingMap.EMPTY, Set.of("poison_bool"), "poison_source");
     }
 
     private static ShaderManager.ShaderObject object(ShaderManager sm, int id) {

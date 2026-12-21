@@ -2,6 +2,7 @@ package com.gtnewhorizons.angelica.rendering.celeritas;
 
 import com.gtnewhorizons.angelica.AngelicaMod;
 import com.gtnewhorizons.angelica.client.rendering.AngelicaFogService;
+import com.gtnewhorizons.angelica.glsm.GLSMDraws;
 import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
 import com.gtnewhorizons.angelica.glsm.GLSMQueries;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
@@ -50,7 +51,6 @@ import org.embeddedt.embeddium.impl.render.chunk.shader.ChunkShaderComponent;
 import org.embeddedt.embeddium.impl.render.chunk.shader.ChunkShaderInterface;
 import org.embeddedt.embeddium.impl.render.chunk.shader.ChunkShaderOptions;
 import org.embeddedt.embeddium.impl.render.chunk.shader.ChunkShaderTextureSlot;
-import org.embeddedt.embeddium.impl.render.chunk.shader.DefaultChunkShaderInterface;
 import org.embeddedt.embeddium.impl.render.chunk.terrain.TerrainRenderPass;
 import org.embeddedt.embeddium.impl.render.chunk.vertex.format.VertexFetchGenerator;
 import org.embeddedt.embeddium.impl.render.chunk.vertex.format.VertexFetchMode;
@@ -58,6 +58,7 @@ import org.embeddedt.embeddium.impl.render.shader.ShaderLoader;
 import org.embeddedt.embeddium.impl.render.viewport.CameraTransform;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.GL20;
+import org.lwjgl.opengl.GL32;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -286,7 +287,7 @@ class AngelicaChunkRenderer extends DefaultChunkRenderer {
             if (!this.enableLegacyGLPatches) {
                 builder.bindFragmentData("fragColor", ChunkShaderBindingPoints.FRAG_COLOR);
             }
-            return builder.link((shader) -> new DefaultChunkShaderInterface(shader, options, this.environment));
+            return builder.link((shader) -> new TerrainShaderInterface(shader, options, this.environment));
         } finally {
             loadedShaders.forEach(GlShader::delete);
         }
@@ -299,6 +300,8 @@ class AngelicaChunkRenderer extends DefaultChunkRenderer {
             culler.beginRenderPass(matrices, renderLists, renderPass, occlusionCamera, camera, useBlockFaceCulling());
         }
 
+        final int provokingVertex = GLSMQueries.glGetInteger(GL32.GL_PROVOKING_VERTEX);
+        if (renderPass.primitiveType() == FirstVertexQuads.INSTANCE) GLSMDraws.glProvokingVertex(GL32.GL_FIRST_VERTEX_CONVENTION);
         try {
             voxelizeShadowTerrain(matrices, renderLists, renderPass, occlusionCamera, camera);
             super.render(matrices, commandList, renderLists, renderPass, occlusionCamera, camera);
@@ -306,6 +309,7 @@ class AngelicaChunkRenderer extends DefaultChunkRenderer {
             try {
                 if (irisProgram != null) endIrisPass(renderPass);
             } finally {
+                GLSMDraws.glProvokingVertex(provokingVertex);
                 unbindTerrainSampler();
                 if (culler != null) culler.endPass();
             }

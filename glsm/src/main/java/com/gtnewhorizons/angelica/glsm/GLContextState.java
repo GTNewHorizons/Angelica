@@ -143,8 +143,20 @@ public class GLContextState {
 
     public void setEffectiveProgram(int program) {
         if (effectiveProgram == program) return;
+        bindEffectiveProgram(program, false, ProvokingVertexEmulation.hasFlatFragmentInputs(program));
+    }
+
+    public void setEffectiveFfpProgram(int program, boolean flatFragmentInputs) {
+        if (effectiveProgram == program) return;
+        bindEffectiveProgram(program, true, flatFragmentInputs);
+    }
+
+    private void bindEffectiveProgram(int program, boolean ffp, boolean flatFragmentInputs) {
         effectiveProgram = program;
-        shaderGeneration++;
+        generations[GEN_SHADER]++;
+        effectiveProgramFfp = ffp;
+        effectiveProgramFlat = flatFragmentInputs;
+        ProvokingVertexEmulation.update(this);
     }
 
     public boolean poppingAttributes;
@@ -339,6 +351,12 @@ public class GLContextState {
     private final int[] restartIndexBySize = new int[GLTypes.INDEX_TYPE_SLOTS];
     private int restartActiveMask;
     public int provokingVertex = GL32.GL_LAST_VERTEX_CONVENTION;
+    boolean effectiveProgramFfp;
+    boolean effectiveProgramFlat;
+    int seenLinkEpoch;
+    boolean provokingConversion;
+    int provokingIn = GL32.GL_LAST_VERTEX_CONVENTION;
+    int provokingOut = GL32.GL_LAST_VERTEX_CONVENTION;
     final ConvertedDraws.Scratch convertedDraws = new ConvertedDraws.Scratch();
     public static final int ALL_SAMPLES_MASK = ~0;
     public int sampleMaskValue = ALL_SAMPLES_MASK;

@@ -77,6 +77,9 @@ public abstract class RenderBackend {
     public boolean supportsSeparateVertexFormat() { return false; }
     public boolean vertexIdIncludesBaseVertex() { return true; }
     public int primitiveSupport() { return PrimitiveSupport.ALL; }
+    /** The only convention the backend draws with, or 0: nonzero requires CPU-readable write mappings and the named buffer ops. */
+    public int fixedProvokingVertex() { return 0; }
+    public boolean programHasFlatFragmentInputs(int program) { return false; }
 
     public boolean framebufferCompletenessIsMeaningful() { return true; }
     public void onPersistentBufferWrite(int glId, long offset, long size) {}

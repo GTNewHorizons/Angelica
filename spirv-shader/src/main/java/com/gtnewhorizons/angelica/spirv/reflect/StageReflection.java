@@ -18,9 +18,10 @@ public record StageReflection(
     int numReadonlyStorageTextures,
     int numReadwriteStorageTextures,
     BlockReflection[] blocks,
-    List<String> bufferTextureNames
+    List<String> bufferTextureNames,
+    boolean hasFlatInputs
 ) {
     public static final StageReflection EMPTY = new StageReflection(
         ResourceCounts.EMPTY, List.of(), List.of(), List.of(), List.of(), 0, List.of(), List.of(), List.of(),
-        -1, 0, 0, 0, 0, BlockReflection.emptyBlocks(), List.of());
+        -1, 0, 0, 0, 0, BlockReflection.emptyBlocks(), List.of(), false);
 }
