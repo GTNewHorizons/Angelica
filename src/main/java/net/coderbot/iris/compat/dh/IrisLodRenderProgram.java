@@ -44,6 +44,7 @@ public class IrisLodRenderProgram {
     public final int worldYOffsetUniform;
     public final int mircoOffsetUniform;
     public final int dhBlockAtlas;
+    private final int whitePixelId;
     // Fog/Clip Uniforms
     public final int clipDistanceUniform;
     private final int id;
@@ -125,6 +126,7 @@ public class IrisLodRenderProgram {
         worldYOffsetUniform = tryGetUniformLocation2("worldYOffset");
         mircoOffsetUniform = tryGetUniformLocation2("mircoOffset");
         dhBlockAtlas = tryGetUniformLocation2("dhBlockAtlas");
+        whitePixelId = pipeline.getWhitePixel().getGlTextureId();
 
         // Fog/Clip Uniforms
         clipDistanceUniform = tryGetUniformLocation2("clipDistance");
@@ -213,9 +215,7 @@ public class IrisLodRenderProgram {
 
         GLSMPrograms.glUniform1i(dhBlockAtlas, 0);
         final DhApiResult<Integer> atlas = DhApi.Delayed.renderProxy.getDhBlockRatioAtlasTextureGlId();
-        if (atlas.success) {
-            RenderSystem.bindTextureToUnit(GL11.GL_TEXTURE_2D, 0, atlas.payload);
-        }
+        RenderSystem.bindTextureToUnit(GL11.GL_TEXTURE_2D, 0, atlas.success ? atlas.payload : whitePixelId);
     }
 
     private void setUniform(int index, float value) {

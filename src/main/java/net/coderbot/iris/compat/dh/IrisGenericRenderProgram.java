@@ -25,6 +25,7 @@ import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import net.coderbot.iris.gl.state.FogMode;
 import net.coderbot.iris.pipeline.DeferredWorldRenderingPipeline;
 import net.coderbot.iris.pipeline.PatchedShaderPrinter;
+import net.coderbot.iris.pipeline.ShadowRenderer;
 import net.coderbot.iris.pipeline.transform.PatchShaderType;
 import net.coderbot.iris.pipeline.transform.TransformPatcher;
 import net.coderbot.iris.samplers.IrisSamplers;
@@ -56,6 +57,7 @@ public class IrisGenericRenderProgram implements IDhApiGenericObjectShaderProgra
     private final ProgramImages images;
     private final BlendModeOverride blend;
     private final BufferBlendOverride[] bufferBlendOverrides;
+    private final boolean isShadowPass;
     private final Matrix4f tempModel = new Matrix4f();
     private final Matrix4f tempProj = new Matrix4f();
     private final Matrix4f tempMat4 = new Matrix4f();
@@ -81,6 +83,7 @@ public class IrisGenericRenderProgram implements IDhApiGenericObjectShaderProgra
         GLSMPrograms.glBindAttribLocation(this.id, 5, "aMaterial");
 
         this.bufferBlendOverrides = bufferBlendOverrides;
+        this.isShadowPass = isShadowPass;
 
         GlShader vert = new GlShader(ShaderType.VERTEX, name + ".vsh", vertex);
         GLSMPrograms.glAttachShader(id, vert.getHandle());
@@ -213,8 +216,13 @@ public class IrisGenericRenderProgram implements IDhApiGenericObjectShaderProgra
             override.apply();
         }
 
-        toJOML(tempModel, renderParam.dhModelViewMatrix);
-        toJOML(tempProj, renderParam.dhProjectionMatrix);
+        if (isShadowPass) {
+            tempModel.set(ShadowRenderer.MODELVIEW);
+            tempProj.set(ShadowRenderer.PROJECTION);
+        } else {
+            toJOML(tempModel, renderParam.dhModelViewMatrix);
+            toJOML(tempProj, renderParam.dhProjectionMatrix);
+        }
 
         this.setUniform(this.instancedShaderProjectionModelViewMatrixUniform, tempMat4.set(tempProj).mul(tempModel));
         LodRendererEvents.pushDhMatrices(tempProj, tempModel);
@@ -257,6 +265,7 @@ public class IrisGenericRenderProgram implements IDhApiGenericObjectShaderProgra
 
     public void free() {
         GLSMPrograms.glDeleteProgram(id);
+        if (va != 0) GLSMVertexInput.glDeleteVertexArrays(va);
     }
 
     public void fillIndirectUniformData(DhApiRenderParam dhApiRenderParam, DhApiRenderableBoxGroupShading dhApiRenderableBoxGroupShading, IDhApiRenderableBoxGroup boxGroup, DhApiVec3d camPos) {

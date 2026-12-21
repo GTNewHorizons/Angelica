@@ -15,6 +15,7 @@ import net.coderbot.iris.rendertarget.DepthTexture;
 import net.coderbot.iris.rendertarget.IRenderTargetExt;
 import net.coderbot.iris.shaderpack.CloudSetting;
 import net.coderbot.iris.shaderpack.ProgramSource;
+import net.coderbot.iris.shadows.ShadowRenderingState;
 import net.coderbot.iris.uniforms.CapturedRenderingState;
 import net.irisshaders.iris.api.v0.IrisApi;
 import net.minecraft.client.Minecraft;
@@ -32,6 +33,7 @@ public class DHCompatInternal {
     private GlFramebuffer dhGenericFramebuffer;
     private IrisLodRenderProgram solidProgram;
     private IrisGenericRenderProgram genericShader;
+    private IrisGenericRenderProgram genericShadowShader;
     private IrisLodRenderProgram translucentProgram;
     private IrisLodRenderProgram shadowProgram;
     private GlFramebuffer dhTerrainFramebuffer;
@@ -79,6 +81,7 @@ public class DHCompatInternal {
         if (pipeline.getDHShadowShader().isPresent() && dhShadowEnabled) {
             ProgramSource shadow = pipeline.getDHShadowShader().get();
             shadowProgram = IrisLodRenderProgram.createProgram(shadow.getName(), true, false, shadow, pipeline.getCustomUniforms(), pipeline);
+            genericShadowShader = IrisGenericRenderProgram.createProgram(shadow.getName() + "_g", true, false, shadow, pipeline.getCustomUniforms(), pipeline);
             if (pipeline.hasShadowRenderTargets()) {
                 dhShadowFramebuffer = pipeline.createDHFramebufferShadow(shadow);
                 dhShadowFramebufferWrapper = new DhFrameBufferWrapper(dhShadowFramebuffer);
@@ -199,6 +202,12 @@ public class DHCompatInternal {
             shadowProgram.free();
             shadowProgram = null;
         }
+        if (genericShader != null) {
+            genericShader.free();
+        }
+        if (genericShadowShader != null) {
+            genericShadowShader.free();
+        }
         shouldOverrideShadow = false;
         shouldOverride = false;
         dhTerrainFramebuffer = null;
@@ -209,6 +218,9 @@ public class DHCompatInternal {
 
         OverrideInjector.INSTANCE.unbind(IDhApiFramebuffer.class, dhTerrainFramebufferWrapper);
         OverrideInjector.INSTANCE.unbind(IDhApiGenericObjectShaderProgram.class, genericShader);
+        OverrideInjector.INSTANCE.unbind(IDhApiGenericObjectShaderProgram.class, genericShadowShader);
+        genericShader = null;
+        genericShadowShader = null;
         OverrideInjector.INSTANCE.unbind(IDhApiFramebuffer.class, dhShadowFramebufferWrapper);
         dhTerrainFramebufferWrapper = null;
         dhShadowFramebufferWrapper = null;
@@ -273,7 +285,7 @@ public class DHCompatInternal {
     }
 
     public GlFramebuffer getGenericFB() {
-        return dhGenericFramebuffer;
+        return ShadowRenderingState.areShadowsCurrentlyBeingRendered() ? dhShadowFramebuffer : dhGenericFramebuffer;
     }
 
     public int getDepthTexNoTranslucent() {
@@ -283,7 +295,7 @@ public class DHCompatInternal {
     }
 
     public IDhApiGenericObjectShaderProgram getGenericShader() {
-        return genericShader;
+        return ShadowRenderingState.areShadowsCurrentlyBeingRendered() ? genericShadowShader : genericShader;
     }
 
     public boolean avoidRenderingClouds() {

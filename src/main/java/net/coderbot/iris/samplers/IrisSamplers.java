@@ -6,6 +6,7 @@ import com.gtnewhorizons.angelica.glsm.RenderSystem;
 import com.gtnewhorizons.angelica.rendering.TextureSamplers;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
 import net.coderbot.iris.block_rendering.BlockRenderingSettings;
+import net.coderbot.iris.compat.dh.DHCompat;
 import net.coderbot.iris.gbuffer_overrides.matching.InputAvailability;
 import net.coderbot.iris.gl.image.GlImage;
 import net.coderbot.iris.gl.program.ProgramSamplers;
@@ -125,8 +126,7 @@ public class IrisSamplers {
 			}
 		}
 
-		// Add the DH depth textures (stub implementation returns 0 until DH is integrated)
-		if (pipeline != null) {
+		if (pipeline != null && DHCompat.isPresent()) {
 			samplers.addDynamicSampler(TextureType.TEXTURE_2D, () -> pipeline.getDHCompat().getDepthTex(), "dhDepthTex", "dhDepthTex0");
 			samplers.addDynamicSampler(TextureType.TEXTURE_2D, () -> pipeline.getDHCompat().getDepthTexNoTranslucent(), "dhDepthTex1");
 		}

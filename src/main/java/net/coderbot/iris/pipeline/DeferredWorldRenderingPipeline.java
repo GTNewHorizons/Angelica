@@ -191,6 +191,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 	private final CompositeRenderer compositeRenderer;
 	private final FinalPassRenderer finalPassRenderer;
 	private final CustomTextureManager customTextureManager;
+	@Getter
 	private final AbstractTexture whitePixel;
 	private final FrameUpdateNotifier updateNotifier;
 	private final CenterDepthSampler centerDepthSampler;
@@ -720,7 +721,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 				renderTargets, flippedAfterPrepare, flippedAfterTranslucent,
 				celeritasShadowFb);
 
-			this.dhCompat = new DHCompat(this, shadowDirectives.isDhShadowEnabled().orElse(true));
+			this.dhCompat = new DHCompat(this, shadowDirectives.isDhShadowEnabled().orElse(false));
 
 			this.shadowVoxelizationCompute = createShadowVoxelizationCompute();
 			bindVoxelizationMatrixUniforms();
