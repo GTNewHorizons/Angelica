@@ -18,6 +18,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -49,7 +51,10 @@ class IrisChunkVertexEncoderTest {
         return ctx;
     }
 
-    private static long encode(ContextAwareChunkVertexEncoder encoder, BlockRenderContext ctx, ByteBuffer buffer) {
+    private final List<ByteBuffer> buffers = new ArrayList<>();
+
+    private long encode(ContextAwareChunkVertexEncoder encoder, BlockRenderContext ctx, ByteBuffer buffer) {
+        buffers.add(buffer);
         encoder.setContext(ctx);
         final long ptr = MemoryUtilities.memAddress(buffer);
         assertEquals(ptr + buffer.capacity(), encoder.writePrimitive(ptr, MATERIAL, quad(), 0));
