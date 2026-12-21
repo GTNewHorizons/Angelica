@@ -6,6 +6,8 @@ import com.gtnewhorizons.angelica.experimental.surround.Surround;
 import com.gtnewhorizons.angelica.glsm.GLSMBlend;
 import com.gtnewhorizons.angelica.glsm.GLSMCurrentAttribs;
 import com.gtnewhorizons.angelica.glsm.GLSMDepthStencilAlpha;
+import com.gtnewhorizons.angelica.glsm.GLSMFog;
+import com.gtnewhorizons.angelica.glsm.GLSMRasterizer;
 import com.gtnewhorizons.angelica.rendering.celeritas.CeleritasWorldRenderer;
 import com.gtnewhorizons.angelica.rendering.particles.ParticleIds;
 import com.gtnewhorizons.angelica.rendering.tesr.EntityShadowReplay;
@@ -38,6 +40,7 @@ import org.embeddedt.embeddium.impl.render.viewport.ViewportProvider;
 import org.lwjgl.opengl.GL11;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Constant;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -48,6 +51,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(EntityRenderer.class)
 public abstract class MixinEntityRenderer implements IResourceManagerReloadListener {
     @Shadow public Minecraft mc;
+    @Unique private boolean iris$weatherDeferred;
+
+    @Shadow protected abstract void renderRainSnow(float partialTicks);
+
+    @Shadow private void setupFog(int mode, float partialTicks) {
+        throw new AssertionError();
+    }
 
     @Inject(at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/culling/ClippingHelperImpl;getInstance()Lnet/minecraft/client/renderer/culling/ClippingHelper;", shift = At.Shift.AFTER, ordinal = 0), method = "renderWorld(FJ)V")
     private void iris$beginRender(float partialTicks, long startTime, CallbackInfo ci) {
@@ -152,16 +162,50 @@ public abstract class MixinEntityRenderer implements IResourceManagerReloadListe
     private void iris$wrapWeather() {
         @Surround.Carry
         WorldRenderingPipeline pipeline = Iris.getPipelineManager().getPipelineNullable();
-        pipeline.setPhase(WorldRenderingPhase.RAIN_SNOW);
-        if (pipeline.shouldWriteRainAndSnowToDepthBuffer()) {
-            GLSMDepthStencilAlpha.glDepthMask(true);
-        }
+        final boolean render = pipeline.shouldRenderWeather();
+        iris$weatherDeferred = render && IrisApi.getInstance().isShaderPackInUse();
         @Surround.Skip
-        boolean skip = !pipeline.shouldRenderWeather();
+        boolean skip = !render || iris$weatherDeferred;
+        if (!skip) {
+            iris$beginWeather(pipeline);
+        }
     }
 
     @Surround.Finally("wrapWeather")
     private void iris$wrapWeatherEnd(@Surround.Carry WorldRenderingPipeline pipeline) {
+        iris$endWeather(pipeline);
+    }
+
+    @Inject(method = "renderWorld(FJ)V", at = @At(value = "INVOKE_STRING", target = "Lnet/minecraft/profiler/Profiler;endStartSection(Ljava/lang/String;)V", args = "ldc=FRenderLast"))
+    private void iris$renderDeferredWeather(float partialTicks, long limitTime, CallbackInfo ci) {
+        if (!iris$weatherDeferred) return;
+        iris$weatherDeferred = false;
+        mc.mcProfiler.endStartSection("weather");
+        final WorldRenderingPipeline pipeline = Iris.getPipelineManager().getPipelineNullable();
+        setupFog(0, partialTicks);
+        GLSMFog.enableFog();
+        GLSMDepthStencilAlpha.glDepthMask(false);
+        GLSMRasterizer.enableCull();
+        iris$beginWeather(pipeline);
+        try {
+            renderRainSnow(partialTicks);
+        } finally {
+            iris$endWeather(pipeline);
+        }
+        GLSMDepthStencilAlpha.glDepthMask(true);
+        GLSMFog.disableFog();
+    }
+
+    @Unique
+    private void iris$beginWeather(WorldRenderingPipeline pipeline) {
+        pipeline.setPhase(WorldRenderingPhase.RAIN_SNOW);
+        if (pipeline.shouldWriteRainAndSnowToDepthBuffer()) {
+            GLSMDepthStencilAlpha.glDepthMask(true);
+        }
+    }
+
+    @Unique
+    private void iris$endWeather(WorldRenderingPipeline pipeline) {
         ParticleIds.bind(0);
         pipeline.setPhase(WorldRenderingPhase.NONE);
     }
