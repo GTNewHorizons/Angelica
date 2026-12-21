@@ -133,4 +133,12 @@ public final class ParticleIds {
         final NamespacedId type = WeatherRenderer.RAIN_TEXTURE.equals(texture) ? WEATHER_RAIN : WeatherRenderer.SNOW_TEXTURE.equals(texture) ? WEATHER_SNOW : null;
         bind(pack(idOf(type), -1));
     }
+
+    static int weather(boolean rain) {
+        return pack(idOf(rain ? WEATHER_RAIN : WEATHER_SNOW), -1);
+    }
+
+    public static void bindWeather(boolean rain) {
+        bind(weather(rain));
+    }
 }

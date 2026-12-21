@@ -17,6 +17,7 @@ public enum TargetedMod implements ITargetMod {
     CUBIC_CHUNKS("com.cardinalstar.cubicchunks.asm.coremod.CubicChunksCoreMod", "cubicchunks"),
     DYNAMIC_SURROUNDINGS_MIST("org.blockartistry.mod.DynSurround.mixinplugin.DynamicSurroundingsEarlyMixins", "dsurround"),
     DYNAMIC_SURROUNDINGS_ORIGINAL("org.blockartistry.mod.DynSurround.asm.TransformLoader", "dsurround"),
+    DYNAMIC_SURROUNDINGS_STORM_RENDERER("org.blockartistry.mod.DynSurround.client.weather.StormRenderer"),
     DRAGON_API("Reika.DragonAPI.Auxiliary.DragonAPIASMHandler", "DragonAPI"),
     DRACONIC_EVOLUTION(null, "DraconicEvolution"),
     ET_FUTURUM_REQUIEM("ganymedes01.etfuturum.mixinplugin.EtFuturumEarlyMixins", "etfuturum"),

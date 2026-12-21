@@ -32,10 +32,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.EntityRenderer;
 import net.minecraft.client.renderer.RenderGlobal;
 import net.minecraft.client.renderer.culling.Frustrum;
-import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.client.resources.IResourceManagerReloadListener;
 import net.minecraft.client.settings.GameSettings;
-import net.minecraft.util.ResourceLocation;
 import org.embeddedt.embeddium.impl.render.viewport.ViewportProvider;
 import org.lwjgl.opengl.GL11;
 import org.spongepowered.asm.mixin.Mixin;
@@ -208,11 +206,6 @@ public abstract class MixinEntityRenderer implements IResourceManagerReloadListe
     private void iris$endWeather(WorldRenderingPipeline pipeline) {
         ParticleIds.bind(0);
         pipeline.setPhase(WorldRenderingPhase.NONE);
-    }
-
-    @Surround(id = "weatherParticleIds", method = "renderRainSnow", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/texture/TextureManager;bindTexture(Lnet/minecraft/util/ResourceLocation;)V"))
-    private void iris$weatherParticleIds(TextureManager textureManager, ResourceLocation texture) {
-        ParticleIds.bindWeather(texture);
     }
 
     @Surround(id = "wrapRainParticles", method = "updateRenderer", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/EntityRenderer;addRainParticles()V"))

@@ -562,6 +562,7 @@ public enum Mixins implements IMixins {
             , "shaders.MixinEntityFX_ParticleIds"
             , "shaders.MixinEntityPickupFX"
             , "shaders.MixinEntityRenderer"
+            , "shaders.MixinEntityRenderer_WeatherParticleIds"
             , "shaders.MixinGuiIngameForge"
             , "shaders.MixinFramebuffer"
             , "angelica.rendering.MixinEntityRenderer_TranslucencyLayers"
@@ -958,6 +959,12 @@ public enum Mixins implements IMixins {
         .addRequiredMod(TargetedMod.OPENBLOCKS)
         .setApplyIf(() -> AngelicaConfig.enableIris)
         .addClientMixins("client.openblocks.MixinTileEntityTrophyRenderer")
+    ),
+    DYNAMIC_SURROUNDINGS_WEATHER_IDS(new MixinBuilder("Tag Dynamic Surroundings rain and snow with shader pack weather particle IDs")
+        .setPhase(Phase.LATE)
+        .addRequiredMod(TargetedMod.DYNAMIC_SURROUNDINGS_STORM_RENDERER)
+        .setApplyIf(() -> AngelicaConfig.enableIris)
+        .addClientMixins("client.dsurround.MixinStormRenderer")
     ),
     DRAGONAPI_PARTICLE_SPLIT(new MixinBuilder("Split DragonAPI's replacement particle renderer between the particle gbuffer programs")
         .setPhase(Phase.LATE)

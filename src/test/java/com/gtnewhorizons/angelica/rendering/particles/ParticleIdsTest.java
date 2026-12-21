@@ -77,4 +77,17 @@ class ParticleIdsTest {
         ParticleIds.tagSpawned(fx, "smoke");
         assertEquals(UNLISTED, fx.packedIds);
     }
+
+    @Test
+    void weatherIdsComeFromTheBranchNotTheTexture() {
+        assertEquals(UNLISTED, ParticleIds.weather(true));
+        assertEquals(UNLISTED, ParticleIds.weather(false));
+        final Object2IntOpenHashMap<NamespacedId> ids = new Object2IntOpenHashMap<>();
+        ids.defaultReturnValue(-1);
+        ids.put(new NamespacedId("weather_rain"), 60100);
+        ids.put(new NamespacedId("weather_snow"), 60104);
+        BlockRenderingSettings.INSTANCE.setParticleIds(ids);
+        assertEquals(ParticleIds.pack(60100, -1), ParticleIds.weather(true));
+        assertEquals(ParticleIds.pack(60104, -1), ParticleIds.weather(false));
+    }
 }
