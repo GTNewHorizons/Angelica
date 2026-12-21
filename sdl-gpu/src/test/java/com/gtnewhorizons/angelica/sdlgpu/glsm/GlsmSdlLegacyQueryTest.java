@@ -1,8 +1,12 @@
 package com.gtnewhorizons.angelica.sdlgpu.glsm;
 
 import com.gtnewhorizons.angelica.glsm.GLSMAttribStack;
+import com.gtnewhorizons.angelica.glsm.GLSMBlend;
 import com.gtnewhorizons.angelica.glsm.GLSMCurrentAttribs;
+import com.gtnewhorizons.angelica.glsm.GLSMDepthStencilAlpha;
+import com.gtnewhorizons.angelica.glsm.GLSMDraws;
 import com.gtnewhorizons.angelica.glsm.GLSMEnable;
+import com.gtnewhorizons.angelica.glsm.GLSMFramebuffer;
 import com.gtnewhorizons.angelica.glsm.GLSMQueries;
 import com.gtnewhorizons.angelica.glsm.GLSMRasterizer;
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
@@ -12,17 +16,27 @@ import com.gtnewhorizons.angelica.glsm.LegacyQueryFixture;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL20;
+import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.GL31;
+import org.lwjgl.opengl.GL32;
+import org.lwjgl.opengl.GL40;
+import org.lwjgl.opengl.GL45;
 
 import java.nio.ByteBuffer;
 import java.nio.DoubleBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
+import java.util.Arrays;
+import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 import static com.gtnewhorizons.angelica.glsm.LegacyQueryFixture.CLIENT_ARRAY_CAPS;
 import static com.gtnewhorizons.angelica.glsm.LegacyQueryFixture.HINT_TARGETS;
@@ -31,8 +45,10 @@ import static com.gtnewhorizons.angelica.glsm.LegacyQueryFixture.drainClientAttr
 import static com.gtnewhorizons.angelica.glsm.LegacyQueryFixture.hex;
 import static com.gtnewhorizons.angelica.glsm.LegacyQueryFixture.popAttribTo;
 import static com.gtnewhorizons.angelica.glsm.LegacyQueryFixture.setEnabled;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Tag("glsm-sdl")
@@ -141,7 +157,7 @@ class GlsmSdlLegacyQueryTest {
                 GLSMQueries.glGetBoolean(pname, bytes);
                 assertEquals(scalar, ints.get(0), "IntBuffer overload for " + name);
                 assertEquals(scalarFloat, floats.get(0), "FloatBuffer overload for " + name);
-                assertEquals((double) scalarFloat, doubles.get(0), "DoubleBuffer overload for " + name);
+                assertEquals(GLSMQueries.glGetDouble(pname), doubles.get(0), "DoubleBuffer overload for " + name);
                 assertEquals(scalarBool, bytes.get(0) != 0, "ByteBuffer overload for " + name);
             }
         } finally {
@@ -156,6 +172,90 @@ class GlsmSdlLegacyQueryTest {
             GLSMCurrentAttribs.glColor4f(savedColor.get(0), savedColor.get(1), savedColor.get(2), savedColor.get(3));
             setEnabled(GL11.GL_LIGHTING, savedLighting);
         }
+    }
+
+    private record CacheRow(String label, Runnable set, Runnable restore, Supplier<Object> read, Object told) {
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
+
+    private static int savedReadBuffer;
+    private static int savedDrawBuffer;
+    private static int scratchRenderbuffer;
+    private static final ByteBuffer MASK_BYTES = BufferUtils.createByteBuffer(4);
+
+    private static Object writeMask(int index) {
+        GLSMQueries.glGetBooleani_v(GL11.GL_COLOR_WRITEMASK, index, (ByteBuffer) MASK_BYTES.clear());
+        return Arrays.toString(new boolean[] {MASK_BYTES.get(0) != 0, MASK_BYTES.get(1) != 0, MASK_BYTES.get(2) != 0, MASK_BYTES.get(3) != 0});
+    }
+
+    static Stream<CacheRow> cacheRows() {
+        return Stream.of(
+            new CacheRow("stencil back func", () -> GLSMDepthStencilAlpha.glStencilFuncSeparate(GL11.GL_BACK, GL11.GL_NOTEQUAL, 5, 0x0F),
+                () -> GLSMDepthStencilAlpha.glStencilFuncSeparate(GL11.GL_BACK, GL11.GL_ALWAYS, 0, -1), () -> GLSMQueries.glGetInteger(GL20.GL_STENCIL_BACK_FUNC), GL11.GL_NOTEQUAL),
+            new CacheRow("polygon offset factor", () -> GLSMRasterizer.glPolygonOffset(2.5f, 3.5f), () -> GLSMRasterizer.glPolygonOffset(0.0f, 0.0f), () -> GLSMQueries.glGetFloat(GL11.GL_POLYGON_OFFSET_FACTOR), 2.5f),
+            new CacheRow("pack alignment", () -> GLSMTextures.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 2), () -> GLSMTextures.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 4), () -> GLSMQueries.glGetInteger(GL11.GL_PACK_ALIGNMENT), 2),
+            new CacheRow("provoking vertex", () -> GLSMDraws.glProvokingVertex(GL32.GL_FIRST_VERTEX_CONVENTION), () -> GLSMDraws.glProvokingVertex(GL32.GL_LAST_VERTEX_CONVENTION), () -> GLSMQueries.glGetInteger(GL32.GL_PROVOKING_VERTEX), GL32.GL_FIRST_VERTEX_CONVENTION),
+            new CacheRow("primitive restart index", () -> GLSMDraws.glPrimitiveRestartIndex(0x1234), () -> GLSMDraws.glPrimitiveRestartIndex(0), () -> GLSMQueries.glGetInteger(GL31.GL_PRIMITIVE_RESTART_INDEX), 0x1234),
+            new CacheRow("read buffer", () -> {
+                savedReadBuffer = GLSMQueries.glGetInteger(GL11.GL_READ_BUFFER);
+                GLSMFramebuffer.glReadBuffer(GL11.GL_NONE);
+            }, () -> GLSMFramebuffer.glReadBuffer(savedReadBuffer), () -> GLSMQueries.glGetInteger(GL11.GL_READ_BUFFER), GL11.GL_NONE),
+            new CacheRow("draw buffer0", () -> {
+                savedDrawBuffer = GLSMQueries.glGetInteger(GL20.GL_DRAW_BUFFER0);
+                GLSMFramebuffer.glDrawBuffer(GL11.GL_NONE);
+            }, () -> GLSMFramebuffer.glDrawBuffer(savedDrawBuffer), () -> GLSMQueries.glGetInteger(GL20.GL_DRAW_BUFFER0), GL11.GL_NONE),
+            new CacheRow("renderbuffer binding", () -> {
+                scratchRenderbuffer = GLSMFramebuffer.glGenRenderbuffers();
+                GLSMFramebuffer.glBindRenderbuffer(GL30.GL_RENDERBUFFER, scratchRenderbuffer);
+            }, () -> {
+                GLSMFramebuffer.glBindRenderbuffer(GL30.GL_RENDERBUFFER, 0);
+                GLSMFramebuffer.glDeleteRenderbuffers(scratchRenderbuffer);
+            }, () -> GLSMQueries.glGetInteger(GL30.GL_RENDERBUFFER_BINDING), null),
+            new CacheRow("blend src rgb buffer 1", () -> GLSMBlend.glBlendFuncSeparatei(1, GL11.GL_SRC_COLOR, GL11.GL_DST_ALPHA, GL11.GL_ONE, GL11.GL_ZERO),
+                () -> GLSMBlend.glBlendFuncSeparatei(1, GL11.GL_ONE, GL11.GL_ZERO, GL11.GL_ONE, GL11.GL_ZERO), () -> GLSMQueries.glGetIntegeri(GL14.GL_BLEND_SRC_RGB, 1), GL11.GL_SRC_COLOR),
+            new CacheRow("color writemask buffer 1", () -> GLSMBlend.glColorMaski(1, true, false, true, false), () -> GLSMBlend.glColorMaski(1, true, true, true, true), () -> writeMask(1), "[true, false, true, false]"),
+            new CacheRow("sample coverage value", () -> GLSMRasterizer.glSampleCoverage(0.25f, true), () -> GLSMRasterizer.glSampleCoverage(1.0f, false), () -> GLSMQueries.glGetFloat(GL13.GL_SAMPLE_COVERAGE_VALUE), 0.25f)
+        );
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("cacheRows")
+    void gl33StateIsAnsweredFromTheGlsmCache(CacheRow row) {
+        try {
+            row.set().run();
+            final Object expected = row.told() != null ? row.told() : scratchRenderbuffer;
+            assertEquals(expected, row.read().get(), row.label());
+        } finally {
+            row.restore().run();
+        }
+    }
+
+    private record UnsupportedRow(String label, Runnable unsupported, Runnable supported) {
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
+
+    static Stream<UnsupportedRow> unsupportedRows() {
+        return Stream.of(
+            new UnsupportedRow("viewport index 1", () -> GLSMRasterizer.glViewportIndexedf(1, 0.0f, 0.0f, 8.0f, 8.0f), () -> GLSMRasterizer.glViewportIndexedf(0, 0.0f, 0.0f, 8.0f, 8.0f)),
+            new UnsupportedRow("clip control upper left", () -> GLSMRasterizer.glClipControl(GL20.GL_UPPER_LEFT, GL45.GL_NEGATIVE_ONE_TO_ONE), () -> GLSMRasterizer.glClipControl(GL20.GL_LOWER_LEFT, GL45.GL_NEGATIVE_ONE_TO_ONE)),
+            new UnsupportedRow("sample mask word 0", () -> GLSMRasterizer.glSampleMaski(0, 0x1), () -> GLSMRasterizer.glSampleMaski(0, -1)),
+            new UnsupportedRow("min sample shading", () -> GLSMRasterizer.glMinSampleShading(0.5f), () -> GLSMRasterizer.glMinSampleShading(0.0f)),
+            new UnsupportedRow("patch parameteri", () -> GLSMDraws.glPatchParameteri(GL40.GL_PATCH_VERTICES, 7), () -> GLSMDraws.glPatchParameteri(GL40.GL_PATCH_VERTICES, GLSMQueries.glGetInteger(GL40.GL_PATCH_VERTICES))),
+            new UnsupportedRow("clamp read color", () -> GLSMBlend.glClampColor(GL30.GL_CLAMP_READ_COLOR, GL11.GL_TRUE), () -> GLSMBlend.glClampColor(GL30.GL_CLAMP_READ_COLOR, GL30.GL_FIXED_ONLY))
+        );
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("unsupportedRows")
+    void unsupportedBackendStateThrowsToTheCaller(UnsupportedRow row) {
+        assertThrows(UnsupportedOperationException.class, row.unsupported()::run, row.label());
+        assertDoesNotThrow(row.supported()::run, row.label());
     }
 
     @Test

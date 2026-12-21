@@ -8,6 +8,7 @@ import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL21;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL31;
+import org.lwjgl.opengl.GL42;
 import org.lwjgl.opengl.GL43;
 import java.nio.ByteBuffer;
 import java.nio.DoubleBuffer;
@@ -565,7 +566,7 @@ public final class GLSMBuffers {
         try {
             final GLContextState glCtx = ctx();
             trackBufferBinding(glCtx, target, buffer);
-            trackIndexedBufferBinding(glCtx, target, index, buffer);
+            trackIndexedBufferBinding(glCtx, target, index, buffer, 0L, 0L);
             RENDER_BACKEND.bindBufferBase(target, index, buffer);
         } finally {
             if (locked) releaseDrawLock();
@@ -578,7 +579,7 @@ public final class GLSMBuffers {
         try {
             final GLContextState glCtx = ctx();
             trackBufferBinding(glCtx, target, buffer);
-            trackIndexedBufferBinding(glCtx, target, index, buffer);
+            trackIndexedBufferBinding(glCtx, target, index, buffer, offset, size);
             RENDER_BACKEND.bindBufferRange(target, index, buffer, offset, size);
         } finally {
             if (locked) releaseDrawLock();
@@ -587,14 +588,37 @@ public final class GLSMBuffers {
 
     private static int[] indexedBufferBindings(GLContextState glCtx, int target, int index) {
         if (index < 0 || index >= INDEXED_BUFFER_SLOTS) return null;
-        if (target == GL31.GL_UNIFORM_BUFFER) return glCtx.uniformBufferBindings;
-        if (target == GL43.GL_SHADER_STORAGE_BUFFER) return glCtx.storageBufferBindings;
-        return null;
+        return switch (target) {
+            case GL31.GL_UNIFORM_BUFFER -> glCtx.uniformBufferBindings;
+            case GL43.GL_SHADER_STORAGE_BUFFER -> glCtx.storageBufferBindings;
+            case GL42.GL_ATOMIC_COUNTER_BUFFER -> glCtx.atomicCounterBufferBindings;
+            case GL30.GL_TRANSFORM_FEEDBACK_BUFFER -> glCtx.transformFeedbackBufferBindings;
+            default -> null;
+        };
     }
 
-    private static void trackIndexedBufferBinding(GLContextState glCtx, int target, int index, int buffer) {
+    static long[] indexedBufferRanges(GLContextState glCtx, int target) {
+        return switch (target) {
+            case GL31.GL_UNIFORM_BUFFER -> glCtx.uniformBufferRanges;
+            case GL43.GL_SHADER_STORAGE_BUFFER -> glCtx.storageBufferRanges;
+            case GL42.GL_ATOMIC_COUNTER_BUFFER -> glCtx.atomicCounterBufferRanges;
+            case GL30.GL_TRANSFORM_FEEDBACK_BUFFER -> glCtx.transformFeedbackBufferRanges;
+            default -> null;
+        };
+    }
+
+    private static void trackIndexedBufferBinding(GLContextState glCtx, int target, int index, int buffer, long offset, long size) {
         final int[] bindings = indexedBufferBindings(glCtx, target, index);
-        if (bindings != null) bindings[index] = buffer;
+        if (bindings == null) return;
+        bindings[index] = buffer;
+        final long[] ranges = indexedBufferRanges(glCtx, target);
+        ranges[index * 2] = buffer == 0 ? 0L : offset;
+        ranges[index * 2 + 1] = buffer == 0 ? 0L : size;
+    }
+
+    static int indexedBufferBinding(GLContextState glCtx, int target, int index) {
+        final int[] bindings = indexedBufferBindings(glCtx, target, index);
+        return bindings == null ? 0 : bindings[index];
     }
 
     public static int getIndexedBufferBinding(int target, int index) {

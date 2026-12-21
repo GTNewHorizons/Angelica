@@ -17,6 +17,7 @@ import com.gtnewhorizons.angelica.glsm.GLStateManager;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
 import com.gtnewhorizons.angelica.glsm.hooks.BatchStateGuard;
 import com.gtnewhorizons.angelica.iris.IrisDisplayListState;
+import net.coderbot.iris.gl.blending.BlendModeStorage;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -185,6 +186,12 @@ class BatchStateGuardGLTest {
                 GLSMEnable.glDisable(GL11.GL_COLOR_MATERIAL);
                 GLSMEnable.glEnable(GL11.GL_NORMALIZE);
                 GLSMLighting.glLightf(GL11.GL_LIGHT0, GL11.GL_CONSTANT_ATTENUATION, 2.0f);
+            }),
+            Arguments.of("per-buffer blend func, color mask and blend enable", (Runnable) () -> {
+                GLSMBlend.glBlendFunci(1, GL11.GL_ONE, GL11.GL_ONE);
+                GLSMBlend.glColorMaski(1, true, false, true, true);
+                GLSMEnable.glEnablei(GL11.GL_BLEND, 1);
+                GLSMEnable.glDisablei(GL11.GL_BLEND, 1);
             }));
     }
 
@@ -291,6 +298,23 @@ class BatchStateGuardGLTest {
             BatchStateGuard.flush = null;
             GLSMEnable.glDisable(GL14.GL_COLOR_SUM);
             GLSMCurrentAttribs.glSecondaryColor3f(0f, 0f, 0f);
+        }
+    }
+
+    @Test
+    void irisDeferredBufferBlendReassertionDoesNotDrainBatches() {
+        GLSMBlend.disableBlend();
+        BlendModeStorage.overrideBufferBlend(1, null);
+        try {
+            BlendModeStorage.deferBlendModeToggle(true);
+            countFlushes();
+            BlendModeStorage.flushDeferredBlend();
+            assertEquals(0, flushes.get(), "Iris re-asserting its buffer overrides inside a draw must not drain queued batches");
+            assertFalse(GLSMEnable.glIsEnabledi(GL11.GL_BLEND, 1), "the re-asserted override must leave buffer 1 blending disabled");
+            assertFalse(BatchStateGuard.isSuspended());
+        } finally {
+            BatchStateGuard.flush = null;
+            BlendModeStorage.restoreBlend();
         }
     }
 }

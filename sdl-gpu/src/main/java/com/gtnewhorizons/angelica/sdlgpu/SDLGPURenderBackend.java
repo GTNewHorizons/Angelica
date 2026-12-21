@@ -99,6 +99,8 @@ import org.lwjgl.opengl.GL42;
 import org.lwjgl.opengl.GL40;
 import org.lwjgl.opengl.GL43;
 import org.lwjgl.opengl.GL44;
+import org.lwjgl.opengl.GL45;
+import org.lwjgl.opengl.GL46;
 import org.lwjgl.opengl.EXTTextureFilterAnisotropic;
 
 import java.nio.ByteBuffer;
@@ -606,6 +608,7 @@ public class SDLGPURenderBackend extends RenderBackend {
 
     @Override public boolean isIndirectRequired() { return true; }
     @Override public boolean supportsGeometryShaders() { return false; }
+    @Override public boolean supportsDebugGroups() { return true; }
     @Override public boolean framebufferCompletenessIsMeaningful() { return false; }
     @Override public boolean requiresSpirvShaders() { return true; }
     @Override public boolean requiresSamplerAliasDedup() { return true; }
@@ -991,13 +994,12 @@ public class SDLGPURenderBackend extends RenderBackend {
     }
 
     @Override public void blendEquationSeparate(int modeRGB, int modeAlpha) {
-        final ContextState cs = s();
-        final int co = FormatMap.mapBlendOp(modeRGB);
-        final int ao = FormatMap.mapBlendOp(modeAlpha);
-        if (co == cs.pipeline.colorBlendOp && ao == cs.pipeline.alphaBlendOp) return;
-        cs.pipeline.colorBlendOp = co;
-        cs.pipeline.alphaBlendOp = ao;
-        cs.pipeline.markOutputDirty();
+        s().pipeline.setBlendOps(FormatMap.mapBlendOp(modeRGB), FormatMap.mapBlendOp(modeAlpha));
+    }
+
+    @Override public void blendEquationSeparatei(int buf, int modeRGB, int modeAlpha) {
+        if (buf < 0 || buf >= ContextState.MAX_COLOR_ATTACHMENTS) return;
+        s().pipeline.setBlendOps(buf, FormatMap.mapBlendOp(modeRGB), FormatMap.mapBlendOp(modeAlpha));
     }
 
     @Override public void blendColor(float red, float green, float blue, float alpha) {
@@ -1025,15 +1027,21 @@ public class SDLGPURenderBackend extends RenderBackend {
     }
 
     @Override public void colorMask(boolean red, boolean green, boolean blue, boolean alpha) {
-        final ContextState cs = s();
+        s().pipeline.setColorWriteMask(colorWriteMask(red, green, blue, alpha));
+    }
+
+    @Override public void colorMaski(int buf, boolean red, boolean green, boolean blue, boolean alpha) {
+        if (buf < 0 || buf >= ContextState.MAX_COLOR_ATTACHMENTS) return;
+        s().pipeline.setColorWriteMask(buf, colorWriteMask(red, green, blue, alpha));
+    }
+
+    private static int colorWriteMask(boolean red, boolean green, boolean blue, boolean alpha) {
         int mask = 0;
         if (red) mask |= SDL_GPU_COLORCOMPONENT_R;
         if (green) mask |= SDL_GPU_COLORCOMPONENT_G;
         if (blue) mask |= SDL_GPU_COLORCOMPONENT_B;
         if (alpha) mask |= SDL_GPU_COLORCOMPONENT_A;
-        if (mask == cs.pipeline.colorWriteMask) return;
-        cs.pipeline.colorWriteMask = mask;
-        cs.pipeline.markOutputDirty();
+        return mask;
     }
 
     @Override public void cullFace(int mode) {
@@ -1083,9 +1091,22 @@ public class SDLGPURenderBackend extends RenderBackend {
     }
 
     @Override public void viewport(int x, int y, int width, int height) {
+        setViewport(x, y, width, height);
+    }
+
+    @Override public void viewportIndexed(int index, float x, float y, float w, float h) {
+        requireViewportZero(index);
+        setViewport(x, y, w, h);
+    }
+
+    private void setViewport(float x, float y, float width, float height) {
         final ContextState cs = s();
         cs.viewportX = x; cs.viewportY = y; cs.viewportW = width; cs.viewportH = height;
         cs.viewportDirty = true;
+    }
+
+    private static void requireViewportZero(int index) {
+        if (index != 0) throw new UnsupportedOperationException("SDL GPU has one viewport");
     }
 
     @Override public void depthRange(double nearVal, double farVal) {
@@ -1095,10 +1116,64 @@ public class SDLGPURenderBackend extends RenderBackend {
         cs.viewportDirty = true;
     }
 
+    @Override public void depthRangeIndexed(int index, double near, double far) {
+        requireViewportZero(index);
+        depthRange(near, far);
+    }
+
     @Override public void scissor(int x, int y, int width, int height) {
         final ContextState cs = s();
         cs.scissorX = x; cs.scissorY = y; cs.scissorW = width; cs.scissorH = height;
         cs.scissorDirty = true;
+    }
+
+    @Override public void scissorIndexed(int index, int x, int y, int w, int h) {
+        requireViewportZero(index);
+        scissor(x, y, w, h);
+    }
+
+    @Override public void clipControl(int origin, int depth) {
+        if (origin != GL20.GL_LOWER_LEFT || depth != GL45.GL_NEGATIVE_ONE_TO_ONE) {
+            throw new UnsupportedOperationException("SDL GPU has no clip control: only GL_LOWER_LEFT with GL_NEGATIVE_ONE_TO_ONE is supported, got origin=0x" + Integer.toHexString(origin) + " depth=0x" + Integer.toHexString(depth));
+        }
+        // Legitimate no-op: the GL default clip control is the only one SDL GPU renders with.
+    }
+
+    private static final int ALL_SAMPLES_MASK = ~0;
+
+    @Override public void sampleMaski(int maskNumber, int mask) {
+        if (maskNumber != 0 || mask != ALL_SAMPLES_MASK) {
+            throw new UnsupportedOperationException("SDL GPU has no sample mask: only an all-ones mask word 0 is supported, got word " + maskNumber + " mask=0x" + Integer.toHexString(mask));
+        }
+        // Legitimate no-op: SDL GPU pipelines always use the all-ones sample mask.
+    }
+
+    @Override public void minSampleShading(float value) {
+        if (value > 0.0f) throw new UnsupportedOperationException("SDL GPU has no per-sample shading: glMinSampleShading(" + value + ") needs it");
+        // Legitimate no-op: SDL GPU shades once per pixel, which is what zero requests.
+    }
+
+    @Override public void patchParameteri(int pname, int value) {
+        throw new UnsupportedOperationException("SDL GPU has no tessellation: glPatchParameteri(0x" + Integer.toHexString(pname) + ") is unsupported");
+    }
+
+    @Override public void patchParameterfv(int pname, FloatBuffer values) {
+        throw new UnsupportedOperationException("SDL GPU has no tessellation: glPatchParameterfv(0x" + Integer.toHexString(pname) + ") is unsupported");
+    }
+
+    @Override public void clampColor(int target, int clamp) {
+        if (target != GL30.GL_CLAMP_READ_COLOR || clamp != GL30.GL_FIXED_ONLY) {
+            throw new UnsupportedOperationException("SDL GPU has no read color clamp control: only GL_CLAMP_READ_COLOR with GL_FIXED_ONLY is supported, got target=0x" + Integer.toHexString(target) + " clamp=0x" + Integer.toHexString(clamp));
+        }
+        // Legitimate no-op: GL_FIXED_ONLY is the GL default read clamp and SDL GPU has no other.
+    }
+
+    @Override public void provokingVertex(int provokeMode) {
+        // Legitimate no-op: SDL GPU exposes no provoking-vertex control.
+    }
+
+    @Override public void sampleCoverage(float value, boolean invert) {
+        // Legitimate no-op: every SDL GPU pipeline is single-sampled, where GL applies no sample coverage.
     }
 
     @Override public void clearColor(float red, float green, float blue, float alpha) {
@@ -1129,7 +1204,7 @@ public class SDLGPURenderBackend extends RenderBackend {
                 LOG.warn("clear: GL_STENCIL_BUFFER_BIT requested with a zero glStencilMask; clear suppressed per GL semantics");
             }
         }
-        if (wantColor && (st.pipeline.colorWriteMask & 0xF) == 0) {
+        if (wantColor && st.pipeline.packedColorWriteMasks(ContextState.MAX_COLOR_ATTACHMENTS) == 0) {
             wantColor = false;
         }
         if (!wantColor && !wantDepth && !wantStencil) return;
@@ -1149,7 +1224,6 @@ public class SDLGPURenderBackend extends RenderBackend {
         int skipSlots = 0;
         boolean colorPartial = false;
         if (wantColor) {
-            final int colorWriteMask = st.pipeline.colorWriteMask;
             final int[] formats = target.colorFormats;
             final int slotCount = formats != null ? formats.length : 0;
             boolean anyLive = false;
@@ -1163,7 +1237,7 @@ public class SDLGPURenderBackend extends RenderBackend {
                 }
                 if (!present) continue;
                 final int fm = PixelOps.colorComponentMask(formats[i]);
-                final int m = colorWriteMask & fm;
+                final int m = st.pipeline.colorWriteMasks[i] & fm;
                 if (m == 0) {
                     skipSlots |= 1 << i;
                 } else {
@@ -3255,8 +3329,24 @@ public class SDLGPURenderBackend extends RenderBackend {
     }
 
     @Override public int getIntegerIndexed(int pname, int index) {
+        return (int) integerIndexedValue(pname, index, false);
+    }
+
+    @Override public float getFloatIndexed(int pname, int index) {
+        return integerIndexedValue(pname, index, true);
+    }
+
+    @Override public double getDoubleIndexed(int pname, int index) {
+        return integerIndexedValue(pname, index, true);
+    }
+
+    @Override public long getInteger64Indexed(int pname, int index) {
+        return integerIndexedValue(pname, index, true);
+    }
+
+    private long integerIndexedValue(int pname, int index, boolean strict) {
         final ContextState cs = s();
-        if (index < 0 || index >= ContextState.MAX_IMAGE_UNITS) return unknownGetInteger(pname);
+        if (index < 0 || index >= ContextState.MAX_IMAGE_UNITS) return strict ? noIndexedValue(pname) : unknownGetInteger(pname);
         return switch (pname) {
             case GL42.GL_IMAGE_BINDING_NAME -> cs.boundStorageTextureByUnit[index];
             case GL42.GL_IMAGE_BINDING_LEVEL -> cs.boundStorageTextureLevel[index];
@@ -3264,8 +3354,12 @@ public class SDLGPURenderBackend extends RenderBackend {
             case GL42.GL_IMAGE_BINDING_LAYER -> cs.boundStorageTextureLayer[index];
             case GL42.GL_IMAGE_BINDING_ACCESS -> cs.boundStorageTextureAccess[index];
             case GL42.GL_IMAGE_BINDING_FORMAT -> cs.boundStorageTextureFormat[index];
-            default -> unknownGetInteger(pname);
+            default -> strict ? noIndexedValue(pname) : unknownGetInteger(pname);
         };
+    }
+
+    private static long noIndexedValue(int pname) {
+        throw new UnsupportedOperationException("SDL GPU has no indexed value for pname 0x" + Integer.toHexString(pname));
     }
 
     @Override public void bufferData(int target, long size, int usage) {
@@ -4475,6 +4569,14 @@ public class SDLGPURenderBackend extends RenderBackend {
     }
 
     @Override public int getInteger(int pname) {
+        return (int) integerValue(pname, false);
+    }
+
+    @Override public long getInteger64(int pname) {
+        return integerValue(pname, true);
+    }
+
+    private long integerValue(int pname, boolean strict) {
         final ContextState cs = s();
         return switch (pname) {
             // Iris budgets unit assignments here; only 16 can be filtered, with up to 8 float 2D fetch-only samplers.
@@ -4510,7 +4612,9 @@ public class SDLGPURenderBackend extends RenderBackend {
             case GL11.GL_PACK_SWAP_BYTES -> cs.pixelStore.packSwapBytes ? GL11.GL_TRUE : GL11.GL_FALSE;
             default -> {
                 final int limit = deviceLimit(pname);
-                yield limit >= 0 ? limit : unknownGetInteger(pname);
+                if (limit >= 0) yield limit;
+                if (strict) throw new UnsupportedOperationException("SDL GPU has no 64-bit value for pname 0x" + Integer.toHexString(pname));
+                yield unknownGetInteger(pname);
             }
         };
     }

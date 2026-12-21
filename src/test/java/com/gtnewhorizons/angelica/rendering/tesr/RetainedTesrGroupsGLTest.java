@@ -20,6 +20,7 @@ import com.gtnewhorizons.angelica.glsm.GLSMFramebuffer;
 import com.gtnewhorizons.angelica.glsm.GLSMLighting;
 import com.gtnewhorizons.angelica.glsm.GLSMMatrices;
 import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
+import com.gtnewhorizons.angelica.glsm.GLSMQueries;
 import com.gtnewhorizons.angelica.glsm.GLSMRasterizer;
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
 import com.gtnewhorizons.angelica.glsm.GLSMVertexInput;
@@ -70,6 +71,7 @@ import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GL30;
 
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
@@ -748,6 +750,51 @@ class RetainedTesrGroupsGLTest {
             assertFalse(models.hasQueuedGeometry(), "the flush must drain what was queued before the change");
             assertTrue(FfpFixture.readPixel(400, 300)[0] > 200, "queued geometry must draw before the zero-area scissor takes effect");
         }, "activeSource", source, "activeGroups", groups, "active", true);
+    }
+
+    @Test
+    void perBufferBlendChangeKeepsQueuedGeometryUntilTheFlush() {
+        queueTriangleOnClearedTarget();
+        final ModelPartBatcher models = ModelPartBatcher.INSTANCE;
+        GLSMAttribStack.glPushAttrib(GL11.GL_COLOR_BUFFER_BIT);
+        try {
+            withBatcherFields(models, () -> {
+                GLSMBlend.glBlendFuncSeparatei(1, GL11.GL_ONE, GL11.GL_ONE, GL11.GL_ONE, GL11.GL_ONE);
+                assertTrue(models.hasQueuedGeometry(), "a per-buffer blend change must not drain the batch");
+                assertTrue(FfpFixture.readPixel(400, 300)[0] < 50, "queued geometry must not draw at the per-buffer blend change");
+                BatchStateGuard.beforeChange();
+                assertFalse(models.hasQueuedGeometry(), "the flush drains the queued geometry");
+                assertTrue(FfpFixture.readPixel(400, 300)[0] > 200, "the flushed geometry draws as queued");
+                assertEquals(GL11.GL_ONE, GL30.glGetInteger(GL14.GL_BLEND_DST_RGB, 1), "the driver keeps buffer 1's blend func after the flush");
+                assertEquals(GL11.GL_ONE, GLSMQueries.glGetIntegeri(GL14.GL_BLEND_DST_RGB, 1), "GLSM keeps buffer 1's blend func after the flush");
+            }, "activeSource", source, "activeGroups", groups, "active", true);
+        } finally {
+            GLSMAttribStack.glPopAttrib();
+        }
+    }
+
+    @Test
+    void uncapturedStateChangeFlushKeepsTheCallersVertexArrayAndArrayBuffer() {
+        queueTriangleOnClearedTarget();
+        final int vao = GLSMVertexInput.glGenVertexArrays();
+        final int vbo = GLSMBuffers.glGenBuffers();
+        final ModelPartBatcher models = ModelPartBatcher.INSTANCE;
+        try {
+            GLSMVertexInput.glBindVertexArray(vao);
+            GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, vbo);
+            withBatcherFields(models, () -> {
+                GLSMEnable.glEnable(GL11.GL_SCISSOR_TEST);
+                assertFalse(models.hasQueuedGeometry(), "the flush must drain what was queued before the change");
+                assertEquals(vao, GLSMVertexInput.getBoundVAO(), "a flush inside a caller's draw must leave the caller's vertex array bound");
+                assertEquals(vbo, GLSMBuffers.getBoundVBO(), "a flush inside a caller's draw must leave the caller's array buffer bound");
+            }, "activeSource", source, "activeGroups", groups, "active", true);
+        } finally {
+            GLSMEnable.glDisable(GL11.GL_SCISSOR_TEST);
+            GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
+            GLSMVertexInput.glBindVertexArray(0);
+            GLSMVertexInput.glDeleteVertexArrays(vao);
+            GLSMBuffers.glDeleteBuffers(vbo);
+        }
     }
 
     @Test

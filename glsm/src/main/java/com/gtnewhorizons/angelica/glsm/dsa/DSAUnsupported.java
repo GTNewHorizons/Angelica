@@ -82,14 +82,12 @@ public class DSAUnsupported implements DSAAccess {
 
     @Override
     public void readBuffer(int framebuffer, int buffer) {
-        GLSMFramebuffer.glBindFramebuffer(GL30.GL_FRAMEBUFFER, framebuffer);
-        RENDER_BACKEND.readBuffer(buffer);
+        GLSMFramebuffer.editFramebufferReadBuffer(framebuffer, buffer);
     }
 
     @Override
     public void drawBuffers(int framebuffer, IntBuffer buffers) {
-        GLSMFramebuffer.glBindFramebuffer(GL30.GL_FRAMEBUFFER, framebuffer);
-        RENDER_BACKEND.drawBuffers(buffers);
+        GLSMFramebuffer.editFramebufferDrawBuffers(framebuffer, buffers);
     }
 
     @Override

@@ -59,7 +59,6 @@ class GLSM_BlendUnknownState_UnitTest {
         setBlend(enabled);
         assertEquals(enabled, GL11.glIsEnabled(GL11.GL_BLEND));
 
-        // Flips buffer 0 behind the cache and marks it unknown, so the repeated global call must reach the driver
         if (enabled) {
             RenderSystem.disableBufferBlend(0);
         } else {
@@ -67,7 +66,7 @@ class GLSM_BlendUnknownState_UnitTest {
         }
 
         setBlend(enabled);
-        assertEquals(enabled, GL11.glIsEnabled(GL11.GL_BLEND), "global blend state must be re-issued after a per-buffer toggle");
+        assertEquals(enabled, GL11.glIsEnabled(GL11.GL_BLEND), "a buffer 0 toggle must make the repeated global call reach the driver");
     }
 
     private static void setBlend(boolean enabled) {

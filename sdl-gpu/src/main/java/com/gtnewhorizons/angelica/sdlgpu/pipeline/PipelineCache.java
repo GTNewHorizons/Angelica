@@ -66,8 +66,8 @@ public final class PipelineCache {
     public final int[] dstColorFactors = new int[ContextState.MAX_COLOR_ATTACHMENTS];
     public final int[] srcAlphaFactors = new int[ContextState.MAX_COLOR_ATTACHMENTS];
     public final int[] dstAlphaFactors = new int[ContextState.MAX_COLOR_ATTACHMENTS];
-    public int colorBlendOp = SDL_GPU_BLENDOP_ADD;
-    public int alphaBlendOp = SDL_GPU_BLENDOP_ADD;
+    public final int[] colorBlendOps = new int[ContextState.MAX_COLOR_ATTACHMENTS];
+    public final int[] alphaBlendOps = new int[ContextState.MAX_COLOR_ATTACHMENTS];
 
     public boolean depthTestEnabled;
     public boolean depthWriteEnabled = true;
@@ -118,7 +118,10 @@ public final class PipelineCache {
             && (primitiveType == SDL_GPU_PRIMITIVETYPE_TRIANGLELIST || primitiveType == SDL_GPU_PRIMITIVETYPE_TRIANGLESTRIP);
     }
 
-    public int colorWriteMask = SDL_GPU_COLORCOMPONENT_R | SDL_GPU_COLORCOMPONENT_G | SDL_GPU_COLORCOMPONENT_B | SDL_GPU_COLORCOMPONENT_A;
+    public static final int COLOR_WRITE_ALL = SDL_GPU_COLORCOMPONENT_R | SDL_GPU_COLORCOMPONENT_G | SDL_GPU_COLORCOMPONENT_B | SDL_GPU_COLORCOMPONENT_A;
+    private static final int COLOR_WRITE_MASK_BITS = 4;
+
+    public final int[] colorWriteMasks = new int[ContextState.MAX_COLOR_ATTACHMENTS];
 
     public long vertexShader;
     public long fragmentShader;
@@ -199,6 +202,54 @@ public final class PipelineCache {
         return true;
     }
 
+    public void setBlendOps(int colorOp, int alphaOp) {
+        boolean changed = false;
+        for (int i = 0; i < ContextState.MAX_COLOR_ATTACHMENTS; i++) {
+            if (colorBlendOps[i] != colorOp || alphaBlendOps[i] != alphaOp) {
+                colorBlendOps[i] = colorOp;
+                alphaBlendOps[i] = alphaOp;
+                changed = true;
+            }
+        }
+        if (changed) markOutputDirty();
+    }
+
+    public void setBlendOps(int drawBuffer, int colorOp, int alphaOp) {
+        if (colorBlendOps[drawBuffer] == colorOp && alphaBlendOps[drawBuffer] == alphaOp) return;
+        colorBlendOps[drawBuffer] = colorOp;
+        alphaBlendOps[drawBuffer] = alphaOp;
+        markOutputDirty();
+    }
+
+    public void setColorWriteMask(int mask) {
+        boolean changed = false;
+        for (int i = 0; i < ContextState.MAX_COLOR_ATTACHMENTS; i++) {
+            if (colorWriteMasks[i] != mask) {
+                colorWriteMasks[i] = mask;
+                changed = true;
+            }
+        }
+        if (changed) markOutputDirty();
+    }
+
+    public void setColorWriteMask(int drawBuffer, int mask) {
+        if (colorWriteMasks[drawBuffer] == mask) return;
+        colorWriteMasks[drawBuffer] = mask;
+        markOutputDirty();
+    }
+
+    public int packedColorWriteMasks(int slotCount) {
+        int packed = 0;
+        for (int i = 0; i < slotCount && i < ContextState.MAX_COLOR_ATTACHMENTS; i++) {
+            packed |= (colorWriteMasks[i] & COLOR_WRITE_ALL) << (i * COLOR_WRITE_MASK_BITS);
+        }
+        return packed;
+    }
+
+    public static int unpackColorWriteMask(int packed, int slot) {
+        return (packed >>> (slot * COLOR_WRITE_MASK_BITS)) & COLOR_WRITE_ALL;
+    }
+
     private int maxAttribs;
     private int shaderInputSetId;
     public int inputHashLoopRuns;
@@ -218,6 +269,9 @@ public final class PipelineCache {
         Arrays.fill(dstColorFactors, SDL_GPU_BLENDFACTOR_ZERO);
         Arrays.fill(srcAlphaFactors, SDL_GPU_BLENDFACTOR_ONE);
         Arrays.fill(dstAlphaFactors, SDL_GPU_BLENDFACTOR_ZERO);
+        Arrays.fill(colorBlendOps, SDL_GPU_BLENDOP_ADD);
+        Arrays.fill(alphaBlendOps, SDL_GPU_BLENDOP_ADD);
+        Arrays.fill(colorWriteMasks, COLOR_WRITE_ALL);
     }
 
     long lastKey() {
@@ -374,19 +428,19 @@ public final class PipelineCache {
             | (((long) blendBits & 0xFFFFFFFFL) << 32);
         long h = OUTPUT_SEED;
         h = Hashing.fmix64(h, bits);
-        h = Hashing.fmix64(h, Hashing.packHiLo(primitiveType, colorBlendOp));
+        h = Hashing.fmix64(h, Hashing.packHiLo(primitiveType, depthCompareOp));
         for (int i = 0; i < ctfLen; i++) {
             h = Hashing.fmix64(h, Hashing.packHiLo(srcColorFactors[i], dstColorFactors[i]));
             h = Hashing.fmix64(h, Hashing.packHiLo(srcAlphaFactors[i], dstAlphaFactors[i]));
+            h = Hashing.fmix64(h, Hashing.packHiLo((colorBlendOps[i] << 16) | (alphaBlendOps[i] & 0xFFFF), colorWriteMasks[i]));
         }
-        h = Hashing.fmix64(h, Hashing.packHiLo(alphaBlendOp, depthCompareOp));
         h = Hashing.fmix64(h, Hashing.packHiLo(stencilFrontCompareOp, stencilFrontFailOp));
         h = Hashing.fmix64(h, Hashing.packHiLo(stencilFrontDepthFailOp, stencilFrontPassOp));
         h = Hashing.fmix64(h, Hashing.packHiLo(stencilBackCompareOp, stencilBackFailOp));
         h = Hashing.fmix64(h, Hashing.packHiLo(stencilBackDepthFailOp, stencilBackPassOp));
         h = Hashing.fmix64(h, Hashing.packHiLo(stencilCompareMask, stencilWriteMask));
         h = Hashing.fmix64(h, Hashing.packHiLo(getEffectiveCullMode(), effectiveFrontFace()));
-        h = Hashing.fmix64(h, Hashing.packHiLo(fillMode, colorWriteMask));
+        h = Hashing.fmix64(h, fillMode);
         if (effectiveDepthBiasEnabled()) {
             h = Hashing.fmix64(h, Hashing.packHiLo(Float.floatToRawIntBits(depthBiasConstant), Float.floatToRawIntBits(depthBiasSlopeFactor)));
             h = Hashing.fmix64(h, Float.floatToRawIntBits(depthBiasClamp));
@@ -498,11 +552,11 @@ public final class PipelineCache {
                     .enable_blend(blendEnabledForSlot(i))
                     .src_color_blendfactor(srcColorFactors[i])
                     .dst_color_blendfactor(dstColorFactors[i])
-                    .color_blend_op(colorBlendOp)
+                    .color_blend_op(colorBlendOps[i])
                     .src_alpha_blendfactor(srcAlphaFactors[i])
                     .dst_alpha_blendfactor(dstAlphaFactors[i])
-                    .alpha_blend_op(alphaBlendOp)
-                    .color_write_mask((byte) colorWriteMask)
+                    .alpha_blend_op(alphaBlendOps[i])
+                    .color_write_mask((byte) colorWriteMasks[i])
                     .enable_color_write_mask(true);
             }
 
@@ -612,10 +666,10 @@ public final class PipelineCache {
         }
         sb.append("  Blend: enabled=").append(blendEnabledForSlot(0))
           .append(" srcColor=").append(srcColorFactors[0]).append(" dstColor=").append(dstColorFactors[0])
-          .append(" colorOp=").append(colorBlendOp)
+          .append(" colorOp=").append(colorBlendOps[0])
           .append(" srcAlpha=").append(srcAlphaFactors[0]).append(" dstAlpha=").append(dstAlphaFactors[0])
-          .append(" alphaOp=").append(alphaBlendOp)
-          .append(" mask=0x").append(Integer.toHexString(colorWriteMask)).append('\n');
+          .append(" alphaOp=").append(alphaBlendOps[0])
+          .append(" mask=0x").append(Integer.toHexString(colorWriteMasks[0])).append('\n');
         sb.append("  Rasterizer: cull=").append(getEffectiveCullMode())
           .append(" front=").append(effectiveFrontFace())
           .append(" fill=").append(fillMode)

@@ -16,17 +16,23 @@ import com.gtnewhorizons.angelica.glsm.streaming.TessellatorStreamingDrawer;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL32;
+import org.lwjgl.opengl.GL40;
+import org.lwjgl.opengl.GL43;
 import org.lwjgl.opengl.KHRDebugCallback;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 import java.nio.ShortBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.CharsetDecoder;
 
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.LOGGER;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.acquireDrawLock;
+import static com.gtnewhorizons.angelica.glsm.GLStateManager.beforeUncapturedStateChange;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.ctx;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.guardUnsupportedFFP;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.initConfig;
+import static com.gtnewhorizons.angelica.glsm.GLStateManager.isCachingEnabled;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.recordError;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.rejectExitCapture;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.releaseDrawLock;
@@ -449,7 +455,133 @@ public final class GLSMDraws {
 
     public static void glPrimitiveRestartIndex(int index) {
         rejectExitCapture();
+        if (!isCachingEnabled()) {
+            RENDER_BACKEND.primitiveRestartIndex(index);
+            return;
+        }
+        restorePrimitiveRestartIndex(ctx(), index);
+    }
+
+    static void restorePrimitiveRestartIndex(GLContextState glCtx, int index) {
+        if (glCtx.primitiveRestartIndex == index) return;
+        beforeUncapturedStateChange();
+        glCtx.primitiveRestartIndex = index;
         RENDER_BACKEND.primitiveRestartIndex(index);
+    }
+
+    public static void glProvokingVertex(int mode) {
+        rejectExitCapture();
+        final RecordMode recordMode = DisplayListManager.getRecordMode();
+        if (recordMode != RecordMode.NONE) {
+            DisplayListManager.recordProvokingVertex(mode);
+            if (recordMode == RecordMode.COMPILE) return;
+        }
+        if (mode != GL32.GL_FIRST_VERTEX_CONVENTION && mode != GL32.GL_LAST_VERTEX_CONVENTION) {
+            recordError(GL11.GL_INVALID_ENUM);
+            return;
+        }
+        if (!isCachingEnabled()) {
+            RENDER_BACKEND.provokingVertex(mode);
+            return;
+        }
+        final GLContextState glCtx = ctx();
+        if (glCtx.provokingVertex == mode) return;
+        beforeUncapturedStateChange();
+        glCtx.provokingVertex = mode;
+        if (!glCtx.lineStippleActive) RENDER_BACKEND.provokingVertex(mode);
+    }
+
+    static void issueProvokingVertex(GLContextState glCtx) {
+        RENDER_BACKEND.provokingVertex(glCtx.lineStippleActive ? GL32.GL_FIRST_VERTEX_CONVENTION : glCtx.provokingVertex);
+    }
+
+    public static void glPatchParameteri(int pname, int value) {
+        rejectExitCapture();
+        final RecordMode recordMode = DisplayListManager.getRecordMode();
+        if (recordMode != RecordMode.NONE) {
+            DisplayListManager.recordPatchParameteri(pname, value);
+            if (recordMode == RecordMode.COMPILE) return;
+        }
+        if (pname != GL40.GL_PATCH_VERTICES) {
+            recordError(GL11.GL_INVALID_ENUM);
+            return;
+        }
+        if (value <= 0) {
+            recordError(GL11.GL_INVALID_VALUE);
+            return;
+        }
+        final boolean caching = isCachingEnabled();
+        final GLContextState glCtx = ctx();
+        if (caching && glCtx.patchVertices == value) return;
+        beforeUncapturedStateChange();
+        RENDER_BACKEND.patchParameteri(pname, value);
+        if (caching) glCtx.patchVertices = value;
+    }
+
+    private static float[] patchLevels(GLContextState glCtx, int pname) {
+        return switch (pname) {
+            case GL40.GL_PATCH_DEFAULT_OUTER_LEVEL -> glCtx.patchDefaultOuterLevel;
+            case GL40.GL_PATCH_DEFAULT_INNER_LEVEL -> glCtx.patchDefaultInnerLevel;
+            default -> null;
+        };
+    }
+
+    public static void glPatchParameterfv(int pname, FloatBuffer values) {
+        rejectExitCapture();
+        final RecordMode recordMode = DisplayListManager.getRecordMode();
+        if (recordMode != RecordMode.NONE) {
+            DisplayListManager.recordPatchParameterfv(pname, values);
+            if (recordMode == RecordMode.COMPILE) return;
+        }
+        final GLContextState glCtx = ctx();
+        final float[] levels = patchLevels(glCtx, pname);
+        if (levels == null) {
+            recordError(GL11.GL_INVALID_ENUM);
+            return;
+        }
+        final boolean caching = isCachingEnabled();
+        if (caching && matchesLevels(levels, values)) return;
+        beforeUncapturedStateChange();
+        RENDER_BACKEND.patchParameterfv(pname, values);
+        if (caching) {
+            final int pos = values.position();
+            for (int i = 0; i < levels.length; i++) levels[i] = values.get(pos + i);
+        }
+    }
+
+    private static boolean matchesLevels(float[] levels, FloatBuffer values) {
+        final int pos = values.position();
+        for (int i = 0; i < levels.length; i++) {
+            if (Float.compare(levels[i], values.get(pos + i)) != 0) return false;
+        }
+        return true;
+    }
+
+    public static void glPatchParameterfv(int pname, float[] values) {
+        final FloatBuffer scratch = ctx().patchScratch;
+        scratch.clear();
+        scratch.put(values, 0, Math.min(values.length, scratch.capacity())).flip();
+        glPatchParameterfv(pname, scratch);
+    }
+
+    public static void glPatchParameter(int pname, FloatBuffer values) {
+        glPatchParameterfv(pname, values);
+    }
+
+    static void replayPatchParameters(GLContextState glCtx) {
+        if (glCtx.patchVertices != 3) RENDER_BACKEND.patchParameteri(GL40.GL_PATCH_VERTICES, glCtx.patchVertices);
+        replayPatchLevels(glCtx, GL40.GL_PATCH_DEFAULT_OUTER_LEVEL, glCtx.patchDefaultOuterLevel);
+        replayPatchLevels(glCtx, GL40.GL_PATCH_DEFAULT_INNER_LEVEL, glCtx.patchDefaultInnerLevel);
+    }
+
+    private static void replayPatchLevels(GLContextState glCtx, int pname, float[] levels) {
+        boolean defaults = true;
+        for (float level : levels) defaults &= level == 1.0f;
+        if (defaults) return;
+        final FloatBuffer scratch = glCtx.patchScratch;
+        scratch.clear();
+        scratch.put(levels).flip();
+        RENDER_BACKEND.patchParameterfv(pname, scratch);
     }
 
     public static void glDrawArrays(int mode, int first, int count) {
@@ -623,7 +755,7 @@ public final class GLSMDraws {
     private static void setLineStippleActive(GLContextState glCtx, boolean active) {
         if (glCtx.lineStippleActive == active) return;
         glCtx.lineStippleActive = active;
-        RENDER_BACKEND.provokingVertex(active ? GL32.GL_FIRST_VERTEX_CONVENTION : GL32.GL_LAST_VERTEX_CONVENTION);
+        issueProvokingVertex(glCtx);
     }
 
     public static void glFlush() {
@@ -678,8 +810,86 @@ public final class GLSMDraws {
 
     public static void glObjectLabel(int identifier, int name, CharSequence label) { RENDER_BACKEND.objectLabel(identifier, name, label); }
     public static String glGetObjectLabel(int identifier, int name, int bufSize) { rejectExitCapture(); return RENDER_BACKEND.getObjectLabel(identifier, name); }
-    public static void glPushDebugGroup(int source, int id, CharSequence message) { RENDER_BACKEND.pushDebugGroup(source, id, message); }
-    public static void glPopDebugGroup() { RENDER_BACKEND.popDebugGroup(); }
+    private static final int FALLBACK_DEBUG_MESSAGE_LENGTH = 1024;
+    private static final int FALLBACK_DEBUG_GROUP_STACK_DEPTH = 64;
+    private static int maxDebugMessageLength = FALLBACK_DEBUG_MESSAGE_LENGTH;
+    private static int maxDebugGroupStackDepth = FALLBACK_DEBUG_GROUP_STACK_DEPTH;
+
+    static void probeDebugLimits() {
+        final int messageLimit = RENDER_BACKEND.getInteger(GL43.GL_MAX_DEBUG_MESSAGE_LENGTH);
+        final int depthLimit = RENDER_BACKEND.getInteger(GL43.GL_MAX_DEBUG_GROUP_STACK_DEPTH);
+        maxDebugMessageLength = messageLimit > 0 ? messageLimit : FALLBACK_DEBUG_MESSAGE_LENGTH;
+        maxDebugGroupStackDepth = depthLimit > 0 ? depthLimit : FALLBACK_DEBUG_GROUP_STACK_DEPTH;
+    }
+
+    private static boolean validDebugGroupPush(GLContextState glCtx, int source, int messageBytes) {
+        if (source != GL43.GL_DEBUG_SOURCE_APPLICATION && source != GL43.GL_DEBUG_SOURCE_THIRD_PARTY) {
+            recordError(GL11.GL_INVALID_ENUM);
+            return false;
+        }
+        if (messageBytes >= maxDebugMessageLength) {
+            recordError(GL11.GL_INVALID_VALUE);
+            return false;
+        }
+        if (1 + glCtx.debugGroupDepth >= maxDebugGroupStackDepth) {
+            recordError(GL11.GL_STACK_OVERFLOW);
+            return false;
+        }
+        return true;
+    }
+
+    private static int utf8Length(CharSequence text) {
+        int bytes = 0;
+        for (int i = 0, n = text.length(); i < n; i++) {
+            final char c = text.charAt(i);
+            if (c < 0x80) {
+                bytes++;
+            } else if (c < 0x800) {
+                bytes += 2;
+            } else if (Character.isHighSurrogate(c) && i + 1 < n && Character.isLowSurrogate(text.charAt(i + 1))) {
+                bytes += 4;
+                i++;
+            } else {
+                bytes += 3;
+            }
+        }
+        return bytes;
+    }
+
+    public static void glPushDebugGroup(int source, int id, CharSequence message) {
+        rejectExitCapture();
+        final GLContextState glCtx = ctx();
+        if (!validDebugGroupPush(glCtx, source, utf8Length(message))) return;
+        glCtx.debugGroupDepth++;
+        RENDER_BACKEND.pushDebugGroup(source, id, message);
+    }
+
+    public static void glPushDebugGroup(int source, int id, ByteBuffer message) {
+        rejectExitCapture();
+        final GLContextState glCtx = ctx();
+        if (!validDebugGroupPush(glCtx, source, message.remaining())) return;
+        CharBuffer chars = glCtx.debugMessageChars;
+        if (chars == null || chars.capacity() < maxDebugMessageLength) chars = glCtx.debugMessageChars = CharBuffer.allocate(maxDebugMessageLength);
+        final CharsetDecoder decoder = glCtx.debugMessageDecoder;
+        chars.clear();
+        decoder.reset();
+        decoder.decode(message.duplicate(), chars, true);
+        decoder.flush(chars);
+        chars.flip();
+        glCtx.debugGroupDepth++;
+        RENDER_BACKEND.pushDebugGroup(source, id, chars);
+    }
+
+    public static void glPopDebugGroup() {
+        rejectExitCapture();
+        final GLContextState glCtx = ctx();
+        if (glCtx.debugGroupDepth == 0) {
+            recordError(GL11.GL_STACK_UNDERFLOW);
+            return;
+        }
+        glCtx.debugGroupDepth--;
+        RENDER_BACKEND.popDebugGroup();
+    }
     public static void glDebugMessageInsert(int source, int type, int id, int severity, CharSequence buf) { RENDER_BACKEND.debugMessageInsert(source, type, id, severity, buf); }
     public static void glDebugMessageControl(int source, int type, int severity, IntBuffer ids, boolean enabled) { RENDER_BACKEND.debugMessageControl(source, type, severity, ids, enabled); }
 

@@ -14,9 +14,12 @@ import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL14;
+import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL33;
 import org.lwjgl.opengl.GL41;
+import org.lwjgl.opengl.GL43;
 
 import java.nio.ByteBuffer;
 import java.util.Objects;
@@ -86,7 +89,24 @@ public class GLSM_ErrorLatch_GLTest {
             new Producer("glEndList outside a list", GL11.GL_INVALID_OPERATION, NOTHING, GLSMDraws::glEndList, NO_PROBE, NOTHING),
             new Producer("nested glBegin is ignored", GL11.GL_INVALID_OPERATION, GLSM_ErrorLatch_GLTest::beginTriangle, GLSM_ErrorLatch_GLTest::nestedBeginIgnored, NO_PROBE, GLSM_ErrorLatch_GLTest::endIfInsideBegin),
             new Producer("glEnd outside glBegin", GL11.GL_INVALID_OPERATION, NOTHING, GLSMDraws::glEnd, NO_PROBE, NOTHING),
-            new Producer("glGetError inside glBegin", GL11.GL_INVALID_OPERATION, GLSM_ErrorLatch_GLTest::beginTriangle, GLSM_ErrorLatch_GLTest::readErrorThenEnd, NO_PROBE, GLSM_ErrorLatch_GLTest::endIfInsideBegin)
+            new Producer("glGetError inside glBegin", GL11.GL_INVALID_OPERATION, GLSM_ErrorLatch_GLTest::beginTriangle, GLSM_ErrorLatch_GLTest::readErrorThenEnd, NO_PROBE, GLSM_ErrorLatch_GLTest::endIfInsideBegin),
+            new Producer("converted glDrawElementsBaseVertex negative count", GL11.GL_INVALID_VALUE, NOTHING, () -> GLSMDraws.glDrawElementsBaseVertex(GL11.GL_QUADS, -4, GL11.GL_UNSIGNED_SHORT, 0L, 0), NO_PROBE, NOTHING),
+            new Producer("glDrawBuffer bogus enum", GL11.GL_INVALID_ENUM, NOTHING, () -> GLSMFramebuffer.glDrawBuffer(INVALID_CAP), GLSM_ErrorLatch_GLTest::drawBuffer0, NOTHING),
+            new Producer("glDrawBuffer GL_BACK on a framebuffer object", GL11.GL_INVALID_OPERATION, GLSM_ErrorLatch_GLTest::bindScratchFramebuffer, () -> GLSMFramebuffer.glDrawBuffer(GL11.GL_BACK), GLSM_ErrorLatch_GLTest::drawBuffer0, GLSM_ErrorLatch_GLTest::deleteScratchFramebuffer),
+            new Producer("glDrawBuffers more than MAX_DRAW_BUFFERS", GL11.GL_INVALID_VALUE, GLSM_ErrorLatch_GLTest::bindScratchFramebuffer, () -> GLSMFramebuffer.glDrawBuffers(new int[GLStateManager.MAX_DRAW_BUFFERS + 1]), GLSM_ErrorLatch_GLTest::drawBuffer0, GLSM_ErrorLatch_GLTest::deleteScratchFramebuffer),
+            new Producer("glDrawBuffers GL_FRONT", GL11.GL_INVALID_ENUM, NOTHING, () -> GLSMFramebuffer.glDrawBuffers(new int[] { GL11.GL_FRONT }), GLSM_ErrorLatch_GLTest::drawBuffer0, NOTHING),
+            new Producer("glDrawBuffers duplicate attachment", GL11.GL_INVALID_OPERATION, GLSM_ErrorLatch_GLTest::bindScratchFramebuffer, () -> GLSMFramebuffer.glDrawBuffers(new int[] { GL30.GL_COLOR_ATTACHMENT1, GL30.GL_COLOR_ATTACHMENT1 }), GLSM_ErrorLatch_GLTest::drawBuffer0, GLSM_ErrorLatch_GLTest::deleteScratchFramebuffer),
+            new Producer("glDrawBuffers attachment past MAX_DRAW_BUFFERS", GL11.GL_INVALID_OPERATION, GLSM_ErrorLatch_GLTest::bindScratchFramebuffer, () -> GLSMFramebuffer.glDrawBuffers(new int[] { GL30.GL_COLOR_ATTACHMENT0 + GLStateManager.MAX_DRAW_BUFFERS }), GLSM_ErrorLatch_GLTest::drawBuffer0, GLSM_ErrorLatch_GLTest::deleteScratchFramebuffer),
+            new Producer("glReadBuffer bogus enum", GL11.GL_INVALID_ENUM, NOTHING, () -> GLSMFramebuffer.glReadBuffer(INVALID_CAP), GLSM_ErrorLatch_GLTest::readBuffer, NOTHING),
+            new Producer("glReadBuffer GL_BACK on a framebuffer object", GL11.GL_INVALID_OPERATION, GLSM_ErrorLatch_GLTest::bindScratchFramebuffer, () -> GLSMFramebuffer.glReadBuffer(GL11.GL_BACK), GLSM_ErrorLatch_GLTest::readBuffer, GLSM_ErrorLatch_GLTest::deleteScratchFramebuffer),
+            new Producer("glBlendFuncSeparatei buffer past MAX_DRAW_BUFFERS", GL11.GL_INVALID_VALUE, NOTHING, () -> GLSMBlend.glBlendFuncSeparatei(GLStateManager.MAX_DRAW_BUFFERS, GL11.GL_ONE, GL11.GL_ONE, GL11.GL_ONE, GL11.GL_ONE), () -> GLSMQueries.glGetInteger(GL14.GL_BLEND_SRC_RGB), NOTHING),
+            new Producer("glEnablei non-indexed cap", GL11.GL_INVALID_ENUM, NOTHING, () -> GLSMEnable.glEnablei(GL11.GL_CULL_FACE, 0), () -> GLSMEnable.glIsEnabled(GL11.GL_CULL_FACE) ? 1 : 0, NOTHING),
+            new Producer("glViewportIndexedf index near Integer.MAX_VALUE", GL11.GL_INVALID_VALUE, NOTHING, () -> GLSMRasterizer.glViewportIndexedf(Integer.MAX_VALUE, 1.0f, 2.0f, 3.0f, 4.0f), () -> GLSMQueries.glGetInteger(GL11.GL_VIEWPORT), NOTHING),
+            new Producer("glScissorArrayv first near Integer.MAX_VALUE", GL11.GL_INVALID_VALUE, NOTHING, () -> GLSMRasterizer.glScissorArrayv(Integer.MAX_VALUE - 1, new int[] {1, 2, 3, 4, 5, 6, 7, 8}), () -> GLSMQueries.glGetInteger(GL11.GL_SCISSOR_BOX), NOTHING),
+            new Producer("glDepthRangeArrayv first near Integer.MAX_VALUE", GL11.GL_INVALID_VALUE, NOTHING, () -> GLSMDepthStencilAlpha.glDepthRangeArrayv(Integer.MAX_VALUE - 1, new double[] {0.25, 0.75, 0.25, 0.75}), () -> Float.floatToIntBits(GLSMQueries.glGetFloat(GL11.GL_DEPTH_RANGE)), NOTHING),
+            new Producer("glViewportArrayv with one negative width applies none", GL11.GL_INVALID_VALUE, NOTHING, () -> GLSMRasterizer.glViewportArrayv(0, new float[] {1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, -1.0f, 8.0f}), () -> GLSMQueries.glGetInteger(GL11.GL_VIEWPORT), NOTHING),
+            new Producer("glViewportIndexedf index past MAX_VIEWPORTS", GL11.GL_INVALID_VALUE, NOTHING, () -> GLSMRasterizer.glViewportIndexedf(GLStateManager.MAX_VIEWPORTS, 1.0f, 2.0f, 3.0f, 4.0f), () -> GLSMQueries.glGetInteger(GL11.GL_VIEWPORT), NOTHING),
+            new Producer("glPopDebugGroup underflow", GL11.GL_STACK_UNDERFLOW, NOTHING, GLSMDraws::glPopDebugGroup, () -> GLSMQueries.glGetInteger(GL43.GL_DEBUG_GROUP_STACK_DEPTH), NOTHING)
         );
     }
 
@@ -249,6 +269,24 @@ public class GLSM_ErrorLatch_GLTest {
         }
         assertEquals(GL11.GL_INVALID_ENUM, GLSMQueries.glGetError(), "the primary context must keep its own latched error");
         assertEquals(GL11.GL_NO_ERROR, GLSMQueries.glGetError());
+    }
+
+    private static int drawBuffer0() {
+        return GLSMQueries.glGetInteger(GL20.GL_DRAW_BUFFER0);
+    }
+
+    private static int readBuffer() {
+        return GLSMQueries.glGetInteger(GL11.GL_READ_BUFFER);
+    }
+
+    private static void bindScratchFramebuffer() {
+        scratchName = GLSMFramebuffer.glGenFramebuffers();
+        GLSMFramebuffer.glBindFramebuffer(GL30.GL_FRAMEBUFFER, scratchName);
+    }
+
+    private static void deleteScratchFramebuffer() {
+        GLSMFramebuffer.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
+        GLSMFramebuffer.glDeleteFramebuffers(scratchName);
     }
 
     private static int projectionDepth() {

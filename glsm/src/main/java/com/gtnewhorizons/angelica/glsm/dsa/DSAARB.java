@@ -68,12 +68,12 @@ public class DSAARB extends DSAUnsupported {
 
     @Override
     public void readBuffer(int framebuffer, int buffer) {
-        RENDER_BACKEND.namedFramebufferReadBuffer(framebuffer, buffer);
+        GLSMFramebuffer.glNamedFramebufferReadBuffer(framebuffer, buffer);
     }
 
     @Override
     public void drawBuffers(int framebuffer, IntBuffer buffers) {
-        RENDER_BACKEND.namedFramebufferDrawBuffers(framebuffer, buffers);
+        GLSMFramebuffer.glNamedFramebufferDrawBuffers(framebuffer, buffers);
     }
 
     @Override

@@ -46,6 +46,7 @@ public final class DepthPeel {
     private static Pass pass = Pass.OFF;
     private static boolean unbounded;
     private static boolean overridden;
+    private static boolean colorMaskOverridden;
     private static boolean skippedApplicationDraws;
 
     private DepthPeel() {}

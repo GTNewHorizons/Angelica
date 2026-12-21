@@ -24,7 +24,8 @@ public final class GLESCaps {
                  GL20.GL_VERTEX_PROGRAM_POINT_SIZE,
                  GL30.GL_FRAMEBUFFER_SRGB,
                  GL31.GL_PRIMITIVE_RESTART,
-                 GL32.GL_DEPTH_CLAMP -> false;
+                 GL32.GL_DEPTH_CLAMP,
+                 GL32.GL_TEXTURE_CUBE_MAP_SEAMLESS -> false;
             default -> true;
         };
     }

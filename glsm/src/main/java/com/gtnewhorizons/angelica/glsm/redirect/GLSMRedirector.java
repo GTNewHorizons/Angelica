@@ -182,6 +182,20 @@ public class GLSMRedirector {
     private static final String EXTDirectStateAccess = "org/lwjgl/opengl/EXTDirectStateAccess";
     private static final String ARBShaderImageLoadStore = "org/lwjgl/opengl/ARBShaderImageLoadStore";
     private static final String EXTShaderImageLoadStore = "org/lwjgl/opengl/EXTShaderImageLoadStore";
+    private static final String ARBDrawBuffersBlend = "org/lwjgl/opengl/ARBDrawBuffersBlend";
+    private static final String EXTDrawBuffers2 = "org/lwjgl/opengl/EXTDrawBuffers2";
+    private static final String ARBViewportArray = "org/lwjgl/opengl/ARBViewportArray";
+    private static final String ARBClipControl = "org/lwjgl/opengl/ARBClipControl";
+    private static final String ARBSampleShading = "org/lwjgl/opengl/ARBSampleShading";
+    private static final String ARBTextureMultisample = "org/lwjgl/opengl/ARBTextureMultisample";
+    private static final String ARBTessellationShader = "org/lwjgl/opengl/ARBTessellationShader";
+    private static final String ARBColorBufferFloat = "org/lwjgl/opengl/ARBColorBufferFloat";
+    private static final String ARBCopyImage = "org/lwjgl/opengl/ARBCopyImage";
+    private static final String ARBProvokingVertex = "org/lwjgl/opengl/ARBProvokingVertex";
+    private static final String EXTProvokingVertex = "org/lwjgl/opengl/EXTProvokingVertex";
+    private static final String ARBMultisample = "org/lwjgl/opengl/ARBMultisample";
+    private static final String ARBDrawBuffers = "org/lwjgl/opengl/ARBDrawBuffers";
+    private static final String ARBSync = "org/lwjgl/opengl/ARBSync";
 
     // Redirect VAO related calls from NHLib
     private static final String UniversalVAO = "com/gtnewhorizon/gtnhlib/client/opengl/UniversalVAO";
@@ -274,6 +288,7 @@ public class GLSMRedirector {
             .add("glGetIntegeri_v")
             .add("glGetBooleani")
             .add("glGetBooleani_v")
+            .add("glGetBooleanv", "glGetBoolean")
             .add("glGetLight")
             .add("glGetMaterial")
             .add("glGetTexLevelParameteri")
@@ -555,7 +570,10 @@ public class GLSMRedirector {
             .add("glBindBufferBase")
             .add("glBindBufferRange")
             .add("glEnablei")
-            .add("glDisablei");
+            .add("glDisablei")
+            .add("glIsEnabledi")
+            .add("glColorMaski")
+            .add("glClampColor");
         final var gl31 = RedirectMap.newMap()
             .add("glDrawElementsInstanced")
             .add("glDrawArraysInstanced")
@@ -565,6 +583,12 @@ public class GLSMRedirector {
             .add("glUniformBlockBinding")
             .add("glTexBuffer");
         final var gl32 = RedirectMap.newMap()
+            .add("glProvokingVertex")
+            .add("glSampleMaski")
+            .add("glGetInteger64")
+            .add("glGetInteger64v")
+            .add("glGetInteger64i")
+            .add("glGetInteger64i_v")
             .add("glFramebufferTexture")
             .add("glDrawRangeElementsBaseVertex")
             .add("glDrawElementsBaseVertex");
@@ -578,6 +602,32 @@ public class GLSMRedirector {
             .add("glVertexAttribDivisor")
             .add("glQueryCounter")
             .add("glGetQueryObjectui64");
+        final var gl40 = RedirectMap.newMap()
+            .add("glBlendFunci")
+            .add("glBlendFuncSeparatei")
+            .add("glBlendEquationi")
+            .add("glBlendEquationSeparatei")
+            .add("glMinSampleShading")
+            .add("glPatchParameteri")
+            .add("glPatchParameterfv")
+            .add("glPatchParameter");
+        final var gl41 = RedirectMap.newMap()
+            .add("glViewportIndexedf")
+            .add("glViewportIndexedfv")
+            .add("glViewportIndexed")
+            .add("glViewportArrayv")
+            .add("glViewportArray")
+            .add("glScissorIndexed")
+            .add("glScissorIndexedv")
+            .add("glScissorArrayv")
+            .add("glScissorArray")
+            .add("glDepthRangeIndexed")
+            .add("glDepthRangeArrayv")
+            .add("glDepthRangeArray")
+            .add("glGetFloati")
+            .add("glGetFloati_v")
+            .add("glGetDoublei")
+            .add("glGetDoublei_v");
         final var gl42 = RedirectMap.newMap()
             .add("glBindImageTexture")
             .add("glMemoryBarrier")
@@ -607,7 +657,8 @@ public class GLSMRedirector {
             .add("glNamedFramebufferTextureLayer")
             .add("glNamedFramebufferRenderbuffer")
             .add("glCreateTextures")
-            .add("glBindTextureUnit");
+            .add("glBindTextureUnit")
+            .add("glClipControl");
         final var gl46 = RedirectMap.newMap()
             .add("glPolygonOffsetClamp")
             .add("glMultiDrawArraysIndirectCount")
@@ -624,6 +675,8 @@ public class GLSMRedirector {
         glMethodRedirects.putAll(gl31);
         glMethodRedirects.putAll(gl32);
         glMethodRedirects.putAll(gl33);
+        glMethodRedirects.putAll(gl40);
+        glMethodRedirects.putAll(gl41);
         glMethodRedirects.putAll(gl42);
         glMethodRedirects.putAll(gl43);
         glMethodRedirects.putAll(gl44);
@@ -709,6 +762,65 @@ public class GLSMRedirector {
         methodRedirects.put(ARBTextureBufferObject, RedirectMap.newMap().add("glTexBufferARB", "glTexBuffer"));
         methodRedirects.put(EXTTextureBufferObject, RedirectMap.newMap().add("glTexBufferEXT", "glTexBuffer"));
         methodRedirects.put(ARBTextureBufferRange, RedirectMap.newMap().add("glTexBufferRange"));
+        methodRedirects.put(ARBDrawBuffersBlend, RedirectMap.newMap()
+            .add("glBlendFunciARB", "glBlendFunci")
+            .add("glBlendFuncSeparateiARB", "glBlendFuncSeparatei")
+            .add("glBlendEquationiARB", "glBlendEquationi")
+            .add("glBlendEquationSeparateiARB", "glBlendEquationSeparatei")
+        );
+        methodRedirects.put(EXTDrawBuffers2, RedirectMap.newMap()
+            .add("glColorMaskIndexedEXT", "glColorMaski")
+            .add("glEnableIndexedEXT", "glEnablei")
+            .add("glDisableIndexedEXT", "glDisablei")
+            .add("glIsEnabledIndexedEXT", "glIsEnabledi")
+            .add("glGetBooleanIndexedEXT", "glGetBooleani")
+            .add("glGetBooleanIndexedvEXT", "glGetBooleani_v")
+            .add("glGetIntegerIndexedEXT", "glGetIntegeri")
+            .add("glGetIntegerIndexedvEXT", "glGetIntegeri_v")
+        );
+        methodRedirects.put(ARBViewportArray, RedirectMap.newMap()
+            .add("glViewportIndexedf")
+            .add("glViewportIndexedfv")
+            .add("glViewportIndexed")
+            .add("glViewportArrayv")
+            .add("glViewportArray")
+            .add("glScissorIndexed")
+            .add("glScissorIndexedv")
+            .add("glScissorArrayv")
+            .add("glScissorArray")
+            .add("glDepthRangeIndexed")
+            .add("glDepthRangeArrayv")
+            .add("glDepthRangeArray")
+            .add("glGetFloati")
+            .add("glGetFloati_v")
+            .add("glGetFloat")
+            .add("glGetDoublei")
+            .add("glGetDoublei_v")
+            .add("glGetDouble")
+            .add("glEnableIndexedEXT", "glEnablei")
+            .add("glDisableIndexedEXT", "glDisablei")
+            .add("glIsEnabledIndexedEXT", "glIsEnabledi")
+            .add("glGetIntegerIndexedEXT", "glGetIntegeri")
+            .add("glGetIntegerIndexedvEXT", "glGetIntegeri_v")
+        );
+        methodRedirects.put(ARBClipControl, RedirectMap.newMap().add("glClipControl"));
+        methodRedirects.put(ARBSampleShading, RedirectMap.newMap().add("glMinSampleShadingARB", "glMinSampleShading"));
+        methodRedirects.put(ARBTextureMultisample, RedirectMap.newMap().add("glSampleMaski"));
+        methodRedirects.put(ARBTessellationShader, RedirectMap.newMap()
+            .add("glPatchParameteri")
+            .add("glPatchParameterfv")
+            .add("glPatchParameter")
+        );
+        methodRedirects.put(ARBColorBufferFloat, RedirectMap.newMap().add("glClampColorARB", "glClampColor"));
+        methodRedirects.put(ARBCopyImage, RedirectMap.newMap().add("glCopyImageSubData"));
+        methodRedirects.put(ARBProvokingVertex, RedirectMap.newMap().add("glProvokingVertex"));
+        methodRedirects.put(EXTProvokingVertex, RedirectMap.newMap().add("glProvokingVertexEXT", "glProvokingVertex"));
+        methodRedirects.put(ARBMultisample, RedirectMap.newMap().add("glSampleCoverageARB", "glSampleCoverage"));
+        methodRedirects.put(ARBDrawBuffers, RedirectMap.newMap().add("glDrawBuffersARB", "glDrawBuffers"));
+        methodRedirects.put(ARBSync, RedirectMap.newMap()
+            .add("glGetInteger64")
+            .add("glGetInteger64v")
+        );
 
         glDescRedirects.put("org/lwjgl/opengl/GL32C glFenceSync(II)J", "glFenceSync");
         glDescRedirects.put("org/lwjgl/opengl/GL32C glClientWaitSync(JIJ)I", "glClientWaitSync");
@@ -722,6 +834,7 @@ public class GLSMRedirector {
             glDescRedirects.put(o + " glObjectLabel(IILjava/lang/CharSequence;)V", "glObjectLabel");
             glDescRedirects.put(o + " glGetObjectLabel(III)Ljava/lang/String;", "glGetObjectLabel");
             glDescRedirects.put(o + " glPushDebugGroup(IILjava/lang/CharSequence;)V", "glPushDebugGroup");
+            glDescRedirects.put(o + " glPushDebugGroup(IILjava/nio/ByteBuffer;)V", "glPushDebugGroup");
             glDescRedirects.put(o + " glPopDebugGroup()V", "glPopDebugGroup");
             glDescRedirects.put(o + " glDebugMessageInsert(IIIILjava/lang/CharSequence;)V", "glDebugMessageInsert");
             glDescRedirects.put(o + " glDebugMessageControl(IIILjava/nio/IntBuffer;Z)V", "glDebugMessageControl");
@@ -782,6 +895,8 @@ public class GLSMRedirector {
             .add("glMultiDrawElementsIndirect")
         );
         final var uniformBufferObject = RedirectMap.newMap()
+            .add("glGetIntegeri")
+            .add("glGetIntegeri_v")
             .add("glBindBufferBase")
             .add("glBindBufferRange")
             .add("glGetUniformBlockIndex")
@@ -870,6 +985,19 @@ public class GLSMRedirector {
             .add("glNamedFramebufferTextureFaceEXT")
             .add("glNamedFramebufferRenderbufferEXT", "glNamedFramebufferRenderbuffer")
             .add("glBindMultiTextureEXT")
+            .add("glEnableIndexedEXT", "glEnablei")
+            .add("glDisableIndexedEXT", "glDisablei")
+            .add("glIsEnabledIndexedEXT", "glIsEnabledi")
+            .add("glGetBooleanIndexedEXT", "glGetBooleani")
+            .add("glGetBooleanIndexedvEXT", "glGetBooleani_v")
+            .add("glGetIntegerIndexedEXT", "glGetIntegeri")
+            .add("glGetIntegerIndexedvEXT", "glGetIntegeri_v")
+            .add("glGetFloatIndexedEXT", "glGetFloati")
+            .add("glGetFloatIndexedvEXT", "glGetFloati_v")
+            .add("glGetFloati_vEXT", "glGetFloati_v")
+            .add("glGetDoubleIndexedEXT", "glGetDoublei")
+            .add("glGetDoubleIndexedvEXT", "glGetDoublei_v")
+            .add("glGetDoublei_vEXT", "glGetDoublei_v")
         );
         methodRedirects.put(ARBShaderImageLoadStore, RedirectMap.newMap()
             .add("glBindImageTexture")

@@ -141,7 +141,7 @@ public final class AttachmentClear {
     public boolean clearInPass(ContextState st, FrameState f, Target t, boolean color, boolean depth, boolean stencil) {
         final int colorTargets = color ? t.colorFormats.length : 0;
         final int stencilMask = stencil ? (st.pipeline.stencilWriteMask & 0xFF) : 0;
-        final int colorMask = color ? st.pipeline.colorWriteMask : 0;
+        final int colorMask = color ? st.pipeline.packedColorWriteMasks(colorTargets) : 0;
         final long pipeline = getOrCreatePipeline(t, colorTargets, depth, stencil, stencilMask, colorMask);
         if (pipeline == 0) return false;
         if (coverage(st, t) == EMPTY) return false;
@@ -190,7 +190,7 @@ public final class AttachmentClear {
         }
         key = Hashing.fmix64(key, t.depthFormat);
         key = Hashing.fmix64(key, colorTargets);
-        key = Hashing.fmix64(key, (depth ? 1 : 0) | ((stencil ? 1 : 0) << 1) | (stencilMask << 8) | (colorMask << 16));
+        key = Hashing.fmix64(key, Hashing.packHiLo((depth ? 1 : 0) | ((stencil ? 1 : 0) << 1) | (stencilMask << 8), colorMask));
 
         for (int i = 0; i < CACHE_SLOTS; i++) {
             if (cacheKeys[i] == key && cachePipelines[i] != 0) return cachePipelines[i];
@@ -219,7 +219,7 @@ public final class AttachmentClear {
             for (int i = 0; i < numColorTargets; i++) {
                 final var desc = colorDesc.get(i);
                 desc.format(t.colorFormats[i]);
-                final int mask = (buildColorTargets > 0 && enabled(t, i)) ? buildColorMask : 0;
+                final int mask = (buildColorTargets > 0 && enabled(t, i)) ? PipelineCache.unpackColorWriteMask(buildColorMask, i) : 0;
                 desc.blend_state()
                     .enable_blend(false)
                     .color_write_mask((byte) mask)

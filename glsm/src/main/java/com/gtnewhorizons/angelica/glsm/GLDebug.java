@@ -75,14 +75,22 @@ public final class GLDebug {
     }
 
     private static int setupDebugMessageCallbackImpl() {
-        return BackendManager.RENDER_BACKEND.setupDebugOutput(
+        final int result = BackendManager.RENDER_BACKEND.setupDebugOutput(
             (source, type, id, severity, message) ->
                 logDebugMessage(id, getDebugSource(source), getDebugType(type), getDebugSeverity(severity), message)
         );
+        if (result > 0) {
+            final GLContextState glCtx = GLStateManager.ctx();
+            glCtx.debugOutputState.storeEnabled(true);
+            glCtx.debugOutputSynchronousState.storeEnabled(true);
+        }
+        return result;
     }
 
     public static int disableDebugMessages() {
-        return BackendManager.RENDER_BACKEND.disableDebugOutput();
+        final int result = BackendManager.RENDER_BACKEND.disableDebugOutput();
+        if (result > 0) GLStateManager.ctx().debugOutputState.storeEnabled(false);
+        return result;
     }
 
     private static String getDebugSource(int source) {
@@ -490,6 +498,7 @@ public final class GLDebug {
             }
             groupStack[depth] = name;
             BackendManager.RENDER_BACKEND.pushDebugGroup(GL43.GL_DEBUG_SOURCE_APPLICATION, ID, name);
+            GLStateManager.ctx().debugGroupDepth++;
             depth++;
         }
 
@@ -499,6 +508,7 @@ public final class GLDebug {
                 throw new RuntimeException("Stack underflow");
             }
             BackendManager.RENDER_BACKEND.popDebugGroup();
+            GLStateManager.ctx().debugGroupDepth--;
             depth--;
             groupStack[depth] = null;
         }

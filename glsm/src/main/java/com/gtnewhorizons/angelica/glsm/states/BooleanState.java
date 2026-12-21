@@ -65,6 +65,12 @@ public class BooleanState implements ISettableState<BooleanState> {
         }
     }
 
+    public void storeEnabled(boolean enabled) {
+        stateUnknown = false;
+        this.enabled = enabled;
+        onEnabledChanged();
+    }
+
     protected void onEnabledChanged() {}
 
     @Override

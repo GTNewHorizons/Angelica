@@ -10,6 +10,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 import java.util.Arrays;
 import java.util.function.Consumer;
+import java.util.function.ObjIntConsumer;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -46,7 +47,9 @@ class PipelineCacheKeyTest {
             change("cull enable", NONE, b -> b.cullEnabled = true),
             change("primitive type", NONE, b -> b.primitiveType = SDL_GPU_PRIMITIVETYPE_LINELIST),
             change("blend factors", NONE, b -> b.setBlendFactors(SDL_GPU_BLENDFACTOR_SRC_ALPHA, SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA, SDL_GPU_BLENDFACTOR_ONE, SDL_GPU_BLENDFACTOR_ZERO)),
-            change("color write mask", NONE, b -> b.colorWriteMask = SDL_GPU_COLORCOMPONENT_R | SDL_GPU_COLORCOMPONENT_G | SDL_GPU_COLORCOMPONENT_B),
+            change("color write mask", NONE, b -> b.setColorWriteMask(SDL_GPU_COLORCOMPONENT_R | SDL_GPU_COLORCOMPONENT_G | SDL_GPU_COLORCOMPONENT_B)),
+            change("blend equation", NONE, b -> b.setBlendOps(SDL_GPU_BLENDOP_SUBTRACT, SDL_GPU_BLENDOP_ADD)),
+            change("alpha blend equation", NONE, b -> b.setBlendOps(SDL_GPU_BLENDOP_ADD, SDL_GPU_BLENDOP_MAX)),
             change("shaders", NONE, b -> {
                 b.vertexShader = 12345L;
                 b.fragmentShader = 67890L;
@@ -98,37 +101,68 @@ class PipelineCacheKeyTest {
             "cullFaceMode change should change key when culling is enabled");
     }
 
-    @Test
-    void perDrawBufferFactorOnLiveSlotChangesKey() {
+    private static Arguments indexed(String name, ObjIntConsumer<PipelineCache> setOnSlot) {
+        return Arguments.of(name, setOnSlot);
+    }
+
+    static Stream<Arguments> indexedState() {
+        return Stream.of(
+            indexed("blend factors", (c, slot) -> c.setBlendFactors(slot, SDL_GPU_BLENDFACTOR_SRC_ALPHA, SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA, SDL_GPU_BLENDFACTOR_ONE, SDL_GPU_BLENDFACTOR_ZERO)),
+            indexed("blend equation", (c, slot) -> c.setBlendOps(slot, SDL_GPU_BLENDOP_REVERSE_SUBTRACT, SDL_GPU_BLENDOP_MAX)),
+            indexed("color write mask", (c, slot) -> c.setColorWriteMask(slot, SDL_GPU_COLORCOMPONENT_R)));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("indexedState")
+    void indexedStateOnLiveSlotChangesKey(String name, ObjIntConsumer<PipelineCache> setOnSlot) {
         final PipelineCache a = createCache();
         final PipelineCache b = createCache();
-        b.setBlendFactors(0, SDL_GPU_BLENDFACTOR_SRC_ALPHA, SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA, SDL_GPU_BLENDFACTOR_ONE, SDL_GPU_BLENDFACTOR_ZERO);
+        setOnSlot.accept(b, 0);
 
-        assertNotEquals(computeKey(a), computeKey(b), "factor on the only color target must change the key");
+        assertNotEquals(computeKey(a), computeKey(b), name + " on the only color target must change the key");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("indexedState")
+    void indexedStateOnUnusedSlotKeepsKey(String name, ObjIntConsumer<PipelineCache> setOnSlot) {
+        final PipelineCache a = createCache();
+        final PipelineCache b = createCache();
+        setOnSlot.accept(b, 1);
+
+        assertEquals(computeKey(a), computeKey(b), name + " on a draw buffer with no color target must keep the key");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("indexedState")
+    void indexedStateIsKeyedPerSlot(String name, ObjIntConsumer<PipelineCache> setOnSlot) {
+        final int[] twoTargets = {SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM, SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM};
+        final PipelineCache slot0 = createCache();
+        final PipelineCache slot1 = createCache();
+        slot0.setColorTargetFormats(twoTargets);
+        slot1.setColorTargetFormats(twoTargets);
+        setOnSlot.accept(slot0, 0);
+        setOnSlot.accept(slot1, 1);
+
+        assertNotEquals(computeKey(slot0), computeKey(slot1), name + " on draw buffer 0 and on draw buffer 1 must build different pipelines");
     }
 
     @Test
-    void perDrawBufferFactorOnUnusedSlotKeepsKey() {
-        final PipelineCache a = createCache();
-        final PipelineCache b = createCache();
-        b.setBlendFactors(1, SDL_GPU_BLENDFACTOR_SRC_ALPHA, SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA, SDL_GPU_BLENDFACTOR_ONE, SDL_GPU_BLENDFACTOR_ZERO);
-
-        assertEquals(computeKey(a), computeKey(b), "factor on a draw buffer with no color target must keep the key");
-    }
-
-    @Test
-    void globalFactorsAfterIndexedSetMatchFreshCache() {
+    void globalSettersAfterIndexedSetsMatchFreshCache() {
         final PipelineCache fresh = createCache();
         final PipelineCache b = createCache();
         b.setBlendFactors(0, SDL_GPU_BLENDFACTOR_ONE, SDL_GPU_BLENDFACTOR_ONE, SDL_GPU_BLENDFACTOR_ONE, SDL_GPU_BLENDFACTOR_ONE);
         b.setBlendFactors(3, SDL_GPU_BLENDFACTOR_SRC_ALPHA, SDL_GPU_BLENDFACTOR_ONE, SDL_GPU_BLENDFACTOR_ONE, SDL_GPU_BLENDFACTOR_ONE);
+        b.setBlendOps(1, SDL_GPU_BLENDOP_SUBTRACT, SDL_GPU_BLENDOP_MIN);
+        b.setColorWriteMask(2, SDL_GPU_COLORCOMPONENT_A);
         b.setBlendFactors(SDL_GPU_BLENDFACTOR_ONE, SDL_GPU_BLENDFACTOR_ZERO, SDL_GPU_BLENDFACTOR_ONE, SDL_GPU_BLENDFACTOR_ZERO);
+        b.setBlendOps(SDL_GPU_BLENDOP_ADD, SDL_GPU_BLENDOP_ADD);
+        b.setColorWriteMask(PipelineCache.COLOR_WRITE_ALL);
 
         final int[] fourTargets = new int[4];
         Arrays.fill(fourTargets, SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM);
         fresh.setColorTargetFormats(fourTargets);
         b.setColorTargetFormats(fourTargets);
-        assertEquals(computeKey(fresh), computeKey(b), "a global blend func must overwrite every indexed entry");
+        assertEquals(computeKey(fresh), computeKey(b), "global blend func, equation and color mask must overwrite every indexed entry");
     }
 
     @Test

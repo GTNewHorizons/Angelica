@@ -1,6 +1,7 @@
 package com.gtnewhorizons.angelica.glsm;
 
 import com.gtnewhorizons.angelica.glsm.DisplayListManager.RecordMode;
+import com.gtnewhorizons.angelica.glsm.stacks.ArrayStateStack;
 import com.gtnewhorizons.angelica.glsm.stacks.BooleanStateStack;
 import com.gtnewhorizons.angelica.glsm.stacks.IntegerStateStack;
 import com.gtnewhorizons.angelica.glsm.stacks.LineStateStack;
@@ -9,12 +10,15 @@ import com.gtnewhorizons.angelica.glsm.stacks.PolygonStateStack;
 import com.gtnewhorizons.angelica.glsm.stacks.ScissorStateStack;
 import com.gtnewhorizons.angelica.glsm.stacks.ViewPortStateStack;
 import com.gtnewhorizons.angelica.glsm.states.ClipPlaneState;
+import com.gtnewhorizons.angelica.glsm.states.ScissorState;
+import com.gtnewhorizons.angelica.glsm.states.ViewportState;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL20;
+import org.lwjgl.opengl.GL45;
 import java.nio.ByteBuffer;
 import java.nio.DoubleBuffer;
 import java.nio.FloatBuffer;
@@ -22,11 +26,13 @@ import java.nio.IntBuffer;
 
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.LOGGER;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.MAX_CLIP_PLANES;
+import static com.gtnewhorizons.angelica.glsm.GLStateManager.MAX_VIEWPORTS;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.beforeUncapturedStateChange;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.ctx;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.guardUnsupportedFFP;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.isCachingEnabled;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.mod;
+import static com.gtnewhorizons.angelica.glsm.GLStateManager.recordError;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.rejectExitCapture;
 import static com.gtnewhorizons.angelica.glsm.backend.BackendManager.RENDER_BACKEND;
 
@@ -109,7 +115,14 @@ public final class GLSMRasterizer {
     }
 
     static void enableScissorTest(GLContextState glCtx) {
+        unsplitScissorEnables(glCtx);
         glCtx.scissorTest.enable();
+    }
+
+    private static void unsplitScissorEnables(GLContextState glCtx) {
+        if (!glCtx.scissorEnables.isSplit()) return;
+        glCtx.scissorEnables.unsplit();
+        glCtx.scissorTest.setUnknownState();
     }
 
     public static void disableScissorTest() {
@@ -124,6 +137,7 @@ public final class GLSMRasterizer {
     }
 
     static void disableScissorTest(GLContextState glCtx) {
+        unsplitScissorEnables(glCtx);
         glCtx.scissorTest.disable();
     }
 
@@ -289,9 +303,358 @@ public final class GLSMRasterizer {
         beforeUncapturedStateChange();
         RENDER_BACKEND.viewport(x, y, width, height);
         // Only update cached state when caching is enabled
-        if (isCachingEnabled()) {
-            mod(ctx().viewportState).setViewPort(x, y, width, height);
+        if (isCachingEnabled()) storeViewport(ctx(), x, y, width, height);
+    }
+
+    static void storeViewport(GLContextState glCtx, int x, int y, int width, int height) {
+        mod(glCtx.viewportState).setViewPort(x, y, width, height);
+        storeViewportFloats(glCtx, x, y, width, height);
+        glCtx.viewportRects.unsplit();
+    }
+
+    private static void storeViewportFloats(GLContextState glCtx, float x, float y, float width, float height) {
+        final ArrayStateStack floats = glCtx.viewportFloats;
+        if (floats.getFloat(0) == x && floats.getFloat(1) == y && floats.getFloat(2) == width && floats.getFloat(3) == height) return;
+        mod(floats).setFloat(0, x);
+        floats.setFloat(1, y);
+        floats.setFloat(2, width);
+        floats.setFloat(3, height);
+    }
+
+    static float viewportValue(GLContextState glCtx, int index, int field) {
+        if (index != 0 && glCtx.viewportRects.isSplit()) return glCtx.viewportRects.getFloat(index * 4 + field);
+        return glCtx.viewportFloats.getFloat(field);
+    }
+
+    static boolean viewportFloatsIntegral(GLContextState glCtx) {
+        final ViewportState viewport = glCtx.viewportState;
+        final ArrayStateStack floats = glCtx.viewportFloats;
+        return floats.getFloat(0) == viewport.x && floats.getFloat(1) == viewport.y && floats.getFloat(2) == viewport.width && floats.getFloat(3) == viewport.height;
+    }
+
+    static int scissorValue(GLContextState glCtx, int index, int field) {
+        if (index != 0 && glCtx.scissorRects.isSplit()) return glCtx.scissorRects.getInt(index * 4 + field);
+        final ScissorState scissor = glCtx.scissorState;
+        return switch (field) {
+            case 0 -> scissor.x;
+            case 1 -> scissor.y;
+            case 2 -> scissor.width;
+            default -> scissor.height;
+        };
+    }
+
+    private static boolean inViewportRange(int first, int count) {
+        return first >= 0 && count >= 0 && count <= MAX_VIEWPORTS - first;
+    }
+
+    static boolean validViewportRange(int first, int count) {
+        if (inViewportRange(first, count)) return true;
+        recordError(GL11.GL_INVALID_VALUE);
+        return false;
+    }
+
+    static boolean recordsViewportRange(int first, int count) {
+        if (inViewportRange(first, count)) return true;
+        DisplayListManager.recordCompileError(GL11.GL_INVALID_VALUE);
+        return false;
+    }
+
+    private static boolean hasNegativeSize(FloatBuffer v, int count) {
+        final int pos = v.position();
+        for (int i = 0; i < count; i++) {
+            if (v.get(pos + i * 4 + 2) < 0.0f || v.get(pos + i * 4 + 3) < 0.0f) return true;
         }
+        return false;
+    }
+
+    private static boolean hasNegativeSize(float[] v, int count) {
+        for (int i = 0; i < count; i++) {
+            if (v[i * 4 + 2] < 0.0f || v[i * 4 + 3] < 0.0f) return true;
+        }
+        return false;
+    }
+
+    private static boolean hasNegativeSize(IntBuffer v, int count) {
+        final int pos = v.position();
+        for (int i = 0; i < count; i++) {
+            if (v.get(pos + i * 4 + 2) < 0 || v.get(pos + i * 4 + 3) < 0) return true;
+        }
+        return false;
+    }
+
+    private static boolean hasNegativeSize(int[] v, int count) {
+        for (int i = 0; i < count; i++) {
+            if (v[i * 4 + 2] < 0 || v[i * 4 + 3] < 0) return true;
+        }
+        return false;
+    }
+
+    private static boolean recordsNonNegativeSizes(boolean negative) {
+        if (!negative) return true;
+        DisplayListManager.recordCompileError(GL11.GL_INVALID_VALUE);
+        return false;
+    }
+
+    private static boolean viewportMatches(GLContextState glCtx, int index, float x, float y, float width, float height) {
+        return viewportValue(glCtx, index, 0) == x && viewportValue(glCtx, index, 1) == y && viewportValue(glCtx, index, 2) == width && viewportValue(glCtx, index, 3) == height;
+    }
+
+    private static void storeViewport(GLContextState glCtx, int index, float x, float y, float width, float height) {
+        final ArrayStateStack rects = glCtx.viewportRects;
+        if (!rects.isSplit() || index != 0) mod(rects);
+        if (!rects.isSplit()) {
+            final ArrayStateStack floats = glCtx.viewportFloats;
+            for (int field = 0; field < 4; field++) rects.setFloat(field, floats.getFloat(field));
+            rects.splitFromFirst(4);
+        }
+        if (index == 0) {
+            mod(glCtx.viewportState).setViewPort(LegacyQueries.lround(x), LegacyQueries.lround(y), LegacyQueries.lround(width), LegacyQueries.lround(height));
+            storeViewportFloats(glCtx, x, y, width, height);
+        } else {
+            rects.setFloat(index * 4, x);
+            rects.setFloat(index * 4 + 1, y);
+            rects.setFloat(index * 4 + 2, width);
+            rects.setFloat(index * 4 + 3, height);
+        }
+    }
+
+    private static void viewportIndexed(GLContextState glCtx, int index, float x, float y, float width, float height) {
+        if (isCachingEnabled()) {
+            if (viewportMatches(glCtx, index, x, y, width, height)) return;
+            storeViewport(glCtx, index, x, y, width, height);
+        }
+        RENDER_BACKEND.viewportIndexed(index, x, y, width, height);
+    }
+
+    public static void glViewportIndexedf(int index, float x, float y, float width, float height) {
+        final RecordMode recordMode = DisplayListManager.getRecordMode();
+        if (recordMode != RecordMode.NONE) {
+            DisplayListManager.recordViewportIndexed(index, x, y, width, height);
+            if (recordMode == RecordMode.COMPILE) return;
+        }
+        if (!validViewportRange(index, 1)) return;
+        if (width < 0.0f || height < 0.0f) {
+            recordError(GL11.GL_INVALID_VALUE);
+            return;
+        }
+        final GLContextState glCtx = ctx();
+        if (isCachingEnabled() && viewportMatches(glCtx, index, x, y, width, height)) return;
+        beforeUncapturedStateChange();
+        viewportIndexed(glCtx, index, x, y, width, height);
+    }
+
+    public static void glViewportIndexedfv(int index, FloatBuffer v) {
+        final int pos = v.position();
+        glViewportIndexedf(index, v.get(pos), v.get(pos + 1), v.get(pos + 2), v.get(pos + 3));
+    }
+
+    public static void glViewportIndexedfv(int index, float[] v) {
+        glViewportIndexedf(index, v[0], v[1], v[2], v[3]);
+    }
+
+    public static void glViewportIndexed(int index, FloatBuffer v) {
+        glViewportIndexedfv(index, v);
+    }
+
+    public static void glViewportArrayv(int first, FloatBuffer v) {
+        if (DisplayListManager.isRecording()) {
+            final int pos = v.position();
+            if (!recordsViewportRange(first, v.remaining() / 4) || !recordsNonNegativeSizes(hasNegativeSize(v, v.remaining() / 4))) return;
+            for (int i = 0, count = v.remaining() / 4; i < count; i++) glViewportIndexedf(first + i, v.get(pos + i * 4), v.get(pos + i * 4 + 1), v.get(pos + i * 4 + 2), v.get(pos + i * 4 + 3));
+            return;
+        }
+        final int count = v.remaining() / 4;
+        if (!validViewportRange(first, count)) return;
+        if (hasNegativeSize(v, count)) {
+            recordError(GL11.GL_INVALID_VALUE);
+            return;
+        }
+        final int pos = v.position();
+        final GLContextState glCtx = ctx();
+        boolean changed = !isCachingEnabled();
+        for (int i = 0; i < count; i++) {
+            final int at = pos + i * 4;
+            changed |= !viewportMatches(glCtx, first + i, v.get(at), v.get(at + 1), v.get(at + 2), v.get(at + 3));
+        }
+        if (!changed) return;
+        beforeUncapturedStateChange();
+        for (int i = 0; i < count; i++) {
+            final int at = pos + i * 4;
+            viewportIndexed(glCtx, first + i, v.get(at), v.get(at + 1), v.get(at + 2), v.get(at + 3));
+        }
+    }
+
+    public static void glViewportArrayv(int first, float[] v) {
+        if (DisplayListManager.isRecording()) {
+            if (!recordsViewportRange(first, v.length / 4) || !recordsNonNegativeSizes(hasNegativeSize(v, v.length / 4))) return;
+            for (int i = 0, count = v.length / 4; i < count; i++) glViewportIndexedf(first + i, v[i * 4], v[i * 4 + 1], v[i * 4 + 2], v[i * 4 + 3]);
+            return;
+        }
+        if (!validViewportRange(first, v.length / 4)) return;
+        final FloatBuffer scratch = ctx().viewportScratch;
+        scratch.clear();
+        scratch.put(v, 0, v.length / 4 * 4).flip();
+        glViewportArrayv(first, scratch);
+    }
+
+    public static void glViewportArray(int first, FloatBuffer v) {
+        glViewportArrayv(first, v);
+    }
+
+    private static boolean scissorMatches(GLContextState glCtx, int index, int x, int y, int width, int height) {
+        return scissorValue(glCtx, index, 0) == x && scissorValue(glCtx, index, 1) == y && scissorValue(glCtx, index, 2) == width && scissorValue(glCtx, index, 3) == height;
+    }
+
+    private static void storeScissor(GLContextState glCtx, int index, int x, int y, int width, int height) {
+        final ArrayStateStack rects = glCtx.scissorRects;
+        if (!rects.isSplit() || index != 0) mod(rects);
+        if (!rects.isSplit()) {
+            final ScissorState scissor = glCtx.scissorState;
+            rects.setInt(0, scissor.x);
+            rects.setInt(1, scissor.y);
+            rects.setInt(2, scissor.width);
+            rects.setInt(3, scissor.height);
+            rects.splitFromFirst(4);
+        }
+        if (index == 0) {
+            mod(glCtx.scissorState).setScissor(x, y, width, height);
+        } else {
+            rects.setInt(index * 4, x);
+            rects.setInt(index * 4 + 1, y);
+            rects.setInt(index * 4 + 2, width);
+            rects.setInt(index * 4 + 3, height);
+        }
+    }
+
+    private static void scissorIndexed(GLContextState glCtx, int index, int x, int y, int width, int height) {
+        if (isCachingEnabled()) {
+            if (scissorMatches(glCtx, index, x, y, width, height)) return;
+            storeScissor(glCtx, index, x, y, width, height);
+        }
+        RENDER_BACKEND.scissorIndexed(index, x, y, width, height);
+    }
+
+    public static void glScissorIndexed(int index, int left, int bottom, int width, int height) {
+        final RecordMode recordMode = DisplayListManager.getRecordMode();
+        if (recordMode != RecordMode.NONE) {
+            DisplayListManager.recordScissorIndexed(index, left, bottom, width, height);
+            if (recordMode == RecordMode.COMPILE) return;
+        }
+        if (!validViewportRange(index, 1)) return;
+        if (width < 0 || height < 0) {
+            recordError(GL11.GL_INVALID_VALUE);
+            return;
+        }
+        final GLContextState glCtx = ctx();
+        if (isCachingEnabled() && scissorMatches(glCtx, index, left, bottom, width, height)) return;
+        beforeUncapturedStateChange();
+        scissorIndexed(glCtx, index, left, bottom, width, height);
+    }
+
+    public static void glScissorIndexed(int index, IntBuffer v) {
+        final int pos = v.position();
+        glScissorIndexed(index, v.get(pos), v.get(pos + 1), v.get(pos + 2), v.get(pos + 3));
+    }
+
+    public static void glScissorIndexedv(int index, IntBuffer v) {
+        glScissorIndexed(index, v);
+    }
+
+    public static void glScissorIndexedv(int index, int[] v) {
+        glScissorIndexed(index, v[0], v[1], v[2], v[3]);
+    }
+
+    public static void glScissorArrayv(int first, IntBuffer v) {
+        if (DisplayListManager.isRecording()) {
+            final int pos = v.position();
+            if (!recordsViewportRange(first, v.remaining() / 4) || !recordsNonNegativeSizes(hasNegativeSize(v, v.remaining() / 4))) return;
+            for (int i = 0, count = v.remaining() / 4; i < count; i++) glScissorIndexed(first + i, v.get(pos + i * 4), v.get(pos + i * 4 + 1), v.get(pos + i * 4 + 2), v.get(pos + i * 4 + 3));
+            return;
+        }
+        final int count = v.remaining() / 4;
+        if (!validViewportRange(first, count)) return;
+        if (hasNegativeSize(v, count)) {
+            recordError(GL11.GL_INVALID_VALUE);
+            return;
+        }
+        final int pos = v.position();
+        final GLContextState glCtx = ctx();
+        boolean changed = !isCachingEnabled();
+        for (int i = 0; i < count; i++) {
+            final int at = pos + i * 4;
+            changed |= !scissorMatches(glCtx, first + i, v.get(at), v.get(at + 1), v.get(at + 2), v.get(at + 3));
+        }
+        if (!changed) return;
+        beforeUncapturedStateChange();
+        for (int i = 0; i < count; i++) {
+            final int at = pos + i * 4;
+            scissorIndexed(glCtx, first + i, v.get(at), v.get(at + 1), v.get(at + 2), v.get(at + 3));
+        }
+    }
+
+    public static void glScissorArrayv(int first, int[] v) {
+        if (DisplayListManager.isRecording()) {
+            if (!recordsViewportRange(first, v.length / 4) || !recordsNonNegativeSizes(hasNegativeSize(v, v.length / 4))) return;
+            for (int i = 0, count = v.length / 4; i < count; i++) glScissorIndexed(first + i, v[i * 4], v[i * 4 + 1], v[i * 4 + 2], v[i * 4 + 3]);
+            return;
+        }
+        if (!validViewportRange(first, v.length / 4)) return;
+        final IntBuffer scratch = ctx().scissorScratch;
+        scratch.clear();
+        scratch.put(v, 0, v.length / 4 * 4).flip();
+        glScissorArrayv(first, scratch);
+    }
+
+    public static void glScissorArray(int first, IntBuffer v) {
+        glScissorArrayv(first, v);
+    }
+
+    public static void glClipControl(int origin, int depth) {
+        rejectExitCapture();
+        final RecordMode recordMode = DisplayListManager.getRecordMode();
+        if (recordMode != RecordMode.NONE) {
+            DisplayListManager.recordClipControl(origin, depth);
+            if (recordMode == RecordMode.COMPILE) return;
+        }
+        if ((origin != GL20.GL_LOWER_LEFT && origin != GL20.GL_UPPER_LEFT) || (depth != GL45.GL_NEGATIVE_ONE_TO_ONE && depth != GL45.GL_ZERO_TO_ONE)) {
+            recordError(GL11.GL_INVALID_ENUM);
+            return;
+        }
+        final boolean caching = isCachingEnabled();
+        final GLContextState glCtx = ctx();
+        final ArrayStateStack clip = glCtx.clipControl;
+        if (caching && clip.getInt(0) == origin && clip.getInt(1) == depth) return;
+        beforeUncapturedStateChange();
+        RENDER_BACKEND.clipControl(origin, depth);
+        if (caching) {
+            mod(clip).setInt(0, origin);
+            clip.setInt(1, depth);
+        }
+    }
+
+    public static void glSampleMaski(int maskNumber, int mask) {
+        rejectExitCapture();
+        if (maskNumber != 0) {
+            recordError(GL11.GL_INVALID_VALUE);
+            return;
+        }
+        final boolean caching = isCachingEnabled();
+        final GLContextState glCtx = ctx();
+        if (caching && glCtx.sampleMaskValue == mask) return;
+        beforeUncapturedStateChange();
+        RENDER_BACKEND.sampleMaski(maskNumber, mask);
+        if (caching) glCtx.sampleMaskValue = mask;
+    }
+
+    public static void glMinSampleShading(float value) {
+        rejectExitCapture();
+        final float clamped = Math.clamp(value, 0.0f, 1.0f);
+        final boolean caching = isCachingEnabled();
+        final GLContextState glCtx = ctx();
+        if (caching && Float.compare(glCtx.minSampleShadingValue, clamped) == 0) return;
+        beforeUncapturedStateChange();
+        RENDER_BACKEND.minSampleShading(clamped);
+        if (caching) glCtx.minSampleShadingValue = clamped;
     }
 
     public static void glLineWidth(float width) {
@@ -480,7 +843,9 @@ public final class GLSMRasterizer {
         beforeUncapturedStateChange();
         RENDER_BACKEND.scissor(x, y, width, height);
         if (isCachingEnabled()) {
-            mod(ctx().scissorState).setScissor(x, y, width, height);
+            final GLContextState glCtx = ctx();
+            mod(glCtx.scissorState).setScissor(x, y, width, height);
+            glCtx.scissorRects.unsplit();
         }
     }
 
@@ -521,8 +886,15 @@ public final class GLSMRasterizer {
         if (DisplayListManager.isRecording()) {
             throw DisplayListManager.unsupportedInList("glSampleCoverage");
         }
+        final float clamped = Math.clamp(value, 0.0f, 1.0f);
+        if (isCachingEnabled()) {
+            final ArrayStateStack coverage = ctx().sampleCoverage;
+            if (Float.compare(coverage.getFloat(0), clamped) == 0 && (coverage.getInt(1) != 0) == invert) return;
+            mod(coverage).setFloat(0, clamped);
+            coverage.setInt(1, invert ? 1 : 0);
+        }
         beforeUncapturedStateChange();
-        RENDER_BACKEND.sampleCoverage(value, invert);
+        RENDER_BACKEND.sampleCoverage(clamped, invert);
     }
 
     public static void glPolygonStipple(ByteBuffer pattern) {

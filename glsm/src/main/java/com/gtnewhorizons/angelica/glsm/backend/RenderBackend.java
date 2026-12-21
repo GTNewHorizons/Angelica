@@ -305,6 +305,8 @@ public abstract class RenderBackend {
     public abstract void disable(int cap);
     public abstract void disablei(int cap, int index);
     public abstract void blendFuncSeparatei(int buf, int srcRGB, int dstRGB, int srcAlpha, int dstAlpha);
+    public abstract void blendEquationSeparatei(int buf, int modeRGB, int modeAlpha);
+    public abstract void colorMaski(int buf, boolean r, boolean g, boolean b, boolean a);
     public abstract void blendFunc(int sfactor, int dfactor);
     public abstract void blendFuncSeparate(int srcRGB, int dstRGB, int srcAlpha, int dstAlpha);
     public abstract void blendEquation(int mode);
@@ -327,6 +329,15 @@ public abstract class RenderBackend {
     public abstract void viewport(int x, int y, int width, int height);
     public abstract void depthRange(double nearVal, double farVal);
     public abstract void scissor(int x, int y, int width, int height);
+    public abstract void viewportIndexed(int index, float x, float y, float w, float h);
+    public abstract void scissorIndexed(int index, int x, int y, int w, int h);
+    public abstract void depthRangeIndexed(int index, double near, double far);
+    public abstract void clipControl(int origin, int depth);
+    public abstract void sampleMaski(int maskNumber, int mask);
+    public abstract void minSampleShading(float value);
+    public abstract void patchParameteri(int pname, int value);
+    public abstract void patchParameterfv(int pname, FloatBuffer values);
+    public abstract void clampColor(int target, int clamp);
     public abstract void clearColor(float red, float green, float blue, float alpha);
     public abstract void clearDepth(double depth);
     public abstract void clearStencil(int s);
@@ -339,7 +350,7 @@ public abstract class RenderBackend {
     public void multiDrawArraysIndirectCount(int mode, long indirect, long drawcount, int maxdrawcount, int stride) { throw new UnsupportedOperationException(getName() + ": indirect draw-count buffers unsupported"); }
     public void multiDrawElementsIndirectCount(int mode, int type, long indirect, long drawcount, int maxdrawcount, int stride) { throw new UnsupportedOperationException(getName() + ": indirect draw-count buffers unsupported"); }
     public abstract void copyBufferSubData(int readTarget, int writeTarget, long readOffset, long writeOffset, long size);
-    public void provokingVertex(int provokeMode) {}
+    public abstract void provokingVertex(int provokeMode);
 
     public final void drawArrays(int mode, int first, int count) {
         if (DepthEcho.skipsDraw() || !DepthPeel.begin()) return;
@@ -659,7 +670,7 @@ public abstract class RenderBackend {
     public abstract int getTexLevelParameteri(int target, int level, int pname);
     public abstract void generateMipmap(int target);
     public abstract void pixelStorei(int pname, int param);
-    public void sampleCoverage(float value, boolean invert) {}
+    public abstract void sampleCoverage(float value, boolean invert);
 
 
     public abstract int genSamplers();
@@ -782,6 +793,9 @@ public abstract class RenderBackend {
     public abstract void uniformBlockBinding(int program, int blockIndex, int binding);
     public abstract int getIndexedBufferBinding(int target, int index);
     public abstract int getIntegerIndexed(int pname, int index);
+    public abstract float getFloatIndexed(int pname, int index);
+    public abstract double getDoubleIndexed(int pname, int index);
+    public abstract long getInteger64Indexed(int pname, int index);
     public abstract void bufferData(int target, long size, int usage);
     public abstract void bufferData(int target, ByteBuffer data, int usage);
     public abstract void bufferData(int target, FloatBuffer data, int usage);
@@ -869,6 +883,7 @@ public abstract class RenderBackend {
     public abstract int getTextureLevelParameteri(int texture, int level, int pname);
 
     public abstract int getInteger(int pname);
+    public abstract long getInteger64(int pname);
     public abstract void getInteger(int pname, IntBuffer params);
     public void getInteger(int pname, int[] params) { if (params.length > 0) params[0] = getInteger(pname); }
     public abstract float getFloat(int pname);
@@ -919,6 +934,7 @@ public abstract class RenderBackend {
 
     // Debug output
     public boolean supportsDebugOutput() { return false; }
+    public boolean supportsDebugGroups() { return false; }
     public int setupDebugOutput(DebugMessageHandler handler) { return 0; }
     public int disableDebugOutput() { return 0; }
 

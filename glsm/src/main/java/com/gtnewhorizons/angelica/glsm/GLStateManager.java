@@ -27,7 +27,10 @@ import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.GL31;
 import org.lwjgl.opengl.GL32;
+import org.lwjgl.opengl.GL40;
+import org.lwjgl.opengl.GL43;
 import org.lwjgl.opengl.GLContext;
 
 import java.util.Arrays;
@@ -118,12 +121,17 @@ public class GLStateManager {
     }
 
     public static void beforeUncapturedCapabilityChange(int cap) {
-        if (cap == GL11.GL_FOG || cap == GL11.GL_SCISSOR_TEST || cap == GL11.GL_STENCIL_TEST
-            || cap == GL11.GL_COLOR_LOGIC_OP || cap == GL14.GL_COLOR_SUM || cap == GL30.GL_RASTERIZER_DISCARD
-            || cap == GL13.GL_SAMPLE_ALPHA_TO_COVERAGE || cap == GL13.GL_SAMPLE_ALPHA_TO_ONE || cap == GL13.GL_SAMPLE_COVERAGE
-            || (cap >= GL11.GL_CLIP_PLANE0 && cap < GL11.GL_CLIP_PLANE0 + MAX_CLIP_PLANES)) {
-            beforeUncapturedStateChange();
-        }
+        if (isUncapturedCapability(cap)) beforeUncapturedStateChange();
+    }
+
+    private static boolean isUncapturedCapability(int cap) {
+        return switch (cap) {
+            case GL11.GL_FOG, GL11.GL_SCISSOR_TEST, GL11.GL_STENCIL_TEST, GL11.GL_COLOR_LOGIC_OP, GL14.GL_COLOR_SUM, GL30.GL_RASTERIZER_DISCARD,
+                 GL13.GL_SAMPLE_ALPHA_TO_COVERAGE, GL13.GL_SAMPLE_ALPHA_TO_ONE, GL13.GL_SAMPLE_COVERAGE, GL32.GL_DEPTH_CLAMP, GL30.GL_FRAMEBUFFER_SRGB,
+                 GL32.GL_PROGRAM_POINT_SIZE, GL32.GL_TEXTURE_CUBE_MAP_SEAMLESS, GL40.GL_SAMPLE_SHADING, GL32.GL_SAMPLE_MASK, GL31.GL_PRIMITIVE_RESTART,
+                 GL43.GL_PRIMITIVE_RESTART_FIXED_INDEX -> true;
+            default -> cap >= GL11.GL_CLIP_PLANE0 && cap < GL11.GL_CLIP_PLANE0 + MAX_CLIP_PLANES;
+        };
     }
 
     public static void beforeUncapturedTextureUnitChange(int cap, int unit) {
@@ -235,7 +243,7 @@ public class GLStateManager {
     }
 
     private static void setDrawableSize(GLContextState c, int w, int h) {
-        mod(c.viewportState).setViewPort(0, 0, w, h);
+        GLSMRasterizer.storeViewport(c, 0, 0, w, h);
         mod(c.scissorState).setScissor(0, 0, w, h);
     }
 
@@ -277,6 +285,8 @@ public class GLStateManager {
     public static final int MAX_TEXTURE_STACK_DEPTH = 4;
     public static final int MAX_CLIP_PLANES = 8;
     public static final int INDEXED_BUFFER_SLOTS = 64;
+    public static final int MAX_DRAW_BUFFERS = 8;
+    public static final int MAX_VIEWPORTS = 16;
     public static final int MAX_TEXTURE_UNITS = RENDER_BACKEND.getInteger(GL20.GL_MAX_TEXTURE_IMAGE_UNITS);
     public static final int MAX_LEGACY_TEXTURE_UNITS = Math.min(VertexKey.MAX_UNITS, MAX_TEXTURE_UNITS);
     public static final int MAX_TEXTURE_COORDS = Math.min(VAOManager.TEX_COORD_UNITS, MAX_TEXTURE_UNITS);
@@ -399,6 +409,8 @@ public class GLStateManager {
 
         glCtx.drawFramebuffer = 0;
         glCtx.readFramebuffer = 0;
+        glCtx.drawBuffer.setCurrent(glCtx.defaultFramebufferState);
+        glCtx.readBuffer.setCurrent(glCtx.defaultFramebufferState);
         glCtx.drawFramebufferGeneration++;
 
         if (RENDER_BACKEND != null) {
@@ -456,7 +468,9 @@ public class GLStateManager {
             .addFeature(GL11.GL_SCISSOR_BOX)
             .addFeature(GL11.GL_TEXTURE_ENV_COLOR)
             .addFeature(GL11.GL_TEXTURE_MATRIX)
-            .addFeature(GL11.GL_VIEWPORT);
+            .addFeature(GL11.GL_VIEWPORT)
+            .addFeature(GL40.GL_PATCH_DEFAULT_OUTER_LEVEL)
+            .addFeature(GL40.GL_PATCH_DEFAULT_INNER_LEVEL);
 
         if (displayWidth > 0 && displayHeight > 0) {
             // Initialize viewport state from display dimensions.
@@ -480,6 +494,9 @@ public class GLStateManager {
         CaptureGate.probeGlTool();
 
         GLSMFramebuffer.queryDefaultDrawBuffer();
+        if (RENDER_BACKEND.isOpenGL()) {
+            glCtx.debugOutputState.storeEnabled((RENDER_BACKEND.getInteger(GL30.GL_CONTEXT_FLAGS) & GL43.GL_CONTEXT_FLAG_DEBUG_BIT) != 0);
+        }
 
         // The initial mask value should be defined as all 1's. However, some drivers have it set to 0's.
         // To ensure consistency & correctness across all drivers, we're setting them to 0xFF.
@@ -521,7 +538,7 @@ public class GLStateManager {
         glCtx.boundVAO = glCtx.defaultVAO;
         glCtx.vaos.init(glCtx.defaultVAO);
         if (glCtx.defaultVAO != 0) {
-            RENDER_BACKEND.provokingVertex(GL32.GL_LAST_VERTEX_CONVENTION);
+            GLSMDraws.issueProvokingVertex(glCtx);
         }
         if (initCallback != null) {
             initCallback.run();

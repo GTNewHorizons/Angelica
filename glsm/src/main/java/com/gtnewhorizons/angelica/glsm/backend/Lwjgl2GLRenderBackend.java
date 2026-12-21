@@ -43,6 +43,7 @@ import java.nio.ByteBuffer;
 import java.nio.DoubleBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
+import java.nio.LongBuffer;
 import java.nio.ShortBuffer;
 
 import static com.gtnewhorizon.gtnhlib.bytebuf.MemoryUtilities.memGetAddress;
@@ -177,6 +178,61 @@ public final class Lwjgl2GLRenderBackend extends RenderBackend {
     @Override
     public void blendFuncSeparatei(int buf, int srcRGB, int dstRGB, int srcAlpha, int dstAlpha) {
         GL40.glBlendFuncSeparatei(buf, srcRGB, dstRGB, srcAlpha, dstAlpha);
+    }
+
+    @Override
+    public void blendEquationSeparatei(int buf, int modeRGB, int modeAlpha) {
+        GL40.glBlendEquationSeparatei(buf, modeRGB, modeAlpha);
+    }
+
+    @Override
+    public void colorMaski(int buf, boolean r, boolean g, boolean b, boolean a) {
+        GL30.glColorMaski(buf, r, g, b, a);
+    }
+
+    @Override
+    public void viewportIndexed(int index, float x, float y, float w, float h) {
+        GL41.glViewportIndexedf(index, x, y, w, h);
+    }
+
+    @Override
+    public void scissorIndexed(int index, int x, int y, int w, int h) {
+        GL41.glScissorIndexed(index, x, y, w, h);
+    }
+
+    @Override
+    public void depthRangeIndexed(int index, double near, double far) {
+        GL41.glDepthRangeIndexed(index, near, far);
+    }
+
+    @Override
+    public void clipControl(int origin, int depth) {
+        GL45.glClipControl(origin, depth);
+    }
+
+    @Override
+    public void sampleMaski(int maskNumber, int mask) {
+        GL32.glSampleMaski(maskNumber, mask);
+    }
+
+    @Override
+    public void minSampleShading(float value) {
+        GL40.glMinSampleShading(value);
+    }
+
+    @Override
+    public void patchParameteri(int pname, int value) {
+        GL40.glPatchParameteri(pname, value);
+    }
+
+    @Override
+    public void patchParameterfv(int pname, FloatBuffer values) {
+        GL40.glPatchParameter(pname, values);
+    }
+
+    @Override
+    public void clampColor(int target, int clamp) {
+        GL30.glClampColor(target, clamp);
     }
 
     @Override
@@ -1070,6 +1126,31 @@ public final class Lwjgl2GLRenderBackend extends RenderBackend {
         return GL30.glGetInteger(pname, index);
     }
 
+    private final FloatBuffer indexedFloat = BufferUtils.createFloatBuffer(16);
+    private final DoubleBuffer indexedDouble = BufferUtils.createDoubleBuffer(16);
+    private final LongBuffer indexedLong = BufferUtils.createLongBuffer(16);
+
+    @Override
+    public float getFloatIndexed(int pname, int index) {
+        indexedFloat.clear();
+        GL41.glGetFloat(pname, index, indexedFloat);
+        return indexedFloat.get(0);
+    }
+
+    @Override
+    public double getDoubleIndexed(int pname, int index) {
+        indexedDouble.clear();
+        GL41.glGetDouble(pname, index, indexedDouble);
+        return indexedDouble.get(0);
+    }
+
+    @Override
+    public long getInteger64Indexed(int pname, int index) {
+        indexedLong.clear();
+        GL32.glGetInteger64(pname, index, indexedLong);
+        return indexedLong.get(0);
+    }
+
     @Override
     public void bufferData(int target, long size, int usage) {
         GL15.glBufferData(target, size, usage);
@@ -1438,6 +1519,11 @@ public final class Lwjgl2GLRenderBackend extends RenderBackend {
     }
 
     @Override
+    public long getInteger64(int pname) {
+        return GL32.glGetInteger64(pname);
+    }
+
+    @Override
     public void getInteger(int pname, IntBuffer params) {
         GL11.glGetInteger(pname, params);
     }
@@ -1618,6 +1704,11 @@ public final class Lwjgl2GLRenderBackend extends RenderBackend {
     @Override
     public boolean supportsDebugOutput() {
         return caps.OpenGL43 || caps.GL_KHR_debug || caps.GL_ARB_debug_output || caps.GL_AMD_debug_output;
+    }
+
+    @Override
+    public boolean supportsDebugGroups() {
+        return caps.OpenGL43 || caps.GL_KHR_debug;
     }
 
     @Override

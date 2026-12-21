@@ -1,6 +1,7 @@
 package com.gtnewhorizons.angelica.glsm;
 
 import com.gtnewhorizons.angelica.glsm.recording.ImmediateModeRecorder;
+import com.gtnewhorizons.angelica.glsm.states.PixelStoreState;
 import com.gtnewhorizons.angelica.glsm.states.PolygonState;
 import com.gtnewhorizons.angelica.glsm.states.ImageUnitBinding;
 import org.joml.Vector3f;
@@ -20,12 +21,18 @@ import org.lwjgl.opengl.GL33;
 import org.lwjgl.opengl.GL40;
 import org.lwjgl.opengl.GL42;
 import org.lwjgl.opengl.GL43;
+import org.lwjgl.opengl.GL44;
+import org.lwjgl.opengl.GL45;
 import java.nio.ByteBuffer;
 import java.nio.DoubleBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
+import java.nio.LongBuffer;
 
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.HAS_MULTIPLE_SET;
+import static com.gtnewhorizons.angelica.glsm.GLStateManager.INDEXED_BUFFER_SLOTS;
+import static com.gtnewhorizons.angelica.glsm.GLStateManager.MAX_DRAW_BUFFERS;
+import static com.gtnewhorizons.angelica.glsm.GLStateManager.MAX_VIEWPORTS;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.MAX_ATTRIB_STACK_DEPTH;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.MAX_CLIP_PLANES;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.MAX_LEGACY_TEXTURE_UNITS;
@@ -122,11 +129,24 @@ public final class GLSMQueries {
             case GL11.GL_LIGHT_MODEL_LOCAL_VIEWER -> glCtx.lightModel.localViewer != 0.0f;
             case GL11.GL_LIGHT_MODEL_TWO_SIDE -> glCtx.lightModel.twoSide != 0.0f;
             case GL11.GL_EDGE_FLAG -> glCtx.edgeFlagState.isEnabled();
+            case GL32.GL_DEPTH_CLAMP -> glCtx.depthClampState.isEnabled();
+            case GL30.GL_FRAMEBUFFER_SRGB -> glCtx.framebufferSrgbState.isEnabled();
+            case GL32.GL_PROGRAM_POINT_SIZE -> glCtx.programPointSizeState.isEnabled();
+            case GL32.GL_TEXTURE_CUBE_MAP_SEAMLESS -> glCtx.cubeMapSeamlessState.isEnabled();
+            case GL40.GL_SAMPLE_SHADING -> glCtx.sampleShadingState.isEnabled();
+            case GL32.GL_SAMPLE_MASK -> glCtx.sampleMaskState.isEnabled();
+            case GL31.GL_PRIMITIVE_RESTART -> glCtx.primitiveRestartState.isEnabled();
+            case GL43.GL_PRIMITIVE_RESTART_FIXED_INDEX -> glCtx.primitiveRestartFixedIndexState.isEnabled();
+            case GL43.GL_DEBUG_OUTPUT -> glCtx.debugOutputState.isEnabled();
+            case GL43.GL_DEBUG_OUTPUT_SYNCHRONOUS -> glCtx.debugOutputSynchronousState.isEnabled();
+            case GL13.GL_SAMPLE_COVERAGE_INVERT -> glCtx.sampleCoverage.getInt(1) != 0;
             default -> {
                 final int conv = GLSMVertexInput.clientStateToConventional(glCtx, pname);
                 if (conv >= 0) yield glCtx.vaos.isConventionalEnabled(conv);
                 final int desc = LegacyQueries.desc(pname);
-                yield desc != 0 ? LegacyQueries.getBoolean(glCtx, pname, desc) : RENDER_BACKEND.getBoolean(pname);
+                if (desc != 0) yield LegacyQueries.getBoolean(glCtx, pname, desc);
+                final long cached = integerQuery(glCtx, pname, FALLBACK_NONE);
+                yield cached != UNCACHED_INTEGER ? cached != 0 : RENDER_BACKEND.getBoolean(pname);
             }
         };
     }
@@ -163,9 +183,24 @@ public final class GLSMQueries {
     }
 
     static int glGetInteger(GLContextState glCtx, int pname) {
-        if (!isCachingEnabled()) {
-            return RENDER_BACKEND.getInteger(pname);
-        }
+        return (int) integerQuery(glCtx, pname, FALLBACK_INT);
+    }
+
+    private static final int FALLBACK_INT = 0;
+    private static final int FALLBACK_INT64 = 1;
+    private static final int FALLBACK_NONE = 2;
+    private static final long UNCACHED_INTEGER = Long.MIN_VALUE;
+
+    private static long uncachedInteger(int pname, int fallback) {
+        return switch (fallback) {
+            case FALLBACK_INT -> RENDER_BACKEND.getInteger(pname);
+            case FALLBACK_INT64 -> RENDER_BACKEND.getInteger64(pname);
+            default -> UNCACHED_INTEGER;
+        };
+    }
+
+    private static long integerQuery(GLContextState glCtx, int pname, int fallback) {
+        if (!isCachingEnabled()) return uncachedInteger(pname, fallback);
 
         return switch (pname) {
             case GL11.GL_ALPHA_TEST_FUNC -> glCtx.alphaState.getFunction();
@@ -229,6 +264,40 @@ public final class GLSMQueries {
 
             case GL33.GL_SAMPLER_BINDING -> glCtx.samplerUnits.get(glCtx.activeTextureUnit.getValue());
 
+            case GL20.GL_STENCIL_BACK_FUNC -> glCtx.stencilState.getFuncBack();
+            case GL20.GL_STENCIL_BACK_REF -> glCtx.stencilState.getRefBack();
+            case GL20.GL_STENCIL_BACK_VALUE_MASK -> glCtx.stencilState.getValueMaskBack();
+            case GL20.GL_STENCIL_BACK_FAIL -> glCtx.stencilState.getFailOpBack();
+            case GL20.GL_STENCIL_BACK_PASS_DEPTH_FAIL -> glCtx.stencilState.getZFailOpBack();
+            case GL20.GL_STENCIL_BACK_PASS_DEPTH_PASS -> glCtx.stencilState.getZPassOpBack();
+            case GL20.GL_STENCIL_BACK_WRITEMASK -> glCtx.stencilState.getWriteMaskBack();
+
+            case GL20.GL_DRAW_BUFFER0, GL20.GL_DRAW_BUFFER1, GL20.GL_DRAW_BUFFER2, GL20.GL_DRAW_BUFFER3, GL20.GL_DRAW_BUFFER4,
+                 GL20.GL_DRAW_BUFFER5, GL20.GL_DRAW_BUFFER6, GL20.GL_DRAW_BUFFER7 -> glCtx.drawBuffer.current().drawBuffers[pname - GL20.GL_DRAW_BUFFER0];
+            case GL11.GL_READ_BUFFER -> glCtx.readBuffer.getValue();
+            case GL30.GL_RENDERBUFFER_BINDING -> glCtx.boundRenderbuffer;
+
+            case GL31.GL_COPY_READ_BUFFER_BINDING -> glCtx.boundCopyReadBuffer;
+            case GL31.GL_COPY_WRITE_BUFFER_BINDING -> glCtx.boundCopyWriteBuffer;
+            case GL31.GL_UNIFORM_BUFFER_BINDING -> glCtx.boundOtherBuffers.get(GL31.GL_UNIFORM_BUFFER);
+            case GL43.GL_SHADER_STORAGE_BUFFER_BINDING -> glCtx.boundOtherBuffers.get(GL43.GL_SHADER_STORAGE_BUFFER);
+            case GL42.GL_ATOMIC_COUNTER_BUFFER_BINDING -> glCtx.boundOtherBuffers.get(GL42.GL_ATOMIC_COUNTER_BUFFER);
+            case GL30.GL_TRANSFORM_FEEDBACK_BUFFER_BINDING -> glCtx.boundOtherBuffers.get(GL30.GL_TRANSFORM_FEEDBACK_BUFFER);
+            case GL40.GL_DRAW_INDIRECT_BUFFER_BINDING -> glCtx.boundOtherBuffers.get(GL40.GL_DRAW_INDIRECT_BUFFER);
+            case GL43.GL_DISPATCH_INDIRECT_BUFFER_BINDING -> glCtx.boundOtherBuffers.get(GL43.GL_DISPATCH_INDIRECT_BUFFER);
+            case GL44.GL_QUERY_BUFFER_BINDING -> glCtx.boundOtherBuffers.get(GL44.GL_QUERY_BUFFER);
+            case GL_PARAMETER_BUFFER_BINDING -> glCtx.boundOtherBuffers.get(GL_PARAMETER_BUFFER);
+            case GL31.GL_TEXTURE_BUFFER -> glCtx.boundOtherBuffers.get(GL31.GL_TEXTURE_BUFFER);
+
+            case GL32.GL_PROVOKING_VERTEX -> glCtx.provokingVertex;
+            case GL31.GL_PRIMITIVE_RESTART_INDEX -> glCtx.primitiveRestartIndex;
+            case GL45.GL_CLIP_ORIGIN -> glCtx.clipControl.getInt(0);
+            case GL45.GL_CLIP_DEPTH_MODE -> glCtx.clipControl.getInt(1);
+            case GL30.GL_CLAMP_READ_COLOR -> glCtx.clampReadColor.getValue();
+            case GL40.GL_PATCH_VERTICES -> glCtx.patchVertices;
+            case GL32.GL_SAMPLE_MASK_VALUE -> glCtx.sampleMaskValue;
+            case GL43.GL_DEBUG_GROUP_STACK_DEPTH -> 1 + glCtx.debugGroupDepth;
+
             default -> switch (pname) {
                 case GL11.GL_FOG_MODE -> glCtx.fogState.getFogMode();
                 case GL11.GL_LINE_STIPPLE_PATTERN -> glCtx.lineState.getStipplePattern() & 0xFFFF;
@@ -256,12 +325,14 @@ public final class GLSMQueries {
                 case GL20.GL_POINT_SPRITE_COORD_ORIGIN -> glCtx.pointState.getSpriteCoordOrigin();
                 case GL11.GL_RENDER_MODE -> FeedbackManager.getRenderMode();
                 default -> {
+                    if (PixelStoreState.isPixelStore(pname)) yield (PixelStoreState.isPack(pname) ? glCtx.pixelPackState : glCtx.pixelUnpackState).get(pname);
                     final int shift = GLSMRasterizer.hintShift(pname);
                     if (shift >= 0) yield GLSMRasterizer.hintMode(glCtx.hintState.getValue(), shift);
                     final int key = GLSMVertexInput.clientArrayField(glCtx, pname);
                     if (key >= 0 && (key & ~0xFF) != GLSMVertexInput.FIELD_POINTER) yield GLSMVertexInput.clientArrayParam(glCtx, key);
                     final int desc = LegacyQueries.desc(pname);
-                    yield desc != 0 ? LegacyQueries.getInteger(glCtx, pname, desc) : RENDER_BACKEND.getInteger(pname);
+                    if (desc != 0) yield LegacyQueries.getInteger(glCtx, pname, desc);
+                    yield uncachedInteger(pname, fallback);
                 }
             };
         };
@@ -367,6 +438,31 @@ public final class GLSMQueries {
                 params.put(pos + 1, glCtx.pointState.getAttenuationLinear());
                 params.put(pos + 2, glCtx.pointState.getAttenuationQuadratic());
             }
+            case GL11.GL_VIEWPORT -> {
+                final int pos = params.position();
+                for (int i = 0; i < 4; i++) params.put(pos + i, GLSMRasterizer.viewportValue(glCtx, 0, i));
+            }
+            case GL11.GL_SCISSOR_BOX -> {
+                final int pos = params.position();
+                for (int i = 0; i < 4; i++) params.put(pos + i, GLSMRasterizer.scissorValue(glCtx, 0, i));
+            }
+            case GL11.GL_COLOR_WRITEMASK -> {
+                final int pos = params.position();
+                params.put(pos, glCtx.colorMask.red ? 1.0f : 0.0f);
+                params.put(pos + 1, glCtx.colorMask.green ? 1.0f : 0.0f);
+                params.put(pos + 2, glCtx.colorMask.blue ? 1.0f : 0.0f);
+                params.put(pos + 3, glCtx.colorMask.alpha ? 1.0f : 0.0f);
+            }
+            case GL11.GL_POLYGON_MODE -> {
+                final int pos = params.position();
+                params.put(pos, glCtx.polygonState.getFrontMode());
+                params.put(pos + 1, glCtx.polygonState.getBackMode());
+            }
+            case GL40.GL_PATCH_DEFAULT_OUTER_LEVEL, GL40.GL_PATCH_DEFAULT_INNER_LEVEL -> {
+                final float[] levels = pname == GL40.GL_PATCH_DEFAULT_OUTER_LEVEL ? glCtx.patchDefaultOuterLevel : glCtx.patchDefaultInnerLevel;
+                final int pos = params.position();
+                for (int i = 0; i < levels.length; i++) params.put(pos + i, levels[i]);
+            }
             default -> {
                 if (!HAS_MULTIPLE_SET.contains(pname)) {
                     params.put(params.position(), glGetFloat(glCtx, pname));
@@ -394,9 +490,17 @@ public final class GLSMQueries {
             case GL14.GL_POINT_SIZE_MIN -> glCtx.pointState.getMinSize();
             case GL14.GL_POINT_SIZE_MAX -> Float.isNaN(glCtx.pointState.getMaxSize()) ? GLSMRasterizer.maxPointSize : glCtx.pointState.getMaxSize();
             case GL14.GL_POINT_FADE_THRESHOLD_SIZE -> glCtx.pointState.getFadeThreshold();
+            case GL11.GL_POLYGON_OFFSET_FACTOR -> glCtx.polygonState.getOffsetFactor();
+            case GL11.GL_POLYGON_OFFSET_UNITS -> glCtx.polygonState.getOffsetUnits();
+            case GL_POLYGON_OFFSET_CLAMP -> glCtx.polygonState.getOffsetClamp();
+            case GL13.GL_SAMPLE_COVERAGE_VALUE -> glCtx.sampleCoverage.getFloat(0);
+            case GL40.GL_MIN_SAMPLE_SHADING_VALUE -> glCtx.minSampleShadingValue;
             default -> {
-                final int desc = isCachingEnabled() ? LegacyQueries.desc(pname) : 0;
-                yield desc != 0 ? LegacyQueries.getFloat(glCtx, pname, desc) : RENDER_BACKEND.getFloat(pname);
+                if (!isCachingEnabled()) yield RENDER_BACKEND.getFloat(pname);
+                final int desc = LegacyQueries.desc(pname);
+                if (desc != 0) yield LegacyQueries.getFloat(glCtx, pname, desc);
+                final long cached = integerQuery(glCtx, pname, FALLBACK_NONE);
+                yield cached != UNCACHED_INTEGER ? (float) cached : RENDER_BACKEND.getFloat(pname);
             }
         };
     }
@@ -444,8 +548,11 @@ public final class GLSMQueries {
                 GL11.GL_LIGHT_MODEL_AMBIENT, GL14.GL_BLEND_COLOR, GL14.GL_CURRENT_SECONDARY_COLOR -> widenFromFloat(pname, params, 4);
             case GL11.GL_CURRENT_NORMAL, GL14.GL_POINT_DISTANCE_ATTENUATION -> widenFromFloat(pname, params, 3);
             default -> {
+                final int desc = LegacyQueries.desc(pname);
                 if (!HAS_MULTIPLE_SET.contains(pname)) {
                     params.put(pos, glGetDouble(pname));
+                } else if (desc != 0) {
+                    widenFromFloat(pname, params, LegacyQueries.count(desc));
                 } else {
                     RENDER_BACKEND.getDouble(pname, params);
                 }
@@ -567,11 +674,104 @@ public final class GLSMQueries {
         }
     }
 
-    private static int indexedIntegerOrBackend(int pname, int index) {
-        if (pname == GL31.GL_UNIFORM_BUFFER_BINDING) return GLSMBuffers.getIndexedBufferBinding(GL31.GL_UNIFORM_BUFFER, index);
-        if (pname == GL43.GL_SHADER_STORAGE_BUFFER_BINDING) return GLSMBuffers.getIndexedBufferBinding(GL43.GL_SHADER_STORAGE_BUFFER, index);
+    static final int GL_POLYGON_OFFSET_CLAMP = 0x8E1B;
+    private static final int GL_PARAMETER_BUFFER = 0x80EE;
+    static final int GL_PARAMETER_BUFFER_BINDING = 0x80EF;
+    private static final int INDEXED_ERROR = -1;
+    private static final int INDEXED_UNCACHED = 0;
+
+    static int indexedCount(int pname) {
+        return switch (pname) {
+            case GL11.GL_BLEND, GL11.GL_BLEND_SRC, GL14.GL_BLEND_SRC_RGB, GL14.GL_BLEND_SRC_ALPHA, GL11.GL_BLEND_DST, GL14.GL_BLEND_DST_RGB,
+                 GL14.GL_BLEND_DST_ALPHA, GL14.GL_BLEND_EQUATION, GL20.GL_BLEND_EQUATION_ALPHA, GL11.GL_COLOR_WRITEMASK -> MAX_DRAW_BUFFERS;
+            case GL11.GL_SCISSOR_TEST, GL11.GL_VIEWPORT, GL11.GL_SCISSOR_BOX, GL11.GL_DEPTH_RANGE -> MAX_VIEWPORTS;
+            case GL32.GL_SAMPLE_MASK_VALUE -> 1;
+            default -> 0;
+        };
+    }
+
+    private static int indexedBufferTarget(int pname) {
+        return switch (pname) {
+            case GL31.GL_UNIFORM_BUFFER_BINDING, GL31.GL_UNIFORM_BUFFER_START, GL31.GL_UNIFORM_BUFFER_SIZE -> GL31.GL_UNIFORM_BUFFER;
+            case GL43.GL_SHADER_STORAGE_BUFFER_BINDING, GL43.GL_SHADER_STORAGE_BUFFER_START, GL43.GL_SHADER_STORAGE_BUFFER_SIZE -> GL43.GL_SHADER_STORAGE_BUFFER;
+            case GL42.GL_ATOMIC_COUNTER_BUFFER_BINDING, GL42.GL_ATOMIC_COUNTER_BUFFER_START, GL42.GL_ATOMIC_COUNTER_BUFFER_SIZE -> GL42.GL_ATOMIC_COUNTER_BUFFER;
+            case GL30.GL_TRANSFORM_FEEDBACK_BUFFER_BINDING, GL30.GL_TRANSFORM_FEEDBACK_BUFFER_START, GL30.GL_TRANSFORM_FEEDBACK_BUFFER_SIZE -> GL30.GL_TRANSFORM_FEEDBACK_BUFFER;
+            default -> 0;
+        };
+    }
+
+    private static int indexedBufferField(int pname) {
+        return switch (pname) {
+            case GL31.GL_UNIFORM_BUFFER_START, GL43.GL_SHADER_STORAGE_BUFFER_START, GL42.GL_ATOMIC_COUNTER_BUFFER_START, GL30.GL_TRANSFORM_FEEDBACK_BUFFER_START -> 0;
+            case GL31.GL_UNIFORM_BUFFER_SIZE, GL43.GL_SHADER_STORAGE_BUFFER_SIZE, GL42.GL_ATOMIC_COUNTER_BUFFER_SIZE, GL30.GL_TRANSFORM_FEEDBACK_BUFFER_SIZE -> 1;
+            default -> -1;
+        };
+    }
+
+    private static int indexed(double[] out, int type, double v0) {
+        out[0] = v0;
+        return type;
+    }
+
+    private static int indexedQuery(GLContextState glCtx, int pname, int index) {
+        if (!isCachingEnabled()) return QUERY_UNCACHED;
+        final double[] out = glCtx.indexedQueryScratch;
+        final int bufferTarget = indexedBufferTarget(pname);
+        if (bufferTarget != 0) {
+            if (index < 0) {
+                recordError(GL11.GL_INVALID_VALUE);
+                return QUERY_ERROR;
+            }
+            if (index >= INDEXED_BUFFER_SLOTS) return QUERY_UNCACHED;
+            final int field = indexedBufferField(pname);
+            if (field < 0) return indexed(out, LegacyQueries.INT, GLSMBuffers.indexedBufferBinding(glCtx, bufferTarget, index));
+            return indexed(out, LegacyQueries.INT64, GLSMBuffers.indexedBufferRanges(glCtx, bufferTarget)[index * 2 + field]);
+        }
+        final int count = indexedCount(pname);
+        if (count == 0) return QUERY_UNCACHED;
+        if (index < 0 || index >= count) {
+            recordError(GL11.GL_INVALID_VALUE);
+            return QUERY_ERROR;
+        }
+        return switch (pname) {
+            case GL11.GL_BLEND, GL11.GL_SCISSOR_TEST -> indexed(out, LegacyQueries.BOOL, GLSMEnable.isIndexedEnabled(glCtx, pname, index) ? 1 : 0);
+            case GL11.GL_BLEND_SRC, GL14.GL_BLEND_SRC_RGB -> indexed(out, LegacyQueries.INT, GLSMBlend.bufferBlendFunc(glCtx, index, GLSMBlend.SRC_RGB));
+            case GL11.GL_BLEND_DST, GL14.GL_BLEND_DST_RGB -> indexed(out, LegacyQueries.INT, GLSMBlend.bufferBlendFunc(glCtx, index, GLSMBlend.DST_RGB));
+            case GL14.GL_BLEND_SRC_ALPHA -> indexed(out, LegacyQueries.INT, GLSMBlend.bufferBlendFunc(glCtx, index, GLSMBlend.SRC_ALPHA));
+            case GL14.GL_BLEND_DST_ALPHA -> indexed(out, LegacyQueries.INT, GLSMBlend.bufferBlendFunc(glCtx, index, GLSMBlend.DST_ALPHA));
+            case GL14.GL_BLEND_EQUATION -> indexed(out, LegacyQueries.INT, GLSMBlend.bufferBlendEquation(glCtx, index, false));
+            case GL20.GL_BLEND_EQUATION_ALPHA -> indexed(out, LegacyQueries.INT, GLSMBlend.bufferBlendEquation(glCtx, index, true));
+            case GL32.GL_SAMPLE_MASK_VALUE -> indexed(out, LegacyQueries.INT, glCtx.sampleMaskValue);
+            case GL11.GL_COLOR_WRITEMASK -> {
+                final int bits = GLSMBlend.bufferColorMask(glCtx, index);
+                out[0] = (bits & GLSMBlend.MASK_RED) != 0 ? 1 : 0;
+                out[1] = (bits & GLSMBlend.MASK_GREEN) != 0 ? 1 : 0;
+                out[2] = (bits & GLSMBlend.MASK_BLUE) != 0 ? 1 : 0;
+                out[3] = (bits & GLSMBlend.MASK_ALPHA) != 0 ? 1 : 0;
+                yield LegacyQueries.BOOL | LegacyQueries.counted(4);
+            }
+            case GL11.GL_VIEWPORT -> {
+                for (int i = 0; i < 4; i++) out[i] = GLSMRasterizer.viewportValue(glCtx, index, i);
+                yield LegacyQueries.FLOAT | LegacyQueries.counted(4);
+            }
+            case GL11.GL_SCISSOR_BOX -> {
+                for (int i = 0; i < 4; i++) out[i] = GLSMRasterizer.scissorValue(glCtx, index, i);
+                yield LegacyQueries.INT | LegacyQueries.counted(4);
+            }
+            case GL11.GL_DEPTH_RANGE -> {
+                out[0] = GLSMDepthStencilAlpha.depthRangeValue(glCtx, index, false);
+                out[1] = GLSMDepthStencilAlpha.depthRangeValue(glCtx, index, true);
+                yield LegacyQueries.FLOATN | LegacyQueries.counted(2);
+            }
+            default -> QUERY_UNCACHED;
+        };
+    }
+
+    private static final long NO_IMAGE_VALUE = Long.MIN_VALUE;
+
+    private static long imageBinding(int pname, int index) {
         final ImageUnitBinding binding = !isCachingEnabled() ? null : ctx().imageUnits.get(index);
-        if (binding == null) return RENDER_BACKEND.getIntegerIndexed(pname, index);
+        if (binding == null) return NO_IMAGE_VALUE;
         return switch (pname) {
             case GL42.GL_IMAGE_BINDING_NAME -> binding.getTexture();
             case GL42.GL_IMAGE_BINDING_LEVEL -> binding.getLevel();
@@ -579,35 +779,319 @@ public final class GLSMQueries {
             case GL42.GL_IMAGE_BINDING_LAYER -> binding.getLayer();
             case GL42.GL_IMAGE_BINDING_ACCESS -> binding.getAccess();
             case GL42.GL_IMAGE_BINDING_FORMAT -> binding.getFormat();
-            default -> RENDER_BACKEND.getIntegerIndexed(pname, index);
+            default -> NO_IMAGE_VALUE;
         };
+    }
+
+    private static int imageBindingOrBackend(int pname, int index) {
+        final long image = imageBinding(pname, index);
+        return image != NO_IMAGE_VALUE ? (int) image : RENDER_BACKEND.getIntegerIndexed(pname, index);
+    }
+
+    private static float uncachedIndexedFloat(int pname, int index) {
+        final long image = imageBinding(pname, index);
+        return image != NO_IMAGE_VALUE ? image : RENDER_BACKEND.getFloatIndexed(pname, index);
+    }
+
+    private static double uncachedIndexedDouble(int pname, int index) {
+        final long image = imageBinding(pname, index);
+        return image != NO_IMAGE_VALUE ? image : RENDER_BACKEND.getDoubleIndexed(pname, index);
+    }
+
+    private static long uncachedIndexedLong(int pname, int index) {
+        final long image = imageBinding(pname, index);
+        return image != NO_IMAGE_VALUE ? image : RENDER_BACKEND.getInteger64Indexed(pname, index);
+    }
+
+    private static int indexedInt(int type, double value) {
+        return switch (type) {
+            case LegacyQueries.FLOAT -> (int) roundAway(value);
+            case LegacyQueries.FLOATN -> LegacyQueries.doubleToInt(value);
+            case LegacyQueries.INT64 -> (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, (long) value));
+            default -> (int) value;
+        };
+    }
+
+    private static long roundAway(double value) {
+        return value < 0 ? -Math.round(-value) : Math.round(value);
+    }
+
+    private static long indexedLong(int type, double value) {
+        return switch (type) {
+            case LegacyQueries.FLOAT -> roundAway(value);
+            case LegacyQueries.FLOATN -> LegacyQueries.doubleToInt(value);
+            default -> (long) value;
+        };
+    }
+
+    private static void copyCached(GLContextState glCtx, int desc, IntBuffer params) {
+        final double[] src = glCtx.indexedQueryScratch;
+        final int type = LegacyQueries.type(desc);
+        final int pos = params.position();
+        for (int i = 0, count = LegacyQueries.count(desc); i < count; i++) params.put(pos + i, indexedInt(type, src[i]));
+    }
+
+    private static void copyCached(GLContextState glCtx, int desc, int[] params) {
+        final double[] src = glCtx.indexedQueryScratch;
+        final int type = LegacyQueries.type(desc);
+        for (int i = 0, count = Math.min(LegacyQueries.count(desc), params.length); i < count; i++) params[i] = indexedInt(type, src[i]);
+    }
+
+    private static void copyCached(GLContextState glCtx, int desc, ByteBuffer params) {
+        final double[] src = glCtx.indexedQueryScratch;
+        final int pos = params.position();
+        for (int i = 0, count = LegacyQueries.count(desc); i < count; i++) params.put(pos + i, (byte) (src[i] != 0.0 ? GL11.GL_TRUE : GL11.GL_FALSE));
+    }
+
+    private static void copyCached(GLContextState glCtx, int desc, FloatBuffer params) {
+        final double[] src = glCtx.indexedQueryScratch;
+        final int pos = params.position();
+        for (int i = 0, count = LegacyQueries.count(desc); i < count; i++) params.put(pos + i, (float) src[i]);
+    }
+
+    private static void copyCached(GLContextState glCtx, int desc, float[] params) {
+        final double[] src = glCtx.indexedQueryScratch;
+        for (int i = 0, count = Math.min(LegacyQueries.count(desc), params.length); i < count; i++) params[i] = (float) src[i];
+    }
+
+    private static void copyCached(GLContextState glCtx, int desc, DoubleBuffer params) {
+        final double[] src = glCtx.indexedQueryScratch;
+        final int pos = params.position();
+        for (int i = 0, count = LegacyQueries.count(desc); i < count; i++) params.put(pos + i, src[i]);
+    }
+
+    private static void copyCached(GLContextState glCtx, int desc, double[] params) {
+        final double[] src = glCtx.indexedQueryScratch;
+        for (int i = 0, count = Math.min(LegacyQueries.count(desc), params.length); i < count; i++) params[i] = src[i];
+    }
+
+    private static void copyCached(GLContextState glCtx, int desc, LongBuffer params) {
+        final double[] src = glCtx.indexedQueryScratch;
+        final int type = LegacyQueries.type(desc);
+        final int pos = params.position();
+        for (int i = 0, count = LegacyQueries.count(desc); i < count; i++) params.put(pos + i, indexedLong(type, src[i]));
+    }
+
+    private static void copyCached(GLContextState glCtx, int desc, long[] params) {
+        final double[] src = glCtx.indexedQueryScratch;
+        final int type = LegacyQueries.type(desc);
+        for (int i = 0, count = Math.min(LegacyQueries.count(desc), params.length); i < count; i++) params[i] = indexedLong(type, src[i]);
+    }
+
+    private static int indexedIntegerFirst(GLContextState glCtx, int pname, int index) {
+        final int desc = indexedQuery(glCtx, pname, index);
+        if (desc == QUERY_ERROR) return 0;
+        if (desc == QUERY_UNCACHED) return imageBindingOrBackend(pname, index);
+        return indexedInt(LegacyQueries.type(desc), glCtx.indexedQueryScratch[0]);
     }
 
     public static int glGetInteger(int pname, int index) {
         rejectExitCapture();
-        return indexedIntegerOrBackend(pname, index);
+        return indexedIntegerFirst(ctx(), pname, index);
     }
 
     public static int glGetIntegeri(int pname, int index) {
         rejectExitCapture();
-        return indexedIntegerOrBackend(pname, index);
+        return indexedIntegerFirst(ctx(), pname, index);
     }
 
     public static void glGetIntegeri(int pname, int index, IntBuffer params) {
         glGetIntegeri_v(pname, index, params);
     }
 
+    public static void glGetInteger(int pname, int index, IntBuffer params) {
+        glGetIntegeri_v(pname, index, params);
+    }
+
     public static void glGetIntegeri_v(int pname, int index, IntBuffer params) {
         rejectExitCapture();
-        params.put(params.position(), indexedIntegerOrBackend(pname, index));
+        final GLContextState glCtx = ctx();
+        final int desc = indexedQuery(glCtx, pname, index);
+        if (desc == QUERY_UNCACHED) params.put(params.position(), imageBindingOrBackend(pname, index));
+        else if (desc != QUERY_ERROR) copyCached(glCtx, desc, params);
+    }
+
+    public static void glGetIntegeri_v(int pname, int index, int[] params) {
+        rejectExitCapture();
+        final GLContextState glCtx = ctx();
+        final int desc = indexedQuery(glCtx, pname, index);
+        if (desc == QUERY_UNCACHED) params[0] = imageBindingOrBackend(pname, index);
+        else if (desc != QUERY_ERROR) copyCached(glCtx, desc, params);
+    }
+
+    public static boolean glGetBooleani(int pname, int index) {
+        rejectExitCapture();
+        return indexedIntegerFirst(ctx(), pname, index) != 0;
     }
 
     public static void glGetBooleani_v(int pname, int index, ByteBuffer params) {
         rejectExitCapture();
-        params.put(params.position(), (byte) (indexedIntegerOrBackend(pname, index) != 0 ? GL11.GL_TRUE : GL11.GL_FALSE));
+        final GLContextState glCtx = ctx();
+        final int desc = indexedQuery(glCtx, pname, index);
+        if (desc == QUERY_UNCACHED) params.put(params.position(), (byte) (imageBindingOrBackend(pname, index) != 0 ? GL11.GL_TRUE : GL11.GL_FALSE));
+        else if (desc != QUERY_ERROR) copyCached(glCtx, desc, params);
     }
 
     public static void glGetBooleani(int pname, int index, ByteBuffer params) {
         glGetBooleani_v(pname, index, params);
+    }
+
+    public static void glGetBoolean(int pname, int index, ByteBuffer params) {
+        glGetBooleani_v(pname, index, params);
+    }
+
+    public static boolean glGetBoolean(int pname, int index) {
+        return glGetBooleani(pname, index);
+    }
+
+    public static float glGetFloati(int pname, int index) {
+        rejectExitCapture();
+        final GLContextState glCtx = ctx();
+        final int desc = indexedQuery(glCtx, pname, index);
+        if (desc == QUERY_ERROR) return 0.0f;
+        if (desc == QUERY_UNCACHED) return uncachedIndexedFloat(pname, index);
+        return (float) glCtx.indexedQueryScratch[0];
+    }
+
+    public static void glGetFloati_v(int pname, int index, FloatBuffer params) {
+        rejectExitCapture();
+        final GLContextState glCtx = ctx();
+        final int desc = indexedQuery(glCtx, pname, index);
+        if (desc == QUERY_UNCACHED) params.put(params.position(), uncachedIndexedFloat(pname, index));
+        else if (desc != QUERY_ERROR) copyCached(glCtx, desc, params);
+    }
+
+    public static void glGetFloati_v(int pname, int index, float[] params) {
+        rejectExitCapture();
+        final GLContextState glCtx = ctx();
+        final int desc = indexedQuery(glCtx, pname, index);
+        if (desc == QUERY_UNCACHED) params[0] = uncachedIndexedFloat(pname, index);
+        else if (desc != QUERY_ERROR) copyCached(glCtx, desc, params);
+    }
+
+    public static void glGetFloat(int pname, int index, FloatBuffer params) {
+        glGetFloati_v(pname, index, params);
+    }
+
+    public static float glGetFloat(int pname, int index) {
+        return glGetFloati(pname, index);
+    }
+
+    public static void glGetFloati(int pname, int index, FloatBuffer params) {
+        glGetFloati_v(pname, index, params);
+    }
+
+    public static double glGetDoublei(int pname, int index) {
+        rejectExitCapture();
+        final GLContextState glCtx = ctx();
+        final int desc = indexedQuery(glCtx, pname, index);
+        if (desc == QUERY_ERROR) return 0.0;
+        if (desc == QUERY_UNCACHED) return uncachedIndexedDouble(pname, index);
+        return glCtx.indexedQueryScratch[0];
+    }
+
+    public static void glGetDoublei_v(int pname, int index, DoubleBuffer params) {
+        rejectExitCapture();
+        final GLContextState glCtx = ctx();
+        final int desc = indexedQuery(glCtx, pname, index);
+        if (desc == QUERY_UNCACHED) params.put(params.position(), uncachedIndexedDouble(pname, index));
+        else if (desc != QUERY_ERROR) copyCached(glCtx, desc, params);
+    }
+
+    public static void glGetDoublei_v(int pname, int index, double[] params) {
+        rejectExitCapture();
+        final GLContextState glCtx = ctx();
+        final int desc = indexedQuery(glCtx, pname, index);
+        if (desc == QUERY_UNCACHED) params[0] = uncachedIndexedDouble(pname, index);
+        else if (desc != QUERY_ERROR) copyCached(glCtx, desc, params);
+    }
+
+    public static void glGetDouble(int pname, int index, DoubleBuffer params) {
+        glGetDoublei_v(pname, index, params);
+    }
+
+    public static double glGetDouble(int pname, int index) {
+        return glGetDoublei(pname, index);
+    }
+
+    public static void glGetDoublei(int pname, int index, DoubleBuffer params) {
+        glGetDoublei_v(pname, index, params);
+    }
+
+    public static long glGetInteger64i(int pname, int index) {
+        rejectExitCapture();
+        final GLContextState glCtx = ctx();
+        final int desc = indexedQuery(glCtx, pname, index);
+        if (desc == QUERY_ERROR) return 0L;
+        if (desc == QUERY_UNCACHED) return uncachedIndexedLong(pname, index);
+        return indexedLong(LegacyQueries.type(desc), glCtx.indexedQueryScratch[0]);
+    }
+
+    public static void glGetInteger64i_v(int pname, int index, LongBuffer params) {
+        rejectExitCapture();
+        final GLContextState glCtx = ctx();
+        final int desc = indexedQuery(glCtx, pname, index);
+        if (desc == QUERY_UNCACHED) params.put(params.position(), uncachedIndexedLong(pname, index));
+        else if (desc != QUERY_ERROR) copyCached(glCtx, desc, params);
+    }
+
+    public static void glGetInteger64i_v(int pname, int index, long[] params) {
+        rejectExitCapture();
+        final GLContextState glCtx = ctx();
+        final int desc = indexedQuery(glCtx, pname, index);
+        if (desc == QUERY_UNCACHED) params[0] = uncachedIndexedLong(pname, index);
+        else if (desc != QUERY_ERROR) copyCached(glCtx, desc, params);
+    }
+
+    public static void glGetInteger64(int pname, int index, LongBuffer params) {
+        glGetInteger64i_v(pname, index, params);
+    }
+
+    public static long glGetInteger64(int pname, int index) {
+        return glGetInteger64i(pname, index);
+    }
+
+    public static long glGetInteger64(int pname) {
+        rejectExitCapture();
+        if (pname == GL33.GL_TIMESTAMP) return RENDER_BACKEND.getGpuTimestamp();
+        return integerQuery(ctx(), pname, FALLBACK_INT64);
+    }
+
+    public static void glGetInteger64(int pname, LongBuffer params) {
+        rejectExitCapture();
+        final int pos = params.position();
+        if (pname == GL33.GL_TIMESTAMP) {
+            params.put(pos, RENDER_BACKEND.getGpuTimestamp());
+            return;
+        }
+        if (!HAS_MULTIPLE_SET.contains(pname)) {
+            params.put(pos, integerQuery(ctx(), pname, FALLBACK_INT64));
+            return;
+        }
+        final IntBuffer scratch = ctx().integer64Scratch;
+        scratch.clear();
+        glGetInteger(pname, scratch);
+        for (int i = 0, count = Math.min(params.remaining(), scratch.capacity()); i < count; i++) params.put(pos + i, scratch.get(i));
+    }
+
+    public static void glGetInteger64v(int pname, LongBuffer params) {
+        glGetInteger64(pname, params);
+    }
+
+    public static void glGetInteger64v(int pname, long[] params) {
+        rejectExitCapture();
+        if (params.length == 0) return;
+        if (pname == GL33.GL_TIMESTAMP) {
+            params[0] = RENDER_BACKEND.getGpuTimestamp();
+            return;
+        }
+        if (!HAS_MULTIPLE_SET.contains(pname)) {
+            params[0] = integerQuery(ctx(), pname, FALLBACK_INT64);
+            return;
+        }
+        final IntBuffer scratch = ctx().integer64Scratch;
+        scratch.clear();
+        glGetInteger(pname, scratch);
+        for (int i = 0, count = Math.min(params.length, scratch.capacity()); i < count; i++) params[i] = scratch.get(i);
     }
 }
