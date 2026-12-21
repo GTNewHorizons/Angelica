@@ -1,6 +1,7 @@
 package net.coderbot.iris.pipeline.transform;
 
 import com.gtnewhorizon.gtnhlib.client.renderer.vertex.VertexFormatElement;
+import com.gtnewhorizons.angelica.glsm.GlslTransformUtils;
 import com.gtnewhorizons.angelica.glsm.ffp.InstancedGlslHelpers;
 import com.gtnewhorizons.angelica.glsm.ffp.Instancing;
 import org.taumc.glsl.Transformer;
@@ -12,6 +13,10 @@ import java.util.Map;
  * Shared core-profile transformation logic for matrix uniforms, texture matrices, and vertex attribute replacement.
  */
 class CoreTransformHelper {
+
+    private static final String CORE_TEXTURE_MATRICES = textureMatrices("iris_TextureMatrix", "iris_LightmapTextureMatrix", "iris_LightmapTextureMatrix");
+    static final String COMPOSITE_TEXTURE_MATRICES = textureMatrices("iris_TextureMatrix", "iris_LightmapTextureMatrix", "mat4(1.0)");
+    static final String IDENTITY_TEXTURE_MATRICES = textureMatrices("mat4(1.0)", "mat4(1.0)", "mat4(1.0)");
 
     /**
      * Inject matrix uniforms and rename FFP matrix builtins to iris_* equivalents.
@@ -85,7 +90,11 @@ class CoreTransformHelper {
         replacements.forEach(transformer::replaceExpression);
 
         // Catch any remaining gl_TextureMatrix references (e.g. [2]-[7])
-        transformer.replaceExpression("gl_TextureMatrix", "mat4[8](iris_TextureMatrix, iris_LightmapTextureMatrix, mat4(1.0), mat4(1.0), mat4(1.0), mat4(1.0), mat4(1.0), mat4(1.0))");
+        transformer.replaceExpression("gl_TextureMatrix", CORE_TEXTURE_MATRICES);
+    }
+
+    private static String textureMatrices(String unit0, String unit1, String unit2) {
+        return "mat4[8](" + unit0 + ", " + unit1 + ", " + unit2 + ", mat4(1.0), mat4(1.0), mat4(1.0), mat4(1.0), mat4(1.0))";
     }
 
     private static void injectAttributeDecls(Transformer transformer, Instancing instancing) {
@@ -117,9 +126,7 @@ class CoreTransformHelper {
         transformer.rename("gl_Vertex", "iris_Vertex");
         transformer.rename("gl_MultiTexCoord0", "iris_MultiTexCoord0");
 
-        for (int i = 1; i <= 7; i++) {
-            transformer.replaceExpression("gl_MultiTexCoord" + i, "vec4(0.0, 0.0, 0.0, 1.0)");
-        }
+        GlslTransformUtils.replaceGlMultiTexCoordBounded(transformer, 1, 7);
 
         transformer.replaceExpression("gl_Color", "vec4(1.0, 1.0, 1.0, 1.0)");
         transformer.replaceExpression("gl_Normal", "vec3(0.0, 0.0, 1.0)");

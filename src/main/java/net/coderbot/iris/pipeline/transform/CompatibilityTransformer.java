@@ -110,10 +110,8 @@ public class CompatibilityTransformer {
                             continue;
                         }
 
-                        String outDeclaration = ShaderPrinter.getFormattedShader(inDec.get(in).fully_specified_type())
-                            + " " + in + ";";
                         prevTransformer.variable = null;
-                        prevTransformer.injectVariable(outDeclaration.replaceFirst("in", "out"));
+                        prevTransformer.injectVariable(outDeclaration(inDec.get(in), in));
 
                         if (!prevTransformer.hasAssigment(in)) {
                             prevTransformer.initialize(inDec.get(in), in);
@@ -139,10 +137,8 @@ public class CompatibilityTransformer {
 
                             String temp = "iris_template_" + in;
                             prevTransformer.rename(in, temp);
-                            String newOut = ShaderPrinter.getFormattedShader(inDec.get(in).fully_specified_type())
-                                + " " + in + ";";
                             prevTransformer.variable = null;
-                            prevTransformer.injectVariable(newOut.replaceFirst("in", "out"));
+                            prevTransformer.injectVariable(outDeclaration(inDec.get(in), in));
                             String cast = outComp < inComp
                                 ? in + " = " + inType.getText() + "(" + temp + ", vec4(0));"
                                 : in + " = " + inType.getText() + "(" + temp + ");";
@@ -153,6 +149,18 @@ public class CompatibilityTransformer {
             }
             prevType = type;
         }
+    }
+
+    private static String outDeclaration(GLSLParser.Single_declarationContext in, String name) {
+        final GLSLParser.Fully_specified_typeContext type = in.fully_specified_type();
+        final StringBuilder out = new StringBuilder();
+        if (type.type_qualifier() != null) {
+            for (GLSLParser.Single_type_qualifierContext part : type.type_qualifier().single_type_qualifier()) {
+                final GLSLParser.Storage_qualifierContext storage = part.storage_qualifier();
+                out.append(storage != null && storage.IN() != null ? "out" : ShaderPrinter.getFormattedShader(part)).append(' ');
+            }
+        }
+        return out.append(ShaderPrinter.getFormattedShader(type.type_specifier())).append(' ').append(name).append(';').toString();
     }
 
     private static int vecComponents(String type) {

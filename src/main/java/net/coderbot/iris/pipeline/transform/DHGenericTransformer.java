@@ -4,12 +4,13 @@ import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import net.coderbot.iris.pipeline.transform.parameter.Parameters;
 import org.taumc.glsl.Transformer;
 
+import static com.gtnewhorizons.angelica.glsm.GlslTransformUtils.replaceGlMultiTexCoordBounded;
+
 public class DHGenericTransformer {
     public static void transform(Transformer transformer, Parameters parameters, int glslVersion) {
         CommonTransformer.transform(transformer, parameters, true, glslVersion);
 
-        transformer.replaceExpression("gl_TextureMatrix[0]", "mat4(1.0)");
-        transformer.replaceExpression("gl_TextureMatrix[1]", "mat4(1.0)");
+        transformer.replaceExpression("gl_TextureMatrix", CoreTransformHelper.IDENTITY_TEXTURE_MATRICES);
         transformer.rename("gl_ProjectionMatrix", "iris_ProjectionMatrix");
 
         if (parameters.type == ShaderType.VERTEX) {
@@ -120,11 +121,5 @@ public class DHGenericTransformer {
 
     private static void addIfNotExists(Transformer transformer, String name, int location, String code) {
         addIfNotExists(transformer, name, "layout (location = " + location + ") " + code);
-    }
-
-    private static void replaceGlMultiTexCoordBounded(Transformer transformer, int from, int to) {
-        for (int i = from; i <= to; i++) {
-            transformer.replaceExpression("gl_MultiTexCoord" + i, "vec4(0.0, 0.0, 0.0, 1.0)");
-        }
     }
 }

@@ -31,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -262,6 +263,90 @@ class AttributeTransformerLinkGLTest {
         } finally {
             GLSMPrograms.glUseProgram(0);
             GLSMPrograms.glDeleteProgram(program);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"uniform sampler2D texture;\nuniform sampler2D gcolor;", "uniform sampler2D texture, gcolor;", "uniform sampler2D gcolor, texture;"})
+    void textureAndGcolorDeclaredTogetherBecomeOneGtexture(String declarations) {
+        final String vertex = """
+            #version 120
+            varying vec2 uv;
+            void main() {
+                uv = gl_MultiTexCoord0.xy;
+                gl_Position = ftransform();
+            }
+            """;
+        final String fragment = """
+            #version 120
+            %s
+            varying vec2 uv;
+            void main() {
+                gl_FragData[0] = texture2D(texture, uv) + texture2D(gcolor, uv);
+            }
+            """.formatted(declarations);
+        final Map<PatchShaderType, String> result = TransformPatcher.patchAttributes(vertex, null, null, null, fragment, InputAvailability.BOTH);
+        final int program = link("textureAndGcolor", result);
+        try {
+            assertNotEquals(-1, GLSMPrograms.glGetUniformLocation(program, "gtexture"), () -> result.get(PatchShaderType.FRAGMENT));
+            assertEquals(1, TransformTestSupport.occurrences(TransformTestSupport.squash(result.get(PatchShaderType.FRAGMENT)), "uniformsampler2Dgtexture"), () -> result.get(PatchShaderType.FRAGMENT));
+        } finally {
+            GLSMPrograms.glDeleteProgram(program);
+        }
+    }
+
+    @Test
+    void invariantVaryingMissingFromTheVertexStageGetsAnInvariantOut() {
+        final String vertex = """
+            #version 120
+            void main() {
+                gl_Position = ftransform();
+            }
+            """;
+        final String fragment = """
+            #version 120
+            invariant varying vec2 uv;
+            void main() {
+                gl_FragData[0] = vec4(uv, 0.0, 1.0);
+            }
+            """;
+        final Map<PatchShaderType, String> result = TransformPatcher.patchAttributes(vertex, null, null, null, fragment, InputAvailability.BOTH);
+        final int program = link("invariantIn", result);
+        try {
+            final String squashed = TransformTestSupport.squash(result.get(PatchShaderType.VERTEX));
+            assertTrue(squashed.contains("invariantoutvec2uv;"), squashed);
+        } finally {
+            GLSMPrograms.glDeleteProgram(program);
+        }
+    }
+
+    @Test
+    void extraTexCoordsAndTheThirdTextureMatrixLink() {
+        final String vertex = """
+            #version 120
+            varying vec4 color;
+            void main() {
+                color = gl_MultiTexCoord5 + gl_TextureMatrix[2] * gl_MultiTexCoord2;
+                gl_Position = ftransform();
+            }
+            """;
+        final String fragment = """
+            #version 120
+            varying vec4 color;
+            void main() {
+                gl_FragData[0] = color;
+            }
+            """;
+        final Map<String, Map<PatchShaderType, String>> programs = Map.of(
+            "gbuffersTexCoords", TransformPatcher.patchAttributes(vertex, null, null, null, fragment, InputAvailability.BOTH),
+            "terrainTexCoords", TransformPatcher.patchCeleritasTerrain(TransformTestSupport.terrainVertex("vec4").replace("color = gl_Color;", "color = gl_Color * (gl_MultiTexCoord5 + gl_TextureMatrix[2] * gl_MultiTexCoord2);"), null, TransformTestSupport.TERRAIN_FRAGMENT, new IrisExtendedChunkVertexType(), VertexFetchMode.ATTRIBUTES, false));
+        for (Map.Entry<String, Map<PatchShaderType, String>> entry : programs.entrySet()) {
+            final int program = link(entry.getKey(), entry.getValue());
+            try {
+                assertNotEquals(-1, GLSMPrograms.glGetUniformLocation(program, "iris_LightmapTextureMatrix"), () -> entry.getValue().get(PatchShaderType.VERTEX));
+            } finally {
+                GLSMPrograms.glDeleteProgram(program);
+            }
         }
     }
 

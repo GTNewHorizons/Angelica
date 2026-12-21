@@ -2,6 +2,7 @@ package com.gtnewhorizons.angelica.glsm;
 
 import org.junit.jupiter.api.Test;
 import org.lwjgl.BufferUtils;
+import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL20;
 
 import java.nio.FloatBuffer;
@@ -42,6 +43,32 @@ class ArrayUniformUploadGLTest {
             }
         } finally {
             GL20.glUseProgram(0);
+            GLSMPrograms.glDeleteProgram(p);
+        }
+    }
+
+    @Test
+    void modShaderReadsTheCurrentTexCoordOfUnitTwo() {
+        final String vs = "#version 120\nvarying vec4 tc;\nvoid main() { tc = gl_MultiTexCoord2; gl_Position = vec4(0.0); }\n";
+        final String fs = "#version 120\nvarying vec4 tc;\nvoid main() { gl_FragColor = tc; }\n";
+        final int p = GlTestSupport.program(vs, fs);
+        try {
+            GLSMPrograms.glUseProgram(p);
+            final int loc = GL20.glGetUniformLocation(p, "angelica_CurrentTexCoord2");
+            assertTrue(loc >= 0, "angelica_CurrentTexCoord2 missing");
+            final FloatBuffer read = BufferUtils.createFloatBuffer(4);
+            for (float s : new float[] {0.25f, 0.75f}) {
+                GLSMCurrentAttribs.glMultiTexCoord2f(GL13.GL_TEXTURE2, s, 0.5f);
+                CompatUniformManager.refreshCompatUniforms(p, GLStateManager.ctx());
+                read.clear();
+                GL20.glGetUniform(p, loc, read);
+                assertEquals(s, read.get(0), 0.0f, "s");
+                assertEquals(0.5f, read.get(1), 0.0f, "t");
+                assertEquals(0.0f, read.get(2), 0.0f, "r");
+                assertEquals(1.0f, read.get(3), 0.0f, "q");
+            }
+        } finally {
+            GLSMPrograms.glUseProgram(0);
             GLSMPrograms.glDeleteProgram(p);
         }
     }
