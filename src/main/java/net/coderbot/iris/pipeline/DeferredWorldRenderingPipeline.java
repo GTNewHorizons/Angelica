@@ -1778,6 +1778,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
 	@Nullable
 	private Pass passBeforeLines;
+	private boolean linesFromFixedFunction;
 
 	public boolean bindLineProgram() {
 		if (!shouldOverrideShaders() || DisplayListManager.isRecording()) {
@@ -1786,7 +1787,9 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 		GLSMHooks.resolvePendingProgram();
 		final Pass pass = current;
 		final Program bound = pass != null ? pass.boundProgram() : null;
-		if (bound == null || activeInstancing != Instancing.NONE || GLSMPrograms.getActiveProgram() != bound.getProgramId()) {
+		// GT's wrench grid unbinds the program before drawing its lines
+		final boolean fixedFunction = GLSMPrograms.getActiveProgram() == 0;
+		if (bound == null || activeInstancing != Instancing.NONE || (!fixedFunction && GLSMPrograms.getActiveProgram() != bound.getProgramId())) {
 			return false;
 		}
 
@@ -1802,8 +1805,11 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 		}
 
 		passBeforeLines = pass;
+		linesFromFixedFunction = fixedFunction;
 		if (linePass != pass) {
 			beginPass(linePass);
+		} else if (fixedFunction && wide == null) {
+			pass.rebindProgram();
 		}
 		if (wide != null) {
 			wide.program().use();
@@ -1825,6 +1831,10 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 			beginPass(previous);
 		} else {
 			previous.rebindProgram();
+		}
+		if (linesFromFixedFunction) {
+			linesFromFixedFunction = false;
+			Program.unbind();
 		}
 	}
 
