@@ -3,8 +3,10 @@ package net.coderbot.iris.compat.dh;
 import com.google.common.primitives.Ints;
 import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
+import com.gtnewhorizons.angelica.glsm.RenderSystem;
 import com.gtnewhorizons.angelica.mixins.interfaces.EntityRendererAccessor;
 import com.seibel.distanthorizons.api.DhApi;
+import com.seibel.distanthorizons.api.objects.DhApiResult;
 import com.seibel.distanthorizons.api.objects.math.DhApiVec3f;
 import net.coderbot.iris.gl.blending.BlendModeOverride;
 import net.coderbot.iris.gl.blending.BufferBlendOverride;
@@ -41,6 +43,7 @@ public class IrisLodRenderProgram {
     public final int modelOffsetUniform;
     public final int worldYOffsetUniform;
     public final int mircoOffsetUniform;
+    public final int dhBlockAtlas;
     // Fog/Clip Uniforms
     public final int clipDistanceUniform;
     private final int id;
@@ -121,6 +124,7 @@ public class IrisLodRenderProgram {
         modelOffsetUniform = tryGetUniformLocation2("modelOffset");
         worldYOffsetUniform = tryGetUniformLocation2("worldYOffset");
         mircoOffsetUniform = tryGetUniformLocation2("mircoOffset");
+        dhBlockAtlas = tryGetUniformLocation2("dhBlockAtlas");
 
         // Fog/Clip Uniforms
         clipDistanceUniform = tryGetUniformLocation2("clipDistance");
@@ -206,6 +210,12 @@ public class IrisLodRenderProgram {
         customUniforms.push(this);
 
         images.update();
+
+        GLSMPrograms.glUniform1i(dhBlockAtlas, 0);
+        final DhApiResult<Integer> atlas = DhApi.Delayed.renderProxy.getDhBlockRatioAtlasTextureGlId();
+        if (atlas.success) {
+            RenderSystem.bindTextureToUnit(GL11.GL_TEXTURE_2D, 0, atlas.payload);
+        }
     }
 
     private void setUniform(int index, float value) {

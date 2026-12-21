@@ -23,6 +23,33 @@ public class DHTerrainTransformer {
             replaceGlMultiTexCoordBounded(transformer, 4, 7);
         }
 
+        if (parameters.type == ShaderType.FRAGMENT) {
+            transformer.injectVariable("uniform sampler2D dhBlockAtlas;");
+            transformer.injectVariable("flat in uvec2 iris_TexId;");
+            transformer.injectVariable("in vec3 iris_vBlockPos;");
+            transformer.injectFunction("""
+                vec4 dh_sampleTexture() {
+                    ivec2 atlasSize = textureSize(dhBlockAtlas, 0);
+                    vec2 tileOrigin = vec2(float(iris_TexId.x % 256u), float(iris_TexId.x / 256u)) * 16.0;
+                    vec2 uv = (tileOrigin + dh_blockFaceUv() * 16.0) / vec2(atlasSize);
+                    return texture(dhBlockAtlas, uv);
+                }""");
+            transformer.injectFunction("""
+                vec2 dh_blockFaceUv() {
+                    vec3 pos = fract(iris_vBlockPos);
+                    switch (iris_TexId.y)
+                    {
+                        case 0u: return vec2(pos.x, 1.0 - pos.z);
+                        case 1u: return vec2(pos.x, pos.z);
+                        case 2u: return vec2(1.0 - pos.x, 1.0 - pos.y);
+                        case 3u: return vec2(pos.x, 1.0 - pos.y);
+                        case 4u: return vec2(pos.z, 1.0 - pos.y);
+                        default: return vec2(1.0 - pos.z, 1.0 - pos.y);
+                    }
+                }""");
+            transformer.injectFunction("bool dh_hasTexture() { return iris_TexId.x != 0u; }");
+        }
+
         transformer.rename("gl_Color", "_vert_color");
 
         if (parameters.type == ShaderType.VERTEX) {
@@ -69,6 +96,8 @@ public class DHTerrainTransformer {
         addIfNotExists(transformer, "iris_color", "in vec4 iris_color;");
         addIfNotExists(transformer, "vPosition", "in uvec4 vPosition;");
         addIfNotExists(transformer, "irisExtra", "in uvec4 irisExtra;");
+        addIfNotExists(transformer, "iris_vBlockPos", "out vec3 iris_vBlockPos;");
+        addIfNotExists(transformer, "iris_TexId", "flat out uvec2 iris_TexId;");
 
         transformer.injectFunction("const vec3 irisNormals[6] = vec3[](vec3(0,-1,0), vec3(0,1,0), vec3(0,0,-1), vec3(0,0,1), vec3(-1,0,0), vec3(1,0,0));");
         transformer.injectFunction(
@@ -86,6 +115,8 @@ public class DHTerrainTransformer {
                 + " _vert_normal = irisNormals[int(irisExtra.y)];"
                 + " dhMaterialId = int(irisExtra.x);"
                 + " _vert_tex_light_coord = vec2((float(lights / 16u) + 0.5) / 16.0, (mod(float(lights), 16.0) + 0.5) / 16.0);"
+                + " iris_vBlockPos = vec3(vPosition.xyz);"
+                + " iris_TexId = uvec2(irisExtra.z | (irisExtra.w << 8u), irisExtra.y);"
                 + " _vert_color = iris_color * iris_ColorModulator;"
                 + " }"
         );

@@ -926,7 +926,7 @@ public final class FlybyRunner {
             return request.parkedFeetY();
         }
 
-        final double feetY = floor + FlybyTerrain.HOVER_BLOCKS;
+        final double feetY = floor + SystemProperties.FLYBY_HOVER;
         LOGGER.info("Flyby terrain: route floor {} within {} blocks of the path, flight feet Y {}", floor, FlybyTerrain.CORRIDOR_RADIUS, feetY);
         if (Tracy.ENABLED) Tracy.message("flyby terrain floor=" + floor + " radius=" + FlybyTerrain.CORRIDOR_RADIUS + " feetY=" + feetY);
         return feetY;

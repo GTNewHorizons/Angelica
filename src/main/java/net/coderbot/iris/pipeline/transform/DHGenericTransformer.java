@@ -23,6 +23,11 @@ public class DHGenericTransformer {
             replaceGlMultiTexCoordBounded(transformer, 4, 7);
         }
 
+        if (parameters.type == ShaderType.FRAGMENT) {
+            transformer.injectFunction("vec4 dh_sampleTexture() { return vec4(1.0); }");
+            transformer.injectFunction("bool dh_hasTexture() { return false; }");
+        }
+
         transformer.rename("gl_Color", "_vert_color");
 
         if (parameters.type == ShaderType.VERTEX) {

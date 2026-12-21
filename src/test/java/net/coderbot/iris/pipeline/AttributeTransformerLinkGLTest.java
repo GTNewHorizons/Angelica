@@ -9,6 +9,7 @@ import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.glsm.texture.TextureType;
 import com.gtnewhorizons.angelica.rendering.celeritas.iris.IrisExtendedChunkVertexType;
 import com.gtnewhorizons.angelica.rendering.celeritas.iris.IrisQuadRelativeChunkVertexType;
+import it.unimi.dsi.fastutil.objects.Object2ObjectMaps;
 import net.coderbot.iris.gbuffer_overrides.matching.InputAvailability;
 import net.coderbot.iris.gl.program.ProgramSamplers;
 import net.coderbot.iris.gl.sampler.SamplerLimits;
@@ -109,6 +110,23 @@ class AttributeTransformerLinkGLTest {
         }
         """;
 
+    private static final String DH_VERTEX = """
+        #version 120
+        varying vec4 color;
+        void main() {
+            gl_Position = ftransform();
+            color = gl_Color;
+        }
+        """;
+
+    private static final String DH_TEXTURE_FRAGMENT = """
+        #version 120
+        varying vec4 color;
+        void main() {
+            gl_FragData[0] = dh_hasTexture() ? dh_sampleTexture() * color : color;
+        }
+        """;
+
     private static int previousMaxGlslVersion;
 
     @BeforeAll
@@ -168,6 +186,23 @@ class AttributeTransformerLinkGLTest {
         } finally {
             GLSMPrograms.glDeleteProgram(program);
         }
+    }
+
+    @Test
+    void dhTerrainTextureHooksLink() {
+        final Map<PatchShaderType, String> result = TransformPatcher.patchDHTerrain("dh_terrain_test", DH_VERTEX, null, null, null, DH_TEXTURE_FRAGMENT, Object2ObjectMaps.emptyMap());
+        final int program = link("dhTerrainTextures", result);
+        try {
+            assertNotEquals(-1, GLSMPrograms.glGetUniformLocation(program, "dhBlockAtlas"), () -> result.get(PatchShaderType.FRAGMENT));
+        } finally {
+            GLSMPrograms.glDeleteProgram(program);
+        }
+    }
+
+    @Test
+    void dhGenericTextureStubsLink() {
+        final Map<PatchShaderType, String> result = TransformPatcher.patchDHGeneric("dh_generic_test", DH_VERTEX, null, null, null, DH_TEXTURE_FRAGMENT, Object2ObjectMaps.emptyMap());
+        GLSMPrograms.glDeleteProgram(link("dhGenericTextures", result));
     }
 
     static Stream<Arguments> terrainFetchModes() {

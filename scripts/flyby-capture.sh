@@ -13,6 +13,7 @@
 #            -Dangelica.flyby.dimension=<id> moves the player there first (1 = End), after world saving is off.
 #            -Dangelica.flyby.biome=<name> pins the origin to the 44x44-block area of that biome nearest to 0,0 (BiomeGenBase.biomeName), searched in the target dimension.
 #            -Dangelica.flyby.freeze=false lets time run from timeOfDay and lets scene commands change the weather (default true).
+#            -Dangelica.flyby.hover=<blocks> flies that high above the route floor (default 2).
 #            -Dangelica.flyby.survival=true runs the flight in survival with flying and no damage, restoring the original game mode afterwards.
 #            -PclientJvmVendor=adoptium (macOS) picks the JVM vendor for runClient17/21/25.
 #
