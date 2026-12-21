@@ -20,6 +20,7 @@ import net.coderbot.iris.gui.element.widget.IrisImageButton;
 import net.coderbot.iris.gui.element.widget.SliderElementWidget;
 import net.coderbot.iris.screenshot.ShaderSettingsScreenshots;
 import net.coderbot.iris.shaderpack.ShaderPack;
+import net.irisshaders.iris.api.v0.IrisApi;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiConfirmOpenLink;
@@ -742,8 +743,12 @@ public class ShaderPackScreen extends GuiScreen implements HudHideable {
 
     public void applyChanges() {
         final ShaderPackEntry entry = this.shaderPackList.getSelected();
+        final boolean enabled = this.shaderPackList.getTopButtonRow().shadersEnabled;
 
-        if (entry == null) return;
+        if (entry == null) {
+            if (enabled != Iris.getIrisConfig().areShadersEnabled()) IrisApi.getInstance().getConfig().setShadersEnabledAndApply(enabled);
+            return;
+        }
 
         this.shaderPackList.setApplied(entry);
 
@@ -756,7 +761,7 @@ public class ShaderPackScreen extends GuiScreen implements HudHideable {
             this.navigation = null;
         }
 
-        Iris.applySelection(name, this.shaderPackList.getTopButtonRow().shadersEnabled);
+        Iris.applySelection(name, enabled);
 
         refreshForChangedPack();
     }

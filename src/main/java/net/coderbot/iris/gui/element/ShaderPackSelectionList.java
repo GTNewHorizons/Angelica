@@ -213,6 +213,10 @@ public class ShaderPackSelectionList extends IrisGuiSlot {
         return -1;
     }
 
+    public int topButtonRowIndex() {
+        return this.entries.indexOf(this.topButtonRow);
+    }
+
     public void select(String name) {
         final int index = indexOf(name);
         if (index >= 0) setSelected((ShaderPackEntry) this.entries.get(index));
