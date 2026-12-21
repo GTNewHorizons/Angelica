@@ -637,7 +637,10 @@ public final class PipelineApplier {
         storageTextureBinder.bindStorageTextures(rp, st, applyCb);
         storageBufferBinder.bindStorageBuffers(rp, st, applyCb);
 
-        if (st.boundProgram != 0) pushUniforms(rp, st, f);
+        if (st.boundProgram != 0) {
+            syncBufferTextureComponents(st);
+            pushUniforms(rp, st, f);
+        }
 
         if (SystemProperties.SDL_ENCODER_ASSERTIONS && f.renderPassGeneration != rpGeneration) {
             final String msg = "render pass ended during applyPipelineAndState (generation " + rpGeneration + " -> " + f.renderPassGeneration + "); the captured pass handle is dead";
@@ -646,6 +649,31 @@ public final class PipelineApplier {
         }
 
         return true;
+    }
+
+    public void syncBufferTextureComponents(ContextState st) {
+        final ShaderManager.ProgramObject prog = st.boundProgramObj;
+        if (prog == null || prog.vertexBufferTextureComponentSlots.length + prog.fragmentBufferTextureComponentSlots.length == 0) return;
+        final UniformStaging us = st.uniformStaging(prog);
+        if (us.bufferTextureComponentsGen == st.ssboBindGen) return;
+        us.bufferTextureComponentsGen = st.ssboBindGen;
+        syncBufferTextureComponents(st, us, prog.vertexBufferTextureUnits, prog.vertexBufferTextureComponentSlots);
+        syncBufferTextureComponents(st, us, prog.fragmentBufferTextureUnits, prog.fragmentBufferTextureComponentSlots);
+    }
+
+    private void syncBufferTextureComponents(ContextState st, UniformStaging us, int[] units, int[] slots) {
+        for (int k = 0; k < slots.length; k++) {
+            if (slots[k] >= 0) putUintIfChanged(st, us, slots[k], resourceManager.getTextureBufferComponents(StorageBufferBinder.bufferTexture(st, units, k)));
+        }
+    }
+
+    public void putUintIfChanged(ContextState st, UniformStaging us, int slot, int bits) {
+        final float[] existing = us.uniformDataBySlot[slot];
+        if (existing != null && existing.length == 1 && Float.floatToRawIntBits(existing[0]) == bits) return;
+        final float[] value = reuseOrAlloc(st, slot, 1);
+        if (value == null) return;
+        value[0] = Float.intBitsToFloat(bits);
+        putUniform(st, slot, value);
     }
 
     public void pushUniforms(long renderPass, ContextState st) {

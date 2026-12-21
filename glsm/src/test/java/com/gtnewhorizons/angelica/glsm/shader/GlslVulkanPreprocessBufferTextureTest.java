@@ -34,13 +34,17 @@ class GlslVulkanPreprocessBufferTextureTest {
                 #version 330 core
                 uniform usamplerBuffer a, b;
                 out vec4 color;
-                void main() { color = vec4(texelFetch(a, 0).r + texelFetch(b, 1).r); }
+                void main() { color = vec4(texelFetch(a, 0).r + texelFetch(b, int(texelFetch(a, 0).r)).r); }
                 """, """
                 #version 330 core
                 layout(std430, binding = 32) readonly buffer _AngelicaTbo_0_a { uint _angelica_tbo_a[]; };
+                uniform uint _angelica_tbocomp_a;
+                uvec4 _angelica_tbofetch_a(int _angelica_i) { uint _angelica_c = max(_angelica_tbocomp_a, 1u); uint _angelica_b = uint(_angelica_i) * _angelica_c; return uvec4(_angelica_tbo_a[_angelica_b], _angelica_c > 1u ? _angelica_tbo_a[_angelica_b + 1u] : 0u, _angelica_c > 2u ? _angelica_tbo_a[_angelica_b + 2u] : 0u, _angelica_c > 3u ? _angelica_tbo_a[_angelica_b + 3u] : 1u); }
                 layout(std430, binding = 33) readonly buffer _AngelicaTbo_1_b { uint _angelica_tbo_b[]; };
+                uniform uint _angelica_tbocomp_b;
+                uvec4 _angelica_tbofetch_b(int _angelica_i) { uint _angelica_c = max(_angelica_tbocomp_b, 1u); uint _angelica_b = uint(_angelica_i) * _angelica_c; return uvec4(_angelica_tbo_b[_angelica_b], _angelica_c > 1u ? _angelica_tbo_b[_angelica_b + 1u] : 0u, _angelica_c > 2u ? _angelica_tbo_b[_angelica_b + 2u] : 0u, _angelica_c > 3u ? _angelica_tbo_b[_angelica_b + 3u] : 1u); }
                 out vec4 color;
-                void main() { color = vec4(uvec4(_angelica_tbo_a[0], 0u, 0u, 1u).r + uvec4(_angelica_tbo_b[1], 0u, 0u, 1u).r); }
+                void main() { color = vec4(_angelica_tbofetch_a(0).r + _angelica_tbofetch_b(int(_angelica_tbofetch_a(0).r)).r); }
                 """));
     }
 

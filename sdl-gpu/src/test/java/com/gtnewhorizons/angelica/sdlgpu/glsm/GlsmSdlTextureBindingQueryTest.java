@@ -100,27 +100,32 @@ class GlsmSdlTextureBindingQueryTest {
     }
 
     @Test
-    void bufferTextureAttachesOnlyBuffersAllocatedForShaderReads() {
+    void bufferTextureAttachesBuffersOfEveryTargetButUniformShadows() {
         GLSMTextures.glActiveTexture(GL13.GL_TEXTURE4);
         final int tbo = GLSMTextures.glGenTextures();
         final int attached = GLSMBuffers.glGenBuffers();
-        final int[] rejectedTargets = { GL15.GL_ARRAY_BUFFER, GL31.GL_COPY_WRITE_BUFFER, GL40.GL_DRAW_INDIRECT_BUFFER, GL31.GL_UNIFORM_BUFFER };
-        final int[] rejected = new int[rejectedTargets.length];
+        final int[] otherTargets = { GL15.GL_ARRAY_BUFFER, GL31.GL_COPY_WRITE_BUFFER, GL40.GL_DRAW_INDIRECT_BUFFER };
+        final int[] others = new int[otherTargets.length];
+        final int uniform = GLSMBuffers.glGenBuffers();
         try {
             GLSMBuffers.glBindBuffer(GL31.GL_TEXTURE_BUFFER, attached);
             GLSMBuffers.glBufferData(GL31.GL_TEXTURE_BUFFER, 64L, GL15.GL_STATIC_DRAW);
-            for (int i = 0; i < rejected.length; i++) {
-                rejected[i] = GLSMBuffers.glGenBuffers();
-                GLSMBuffers.glBindBuffer(rejectedTargets[i], rejected[i]);
-                GLSMBuffers.glBufferData(rejectedTargets[i], 64L, GL15.GL_STATIC_DRAW);
+            for (int i = 0; i < others.length; i++) {
+                others[i] = GLSMBuffers.glGenBuffers();
+                GLSMBuffers.glBindBuffer(otherTargets[i], others[i]);
+                GLSMBuffers.glBufferData(otherTargets[i], 64L, GL15.GL_STATIC_DRAW);
             }
+            GLSMBuffers.glBindBuffer(GL31.GL_UNIFORM_BUFFER, uniform);
+            GLSMBuffers.glBufferData(GL31.GL_UNIFORM_BUFFER, 64L, GL15.GL_STATIC_DRAW);
             GLSMTextures.glBindTexture(GL31.GL_TEXTURE_BUFFER, tbo);
 
-            GLSMTextures.glTexBuffer(GL31.GL_TEXTURE_BUFFER, GL30.GL_R32UI, attached);
-            for (int buffer : rejected) {
-                final UnsupportedOperationException e = assertThrows(UnsupportedOperationException.class, () -> GLSMTextures.glTexBuffer(GL31.GL_TEXTURE_BUFFER, GL30.GL_R32UI, buffer));
-                assertTrue(e.getMessage().contains("allocate it through GL_TEXTURE_BUFFER"), e.getMessage());
+            for (int i = 0; i < others.length; i++) {
+                GLSMTextures.glTexBuffer(GL31.GL_TEXTURE_BUFFER, GL30.GL_R32UI, others[i]);
+                assertAttached(others[i], 64, otherTargets[i]);
             }
+            GLSMTextures.glTexBuffer(GL31.GL_TEXTURE_BUFFER, GL30.GL_R32UI, attached);
+            final UnsupportedOperationException e = assertThrows(UnsupportedOperationException.class, () -> GLSMTextures.glTexBuffer(GL31.GL_TEXTURE_BUFFER, GL30.GL_R32UI, uniform));
+            assertTrue(e.getMessage().contains("allocate it through GL_TEXTURE_BUFFER"), e.getMessage());
             assertThrows(UnsupportedOperationException.class, () -> GLSMTextures.glTexBuffer(GL31.GL_TEXTURE_BUFFER, GL11.GL_RGBA8, attached));
             assertEquals(attached, RENDER_BACKEND.getTexLevelParameteri(GL31.GL_TEXTURE_BUFFER, 0, GL31.GL_TEXTURE_BUFFER_DATA_STORE_BINDING), "a rejected buffer must not displace the attached one");
 
@@ -150,10 +155,12 @@ class GlsmSdlTextureBindingQueryTest {
             GLSMTextures.glDeleteTextures(tbo);
             GLSMBuffers.glBindBuffer(GL31.GL_TEXTURE_BUFFER, 0);
             GLSMBuffers.glDeleteBuffers(attached);
-            for (int i = 0; i < rejected.length; i++) {
-                GLSMBuffers.glBindBuffer(rejectedTargets[i], 0);
-                GLSMBuffers.glDeleteBuffers(rejected[i]);
+            for (int i = 0; i < others.length; i++) {
+                GLSMBuffers.glBindBuffer(otherTargets[i], 0);
+                GLSMBuffers.glDeleteBuffers(others[i]);
             }
+            GLSMBuffers.glBindBuffer(GL31.GL_UNIFORM_BUFFER, 0);
+            GLSMBuffers.glDeleteBuffers(uniform);
         }
     }
 
@@ -239,6 +246,36 @@ class GlsmSdlTextureBindingQueryTest {
             } finally {
                 GLSMPrograms.glDeleteProgram(program);
             }
+        }
+    }
+
+    @Test
+    void bufferTextureQueriesAnswerTheAttachedFormat() {
+        GLSMTextures.glActiveTexture(GL13.GL_TEXTURE4);
+        final int tbo = GLSMTextures.glGenTextures();
+        final int buffer = GLSMBuffers.glGenBuffers();
+        try {
+            GLSMBuffers.glBindBuffer(GL31.GL_TEXTURE_BUFFER, buffer);
+            GLSMBuffers.glBufferData(GL31.GL_TEXTURE_BUFFER, 64L, GL15.GL_STATIC_DRAW);
+            GLSMTextures.glBindTexture(GL31.GL_TEXTURE_BUFFER, tbo);
+
+            GLSMTextures.glTexBuffer(GL31.GL_TEXTURE_BUFFER, GL30.GL_RGBA32UI, buffer);
+            assertEquals(GL30.GL_RGBA32UI, RENDER_BACKEND.getTexLevelParameteri(GL31.GL_TEXTURE_BUFFER, 0, GL11.GL_TEXTURE_INTERNAL_FORMAT), "backend internal format");
+            assertEquals(4, RENDER_BACKEND.getTexLevelParameteri(GL31.GL_TEXTURE_BUFFER, 0, GL11.GL_TEXTURE_WIDTH), "16-byte texels");
+
+            GLSMTextures.glTexBuffer(GL31.GL_TEXTURE_BUFFER, GL30.GL_RG32UI, buffer);
+            assertEquals(GL30.GL_RG32UI, RENDER_BACKEND.getTexLevelParameteri(GL31.GL_TEXTURE_BUFFER, 0, GL11.GL_TEXTURE_INTERNAL_FORMAT), "a re-attach replaces the format");
+            assertEquals(8, RENDER_BACKEND.getTexLevelParameteri(GL31.GL_TEXTURE_BUFFER, 0, GL11.GL_TEXTURE_WIDTH), "8-byte texels");
+
+            final UnsupportedOperationException e = assertThrows(UnsupportedOperationException.class, () -> RENDER_BACKEND.texBuffer(GL31.GL_TEXTURE_BUFFER, GL30.GL_RGBA32F, buffer));
+            assertTrue(e.getMessage().contains("GL_RGBA32UI"), e.getMessage());
+            assertEquals(GL30.GL_RG32UI, RENDER_BACKEND.getTexLevelParameteri(GL31.GL_TEXTURE_BUFFER, 0, GL11.GL_TEXTURE_INTERNAL_FORMAT), "a rejected format keeps the attachment");
+        } finally {
+            GLSMTextures.glBindTexture(GL31.GL_TEXTURE_BUFFER, 0);
+            GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
+            GLSMTextures.glDeleteTextures(tbo);
+            GLSMBuffers.glBindBuffer(GL31.GL_TEXTURE_BUFFER, 0);
+            GLSMBuffers.glDeleteBuffers(buffer);
         }
     }
 

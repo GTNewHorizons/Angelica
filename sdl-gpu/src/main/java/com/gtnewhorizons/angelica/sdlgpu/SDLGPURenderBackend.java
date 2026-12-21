@@ -21,6 +21,7 @@ import com.gtnewhorizons.angelica.glsm.backend.VSyncMode;
 import com.gtnewhorizons.angelica.glsm.backend.RenderBackend;
 import com.gtnewhorizons.angelica.glsm.backend.ScreenCapture;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMConfig;
+import com.gtnewhorizons.angelica.glsm.shader.GlslVulkanPreprocess;
 import com.gtnewhorizons.angelica.glsm.texture.TextureInfo;
 import com.gtnewhorizons.angelica.glsm.texture.TextureInfoCache;
 import com.gtnewhorizons.angelica.glsm.texture.TextureStaging;
@@ -1404,7 +1405,9 @@ public class SDLGPURenderBackend extends RenderBackend {
     @Override public void drawBuffer(int mode) { /* render target config */ }
 
     @Override public void dispatchCompute(int numGroupsX, int numGroupsY, int numGroupsZ) {
-        computeBinder.executeComputeDispatch(s(), numGroupsX, numGroupsY, numGroupsZ, 0L, false);
+        final ContextState st = s();
+        pipelineApplier.syncBufferTextureComponents(st);
+        computeBinder.executeComputeDispatch(st, numGroupsX, numGroupsY, numGroupsZ, 0L, false);
     }
 
     @Override public void dispatchComputeIndirect(long offset) {
@@ -1413,6 +1416,7 @@ public class SDLGPURenderBackend extends RenderBackend {
         final long indirectHandle = resourceManager.getBufferHandle(indirectGlId);
         if (indirectHandle == 0) return;
         final ContextState st = s();
+        pipelineApplier.syncBufferTextureComponents(st);
         computeBinder.executeComputeDispatch(st, 0, 0, 0, indirectHandle, true, (int) offset);
         st.frameUses.add(indirectHandle);
     }
@@ -1853,11 +1857,12 @@ public class SDLGPURenderBackend extends RenderBackend {
         final ContextState cs = s();
         if (isProxyTarget(target)) return cs.proxyTexture.levelParameter(target, level, pname);
         if (target == GL31.GL_TEXTURE_BUFFER) {
-            final int store = resourceManager.getTextureBufferStore(cs.boundBufferTextures[cs.activeTextureUnit]);
+            final int texture = cs.boundBufferTextures[cs.activeTextureUnit];
+            final int store = resourceManager.getTextureBufferStore(texture);
             return switch (pname) {
                 case GL31.GL_TEXTURE_BUFFER_DATA_STORE_BINDING -> store;
-                case GL11.GL_TEXTURE_INTERNAL_FORMAT -> store != 0 ? GL30.GL_R32UI : GL30.GL_R8;
-                case GL11.GL_TEXTURE_WIDTH -> store != 0 ? (int) (Math.min(resourceManager.getTextureStoreSize(store), device.storageBufferLimit()) / Integer.BYTES) : 0;
+                case GL11.GL_TEXTURE_INTERNAL_FORMAT -> store != 0 ? resourceManager.getTextureBufferFormat(texture) : GL30.GL_R8;
+                case GL11.GL_TEXTURE_WIDTH -> store != 0 ? (int) (Math.min(resourceManager.getTextureStoreSize(store), device.storageBufferLimit()) / ((long) Integer.BYTES * resourceManager.getTextureBufferComponents(texture))) : 0;
                 case GL11.GL_TEXTURE_HEIGHT -> store != 0 ? 1 : 0;
                 case GL43.GL_TEXTURE_BUFFER_SIZE -> store != 0 ? (int) resourceManager.getTextureStoreSize(store) : 0;
                 case GL43.GL_TEXTURE_BUFFER_OFFSET -> 0;
@@ -2698,6 +2703,7 @@ public class SDLGPURenderBackend extends RenderBackend {
         final ArrayList<UniformEntry> result = new ArrayList<>(prog.nameToLocation.size());
         for (Map.Entry<String, Integer> e : prog.nameToLocation.entrySet()) {
             final String name = e.getKey();
+            if (name.startsWith(GlslVulkanPreprocess.BUFFER_TEXTURE_COMPONENTS_PREFIX)) continue;
             final int loc = e.getValue();
             int glType;
             int arrayLen = 1;
@@ -2774,10 +2780,13 @@ public class SDLGPURenderBackend extends RenderBackend {
         return getAttribLocation(program, MemoryUtil.memASCII(name));
     }
     @Override public int getUniformLocation(int program, CharSequence name) {
-        return shaderManager.getUniformLocation(program, name.toString());
+        return applicationUniformLocation(program, name.toString());
     }
     @Override public int getUniformLocation(int program, ByteBuffer name) {
-        return shaderManager.getUniformLocation(program, MemoryUtil.memASCII(name));
+        return applicationUniformLocation(program, MemoryUtil.memASCII(name));
+    }
+    private int applicationUniformLocation(int program, String name) {
+        return name.startsWith(GlslVulkanPreprocess.BUFFER_TEXTURE_COMPONENTS_PREFIX) ? -1 : shaderManager.getUniformLocation(program, name);
     }
     @Override public void getUniformfv(int program, int location, FloatBuffer params) {
         final Readback rb = readback(program, location);
@@ -4014,18 +4023,53 @@ public class SDLGPURenderBackend extends RenderBackend {
     @Override public void texBuffer(int target, int internalFormat, int buffer) {
         final ContextState st = s();
         if (target != GL31.GL_TEXTURE_BUFFER || st.boundBufferTextures[st.activeTextureUnit] == 0) return;
-        if (internalFormat != GL30.GL_R32UI) {
-            throw new UnsupportedOperationException("glTexBuffer internal format 0x" + Integer.toHexString(internalFormat) + ": SDL GPU emulates buffer textures as uint storage buffers, so only GL_R32UI is supported");
-        }
-        if (resourceManager.getBufferHandle(buffer) != 0 && (resourceManager.getBufferUsage(buffer) & SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ) == 0) {
-            throw new UnsupportedOperationException("glTexBuffer: the storage of buffer " + buffer + " is allocated through another target, so SDL GPU cannot bind it as the storage buffer that emulates a buffer texture; allocate it through GL_TEXTURE_BUFFER");
+        if (ResourceManager.bufferTextureComponents(internalFormat) == 0) {
+            throw new UnsupportedOperationException("glTexBuffer internal format 0x" + Integer.toHexString(internalFormat) + ": SDL GPU emulates buffer textures as uint storage buffers, so only GL_R32UI, GL_RG32UI, GL_RGB32UI and GL_RGBA32UI are supported");
         }
         if (resourceManager.getUboShadow(buffer) != null) {
             throw new UnsupportedOperationException("glTexBuffer: the storage of buffer " + buffer + " is allocated through GL_UNIFORM_BUFFER, and SDL GPU keeps uniform buffer contents on the CPU where texelFetch cannot read them; allocate it through GL_TEXTURE_BUFFER");
         }
-        resourceManager.setTextureBufferStore(st.boundBufferTextures[st.activeTextureUnit], buffer);
+        if (buffer != 0) addStorageReadUsage(st, buffer);
+        final int texture = st.boundBufferTextures[st.activeTextureUnit];
+        if (resourceManager.getTextureBufferStore(texture) != buffer || resourceManager.getTextureBufferFormat(texture) != internalFormat) {
+            resourceManager.setTextureBufferStore(texture, buffer, internalFormat);
+        }
         st.ssboBindGen++;
     }
+    private void addStorageReadUsage(ContextState st, int glId) {
+        final int storageRead = FormatMap.mapBufferUsage(GL31.GL_TEXTURE_BUFFER);
+        if (resourceManager.hasStickyBufferUsage(glId, storageRead)) return;
+        drainMappedWrites(st, glId);
+        final ResourceManager.ReplacedStore replaced = resourceManager.addStickyBufferUsage(glId, storageRead);
+        if (replaced == null) return;
+        copyReplacedStore(st, replaced);
+        rebindReplacedStore(st, glId);
+    }
+
+    private void copyReplacedStore(ContextState st, ResourceManager.ReplacedStore replaced) {
+        final long from = replaced.oldHandle();
+        final long to = replaced.newHandle();
+        if (st.arenaWrites.remove(from)) resourceManager.flushUploadArena();
+        if (replaced.size() <= 0) return;
+        if (st.frameUses.contains(from) && frameManager.getCommandBuffer() != 0) {
+            final long cp = frameManager.ensureCopyPass();
+            if (cp != 0) {
+                try (var stack = MemoryStack.stackPush()) {
+                    final SDL_GPUBufferLocation src = SDL_GPUBufferLocation.calloc(stack).buffer(from).offset(0);
+                    final SDL_GPUBufferLocation dst = SDL_GPUBufferLocation.calloc(stack).buffer(to).offset(0);
+                    SDL_CopyGPUBufferToBuffer(cp, src, dst, (int) replaced.size(), false);
+                }
+                st.frameUses.add(from);
+                st.frameUses.add(to);
+                return;
+            }
+        }
+        noteTransferUse(st, from);
+        noteTransferUse(st, to);
+        enqueueUpload(TransferThread.GpuCopyUpload.acquire(from, to, 0, 0, replaced.size(), TransferThread.nextSeq()));
+        wakeTransferThread();
+    }
+
     @Override public void texBufferRange(int target, int internalformat, int buffer, long offset, long size) {
         if (buffer != 0 && (offset != 0 || size != resourceManager.getBufferSize(buffer))) {
             throw new UnsupportedOperationException("glTexBufferRange offset " + offset + " size " + size + " of buffer " + buffer + " (" + resourceManager.getBufferSize(buffer) + " bytes): SDL GPU binds storage buffers whole, so only the full buffer can be attached");
@@ -4806,6 +4850,7 @@ public class SDLGPURenderBackend extends RenderBackend {
         voxLocVertexTotal = shaderManager.getUniformLocation(program, "_vg_vertexTotal");
         voxLocInvocationBase = shaderManager.getUniformLocation(program, "_vg_invocationBase");
         voxLocRegionOffset = shaderManager.getUniformLocation(program, "u_RegionOffset");
+        pipelineApplier.syncBufferTextureComponents(st);
         return voxelizationDispatcher.beginBatch(st);
     }
 
@@ -4813,6 +4858,7 @@ public class SDLGPURenderBackend extends RenderBackend {
         final ContextState st = s();
         if (voxLocRegionOffset >= 0) GLSMPrograms.glUniform3f(voxLocRegionOffset, x, y, z);
         if (rebindVertexBuffer) voxelizationDispatcher.rebindVertexBuffer(st, pass);
+        pipelineApplier.syncBufferTextureComponents(st);
         voxelizationDispatcher.dispatchRegion(pass, voxLocRangeBase, voxLocRangeCount, voxLocVertexTotal, voxLocInvocationBase, rangeBase, rangeCount, vertexTotal, st);
     }
 

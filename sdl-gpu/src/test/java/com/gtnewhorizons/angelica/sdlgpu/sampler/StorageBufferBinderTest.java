@@ -8,6 +8,7 @@ import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
 import com.gtnewhorizons.angelica.sdlgpu.resource.ResourceManager;
 import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager;
 import org.junit.jupiter.api.Test;
+import org.lwjgl.opengl.GL30;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -50,7 +51,7 @@ class StorageBufferBinderTest {
         final int buffer = 77;
         final int unit = 15;
         final ResourceManager resources = SdlTestRig.resourceManager();
-        resources.setTextureBufferStore(texture, buffer);
+        resources.setTextureBufferStore(texture, buffer, GL30.GL_R32UI);
 
         final ShaderManager.ProgramObject prog = new ShaderManager.ProgramObject();
         prog.applyBufferTextures(List.of("u_Other", "u_VertexData"), List.of());

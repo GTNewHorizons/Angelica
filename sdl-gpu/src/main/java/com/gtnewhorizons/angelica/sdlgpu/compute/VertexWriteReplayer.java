@@ -64,6 +64,7 @@ public final class VertexWriteReplayer {
         IntSupplier[] samplerObjects;
         int[] packStorageSlots;
         int[] packStorageGraphicsBufferTextures;
+        int[] packStorageComponentSlots;
         int[] packRwStorageSlots;
         int[] uniformBlockIndices;
         int uniformBlockCount;
@@ -98,7 +99,7 @@ public final class VertexWriteReplayer {
             final List<String> samplerNames = new ArrayList<>();
             for (int target = 0; target < replay.uniformSlotCount; target++) {
                 final String name = replay.locationName[target];
-                if (name == null || name.startsWith("_vg_")) continue;
+                if (name == null || name.startsWith("_vg_") || name.startsWith(GlslVulkanPreprocess.BUFFER_TEXTURE_COMPONENTS_PREFIX)) continue;
                 if (replay.locationKind[target] == ShaderManager.ProgramObject.LOCATION_KIND_SAMPLER) {
                     samplerNames.add(name);
                     continue;
@@ -121,9 +122,12 @@ public final class VertexWriteReplayer {
             }
             packStorageSlots = storage.toIntArray();
             packStorageGraphicsBufferTextures = new int[packStorageSlots.length];
+            packStorageComponentSlots = new int[packStorageSlots.length];
             for (int i = 0; i < packStorageSlots.length; i++) {
                 final int k = packStorageSlots[i] - GlslVulkanPreprocess.TBO_SLOT_BASE;
-                packStorageGraphicsBufferTextures[i] = k >= 0 && k < replay.fragmentBufferTextureNames.size() ? graphics.vertexBufferTextureNames.indexOf(replay.fragmentBufferTextureNames.get(k)) : -1;
+                final boolean bufferTexture = k >= 0 && k < replay.fragmentBufferTextureNames.size();
+                packStorageGraphicsBufferTextures[i] = bufferTexture ? graphics.vertexBufferTextureNames.indexOf(replay.fragmentBufferTextureNames.get(k)) : -1;
+                packStorageComponentSlots[i] = bufferTexture && k < replay.fragmentBufferTextureComponentSlots.length ? replay.fragmentBufferTextureComponentSlots[k] : -1;
             }
             packRwStorageSlots = replay.computeBindingMap.rwSsboGlSlots().clone();
             final IntArrayList blocks = new IntArrayList();
@@ -201,6 +205,7 @@ public final class VertexWriteReplayer {
         long[] samplerHandles = new long[0];
         int[] imageTextures = new int[0];
         long[] packStorage = new long[0];
+        int[] packStorageComponents = new int[0];
         long[] packRwStorage = new long[0];
         ByteBuffer[] uniformBlocks = new ByteBuffer[0];
         int first, count, instances, baseVertex, indexSize, indexOffset, indexCount;
@@ -319,7 +324,10 @@ public final class VertexWriteReplayer {
         }
         if (c.imageTextures.length != images.length) c.imageTextures = new int[images.length];
         for (int i = 0; i < images.length; i++) c.imageTextures[i] = images[i].getAsInt();
-        if (c.packStorage.length != replay.packStorageSlots.length) c.packStorage = new long[replay.packStorageSlots.length];
+        if (c.packStorage.length != replay.packStorageSlots.length) {
+            c.packStorage = new long[replay.packStorageSlots.length];
+            c.packStorageComponents = new int[replay.packStorageSlots.length];
+        }
         for (int i = 0; i < replay.packStorageSlots.length; i++) {
             final int slot = replay.packStorageSlots[i];
             final int graphicsK = replay.packStorageGraphicsBufferTextures[i];
@@ -327,6 +335,11 @@ public final class VertexWriteReplayer {
                 ? StorageBufferBinder.bufferTextureStore(resourceManager, st, graphics.vertexBufferTextureUnits, graphicsK)
                 : StorageBufferBinder.glBufferForSlot(resourceManager, st, twin.fragmentBufferTextureUnits, slot));
             st.frameUses.add(c.packStorage[i]);
+            if (replay.packStorageComponentSlots[i] >= 0) {
+                c.packStorageComponents[i] = resourceManager.getTextureBufferComponents(graphicsK >= 0
+                    ? StorageBufferBinder.bufferTexture(st, graphics.vertexBufferTextureUnits, graphicsK)
+                    : StorageBufferBinder.bufferTexture(st, twin.fragmentBufferTextureUnits, slot - GlslVulkanPreprocess.TBO_SLOT_BASE));
+            }
         }
         if (c.packRwStorage.length != replay.packRwStorageSlots.length) c.packRwStorage = new long[replay.packRwStorageSlots.length];
         for (int i = 0; i < replay.packRwStorageSlots.length; i++) {
@@ -609,6 +622,7 @@ public final class VertexWriteReplayer {
         final boolean bound = computeBinder.bindRoStorageBufferHandles(pass, st, handlesByGlSlot);
 
         applyUniforms(st, replay);
+        applyBufferTextureComponents(st, replay, c);
         if (!bound) return;
 
         final int inputs = replay.inputLocations.length;
@@ -620,6 +634,13 @@ public final class VertexWriteReplayer {
         computeBinder.setUniformBlockOverrides(c.uniformBlocks);
 
         InvocationDispatch.dispatch(computeBinder, st, pass, (long) c.count * c.instances, replay.locInvocationBase, invocationBaseWriter);
+    }
+
+    private void applyBufferTextureComponents(ContextState st, Replay replay, Capture c) {
+        for (int i = 0; i < replay.packStorageComponentSlots.length; i++) {
+            final int slot = replay.packStorageComponentSlots[i];
+            if (slot >= 0) pipelineApplier.putUintIfChanged(st, st.uniformStaging(st.boundProgramObj), slot, c.packStorageComponents[i]);
+        }
     }
 
     private void putFloats(ContextState st, int location, float[] source, int len) {

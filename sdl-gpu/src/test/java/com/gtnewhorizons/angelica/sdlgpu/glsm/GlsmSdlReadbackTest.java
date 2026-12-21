@@ -14,8 +14,10 @@ import com.gtnewhorizons.angelica.glsm.backend.VertexWriteReplaySetup;
 import com.gtnewhorizons.angelica.glsm.backend.ScreenCapture;
 import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
 import com.gtnewhorizons.angelica.sdlgpu.frame.FenceTracker;
+import com.gtnewhorizons.angelica.sdlgpu.resource.FormatMap;
 import com.gtnewhorizons.angelica.sdlgpu.resource.ReadbackShadows;
 import com.gtnewhorizons.angelica.sdlgpu.resource.SdlReflect;
+import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import org.junit.jupiter.api.Tag;
@@ -28,6 +30,7 @@ import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL31;
 import org.lwjgl.opengl.GL32;
@@ -37,6 +40,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.IntBuffer;
 import java.nio.ShortBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.function.IntSupplier;
 import java.util.concurrent.locks.LockSupport;
 
@@ -307,6 +311,164 @@ class GlsmSdlReadbackTest {
         }
     }
 
+    private static final int[] TEXEL_WORDS = { 0xFF102030, 0xFF405060, 0xFF708090, 0xFFA0B0C0, 0xFF112233, 0xFF445566, 0xFF778899, 0xFFAABBCC };
+
+    private static final String TEXELS_FROM_VERTEX = """
+        #version 330 core
+        uniform usamplerBuffer u_Records;
+        flat out uvec4 v_Texel0;
+        flat out uvec4 v_Texel1;
+        void main() {
+            v_Texel0 = texelFetch(u_Records, 0);
+            v_Texel1 = texelFetch(u_Records, 1);
+            vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+            gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+        }
+        """;
+
+    private static final String TEXEL_COLUMNS = """
+        #version 330 core
+        flat in uvec4 v_Texel0;
+        flat in uvec4 v_Texel1;
+        out vec4 fragColor;
+        void main() {
+            int column = int(gl_FragCoord.x) / 8;
+            fragColor = unpackUnorm4x8((column < 4 ? v_Texel0 : v_Texel1)[column % 4]);
+        }
+        """;
+
+    private static final String TEXELS_FROM_FRAGMENT = """
+        #version 330 core
+        uniform usamplerBuffer u_Records;
+        out vec4 fragColor;
+        void main() {
+            int column = int(gl_FragCoord.x) / 8;
+            fragColor = unpackUnorm4x8(texelFetch(u_Records, column / 4)[column % 4]);
+        }
+        """;
+
+    private static final String COMPUTE_TEXELS = """
+        #version 430 core
+        layout(local_size_x = 1) in;
+        uniform usamplerBuffer u_Records;
+        layout(std430, binding = 2) buffer Out { uvec4 texels[2]; };
+        void main() {
+            texels[0] = texelFetch(u_Records, 0);
+            texels[1] = texelFetch(u_Records, 1);
+        }
+        """;
+
+    private static int texelFormat(String name) {
+        return switch (name) {
+            case "R32UI" -> GL30.GL_R32UI;
+            case "RG32UI" -> GL30.GL_RG32UI;
+            case "RGB32UI" -> GL30.GL_RGB32UI;
+            case "RGBA32UI" -> GL30.GL_RGBA32UI;
+            default -> throw new IllegalArgumentException(name);
+        };
+    }
+
+    private static int expectedComponent(int components, int texel, int component) {
+        if (component < components) return TEXEL_WORDS[texel * components + component];
+        return component == 3 ? 1 : 0;
+    }
+
+    private static int unpackedArgb(int word) {
+        return (word & 0xFF000000) | (word & 0xFF) << 16 | (word & 0xFF00) | (word >>> 16 & 0xFF);
+    }
+
+    private static Records bindTexels(int unit, int program, int internalFormat) {
+        final int buffer = GLSMBuffers.glGenBuffers();
+        final int texture = GLSMTextures.glGenTextures();
+        final int vao = GLSMVertexInput.glGenVertexArrays();
+        final Records records = new Records(unit, program, buffer, texture, vao, 0);
+        GLSMBuffers.glBindBuffer(GL31.GL_TEXTURE_BUFFER, buffer);
+        GLSMBuffers.glBufferData(GL31.GL_TEXTURE_BUFFER, BufferUtils.createIntBuffer(TEXEL_WORDS.length).put(TEXEL_WORDS).flip(), GL15.GL_STATIC_DRAW);
+        GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0 + unit);
+        GLSMTextures.glBindTexture(GL31.GL_TEXTURE_BUFFER, texture);
+        try {
+            GLSMTextures.glTexBuffer(GL31.GL_TEXTURE_BUFFER, internalFormat, buffer);
+        } catch (RuntimeException e) {
+            records.delete();
+            throw e;
+        }
+        GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
+        GLSMVertexInput.glBindVertexArray(vao);
+        return records;
+    }
+
+    @ParameterizedTest(name = "{0} {1}")
+    @CsvSource({ "vertex, RGBA32UI, 4", "fragment, RGBA32UI, 4", "vertex, RG32UI, 2", "fragment, RG32UI, 2", "vertex, R32UI, 1", "fragment, R32UI, 1" })
+    void texelFetchReadsEveryComponentOfTheBufferTextureFormat(String stage, String format, int components) {
+        GlsmSdlHeadlessRig.bindTarget();
+        GlsmSdlHeadlessRig.clearTo(0.0f, 0.0f, 0.0f, 1.0f);
+        final int program = stage.equals("vertex") ? GlTestSupport.program(TEXELS_FROM_VERTEX, TEXEL_COLUMNS) : GlTestSupport.program(GlsmSdlHeadlessRig.FULLSCREEN_VERTEX, TEXELS_FROM_FRAGMENT);
+        final Records records = bindTexels(5, program, texelFormat(format));
+        try {
+            useRecords(program, records.unit());
+            GLSMDraws.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
+
+            final int[] pixels = GlsmSdlHeadlessRig.readTarget();
+            for (int column = 0; column < 8; column++) {
+                final int expected = unpackedArgb(expectedComponent(components, column / 4, column % 4));
+                final int got = GlsmSdlHeadlessRig.pixelAt(pixels, GlsmSdlHeadlessRig.SIZE, column * 8 + 4, GlsmSdlHeadlessRig.SIZE / 2);
+                assertEquals(Integer.toHexString(expected), Integer.toHexString(got), format + " texel " + column / 4 + " component " + column % 4 + " read in the " + stage + " stage");
+            }
+        } finally {
+            records.delete();
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({ "RGBA32UI, 4", "RGB32UI, 3", "RG32UI, 2", "R32UI, 1" })
+    void computeTexelFetchReadsEveryComponentOfTheBufferTextureFormat(String format, int components) {
+        final Records records = bindTexels(6, computeProgram(COMPUTE_TEXELS), texelFormat(format));
+        final int out = GLSMBuffers.glGenBuffers();
+        try {
+            GLSMBuffers.glBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, out);
+            GLSMBuffers.glBufferData(GL43.GL_SHADER_STORAGE_BUFFER, BufferUtils.createByteBuffer(32), GL15.GL_DYNAMIC_DRAW);
+            GLSMBuffers.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 2, out);
+            useRecords(records.program(), records.unit());
+            GLSMPrograms.glDispatchCompute(1, 1, 1);
+
+            final ByteBuffer read = BufferUtils.createByteBuffer(32);
+            GLSMBuffers.glGetBufferSubData(GL43.GL_SHADER_STORAGE_BUFFER, 0, read);
+            read.order(ByteOrder.LITTLE_ENDIAN);
+            for (int i = 0; i < 8; i++) {
+                assertEquals(Integer.toHexString(expectedComponent(components, i / 4, i % 4)), Integer.toHexString(read.getInt(i * Integer.BYTES)), format + " texel " + i / 4 + " component " + i % 4);
+            }
+        } finally {
+            GLSMBuffers.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 2, 0);
+            GLSMBuffers.glDeleteBuffers(out);
+            records.delete();
+        }
+    }
+
+    @Test
+    void bufferTextureComponentCountIsHiddenFromIntrospection() {
+        final int program = GlTestSupport.program(GlsmSdlHeadlessRig.FULLSCREEN_VERTEX, TEXELS_FROM_FRAGMENT);
+        try {
+            final ShaderManager shaders = Reflect.get(BackendManager.RENDER_BACKEND, "shaderManager");
+            assertTrue(shaders.getUniformLocation(program, "_angelica_tbocomp_u_Records") >= 0, "the program carries the component-count uniform");
+            assertEquals(-1, GLSMPrograms.glGetUniformLocation(program, "_angelica_tbocomp_u_Records"), "the component-count uniform must not resolve");
+            final int count = GLSMPrograms.glGetProgrami(program, GL20.GL_ACTIVE_UNIFORMS);
+            final IntBuffer length = BufferUtils.createIntBuffer(1);
+            final IntBuffer size = BufferUtils.createIntBuffer(1);
+            final IntBuffer type = BufferUtils.createIntBuffer(1);
+            final ByteBuffer name = BufferUtils.createByteBuffer(64);
+            final StringBuilder names = new StringBuilder();
+            for (int i = 0; i < count; i++) {
+                GLSMPrograms.glGetActiveUniform(program, i, length, size, type, name);
+                final byte[] bytes = new byte[length.get(0)];
+                name.get(0, bytes);
+                names.append(new String(bytes, StandardCharsets.US_ASCII)).append(' ');
+            }
+            assertEquals("u_Records ", names.toString(), "active uniforms");
+        } finally {
+            GLSMPrograms.glDeleteProgram(program);
+        }
+    }
+
     @Test
     void vertexWriteReplayReadsTheBufferTextureOfItsGraphicsProgram() {
         GlsmSdlHeadlessRig.bindTarget();
@@ -333,6 +495,156 @@ class GlsmSdlReadbackTest {
             BackendManager.RENDER_BACKEND.setVertexWriteReplay(graphics, null);
             GLSMTextures.glDeleteTextures(image);
             GLSMPrograms.glDeleteProgram(twin);
+            records.delete();
+        }
+    }
+
+    private static final int[] RESPECIFIED_WORDS = { 0xFF0A0B0C, 0xFF0D0E0F, 0xFF1A1B1C, 0xFF1D1E1F, 0xFF2A2B2C, 0xFF2D2E2F, 0xFF3A3B3C, 0xFF3D3E3F };
+
+    private static final String WORDS_AS_VERTICES = """
+        #version 330 core
+        layout(location = 0) in uvec4 a_Words;
+        void main() {
+            gl_Position = vec4(2.0 + float(a_Words.x & 1u), 2.0, 0.0, 1.0);
+        }
+        """;
+
+    private static IntBuffer wordBuffer(int[] words) {
+        return BufferUtils.createIntBuffer(words.length).put(words).flip();
+    }
+
+    private static void assertRgba32uiColumns(int[] words, String what) {
+        final int[] pixels = GlsmSdlHeadlessRig.readTarget();
+        for (int column = 0; column < 8; column++) {
+            final int got = GlsmSdlHeadlessRig.pixelAt(pixels, GlsmSdlHeadlessRig.SIZE, column * 8 + 4, GlsmSdlHeadlessRig.SIZE / 2);
+            assertEquals(Integer.toHexString(unpackedArgb(words[column])), Integer.toHexString(got), what + ": texel " + column / 4 + " component " + column % 4);
+        }
+    }
+
+    @ParameterizedTest(name = "drawn as vertices first={0}")
+    @ValueSource(booleans = { false, true })
+    void bufferTextureReadsAVertexBufferAttachedAsRgba32ui(boolean drawnFirst) {
+        GlsmSdlHeadlessRig.bindTarget();
+        GlsmSdlHeadlessRig.clearTo(0.0f, 0.0f, 0.0f, 1.0f);
+        final int vertices = GlTestSupport.program(WORDS_AS_VERTICES, SOLID_FRAG);
+        final int reader = GlTestSupport.program(GlsmSdlHeadlessRig.FULLSCREEN_VERTEX, TEXELS_FROM_FRAGMENT);
+        final int buffer = GLSMBuffers.glGenBuffers();
+        final int texture = GLSMTextures.glGenTextures();
+        final int vao = GLSMVertexInput.glGenVertexArrays();
+        final Records records = new Records(5, reader, buffer, texture, vao, 0);
+        try {
+            GLSMVertexInput.glBindVertexArray(vao);
+            GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, buffer);
+            GLSMBuffers.glBufferData(GL15.GL_ARRAY_BUFFER, wordBuffer(TEXEL_WORDS), GL15.GL_STATIC_DRAW);
+            GLSMVertexInput.glVertexAttribIPointer(0, 4, GL11.GL_UNSIGNED_INT, 16, 0L);
+            GLSMVertexInput.glEnableVertexAttribArray(0);
+            if (drawnFirst) {
+                GLSMPrograms.glUseProgram(vertices);
+                GLSMDraws.glDrawArrays(GL11.GL_POINTS, 0, 2);
+            }
+
+            GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0 + records.unit());
+            GLSMTextures.glBindTexture(GL31.GL_TEXTURE_BUFFER, texture);
+            GLSMTextures.glTexBuffer(GL31.GL_TEXTURE_BUFFER, GL30.GL_RGBA32UI, buffer);
+            GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
+            useRecords(reader, records.unit());
+            GLSMDraws.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
+            assertRgba32uiColumns(TEXEL_WORDS, "the contents written through GL_ARRAY_BUFFER");
+
+            GlsmSdlHeadlessRig.beginFrame();
+            GlsmSdlHeadlessRig.bindTarget();
+            GLSMBuffers.glBufferData(GL15.GL_ARRAY_BUFFER, wordBuffer(RESPECIFIED_WORDS), GL15.GL_STATIC_DRAW);
+            assertTrue((GlsmSdlHeadlessRig.resourceManager().getBufferUsage(buffer) & FormatMap.mapBufferUsage(GL31.GL_TEXTURE_BUFFER)) != 0, "a respecified store keeps the storage usage");
+            useRecords(reader, records.unit());
+            GLSMDraws.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
+            assertRgba32uiColumns(RESPECIFIED_WORDS, "the contents respecified after the attach");
+        } finally {
+            GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
+            GLSMPrograms.glDeleteProgram(vertices);
+            records.delete();
+        }
+    }
+
+    private static final String REPLAY_TEXEL_TWIN = """
+        #version 430 core
+        layout(local_size_x = 1) in;
+        uniform ivec4 _vg_draw;
+        uniform int _vg_invocationBase;
+        uniform usamplerBuffer u_Records;
+        layout(rgba8, binding = 0) uniform writeonly image2D u_Out;
+        void main() {
+            if (_vg_draw.y + _vg_invocationBase < 0) return;
+            uvec4 texel = texelFetch(u_Records, 1);
+            for (int c = 0; c < 4; c++) imageStore(u_Out, ivec2(c, 0), unpackUnorm4x8(texel[c]));
+        }
+        """;
+
+    private static final String SOLID_FRAG = """
+        #version 330 core
+        out vec4 fragColor;
+        void main() { fragColor = vec4(1.0); }
+        """;
+
+    @ParameterizedTest(name = "graphics reads the buffer texture={0}")
+    @ValueSource(booleans = { true, false })
+    void vertexWriteReplayReadsEveryComponentOfTheBufferTextureFormat(boolean graphicsReads) {
+        GlsmSdlHeadlessRig.bindTarget();
+        final int image = GlsmSdlHeadlessRig.newNearestTexture();
+        GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, 4, 1, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, BufferUtils.createByteBuffer(16));
+        GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, 0);
+        final int graphics = graphicsReads ? GlTestSupport.program(TEXELS_FROM_VERTEX, TEXEL_COLUMNS) : GlTestSupport.program(GlsmSdlHeadlessRig.FULLSCREEN_VERTEX, SOLID_FRAG);
+        final int twin = computeProgram(REPLAY_TEXEL_TWIN);
+        final Records records = bindTexels(7, graphics, GL30.GL_RGBA32UI);
+        try {
+            useRecords(twin, records.unit());
+            BackendManager.RENDER_BACKEND.setVertexWriteReplay(graphics, new VertexWriteReplaySetup(twin, new String[0], new int[0],
+                new IntSupplier[] { () -> image }, 1, new String[0], new int[0], new IntSupplier[0], new IntSupplier[0], 9, 4, 13));
+            useRecords(graphics, records.unit());
+            GLSMDraws.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
+            GLSMPrograms.glUseProgram(0);
+            GlsmSdlHeadlessRig.endFrame();
+            GlsmSdlHeadlessRig.beginFrame();
+
+            GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, image);
+            final ByteBuffer texels = BufferUtils.createByteBuffer(16);
+            GLSMTextures.glGetTexImage(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, texels);
+            GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, 0);
+            texels.order(ByteOrder.LITTLE_ENDIAN);
+            for (int c = 0; c < 4; c++) {
+                assertEquals(Integer.toHexString(expectedComponent(4, 1, c)), Integer.toHexString(texels.getInt(c * Integer.BYTES)), "the replay must read component " + c + " of RGBA32UI texel 1");
+            }
+        } finally {
+            BackendManager.RENDER_BACKEND.setVertexWriteReplay(graphics, null);
+            GLSMTextures.glDeleteTextures(image);
+            GLSMPrograms.glDeleteProgram(twin);
+            records.delete();
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({ "RGBA32UI, 4", "RG32UI, 2" })
+    void voxelizationBatchReadsEveryComponentOfTheBufferTextureFormat(String format, int components) {
+        final Records records = bindTexels(6, computeProgram(COMPUTE_TEXELS), texelFormat(format));
+        final int out = GLSMBuffers.glGenBuffers();
+        try {
+            GLSMBuffers.glBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, out);
+            GLSMBuffers.glBufferData(GL43.GL_SHADER_STORAGE_BUFFER, BufferUtils.createByteBuffer(32), GL15.GL_DYNAMIC_DRAW);
+            GLSMBuffers.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 2, out);
+            useRecords(records.program(), records.unit());
+            final long pass = BackendManager.RENDER_BACKEND.beginVoxelizationBatch(2);
+            assertNotEquals(0L, pass, "the voxelization batch opens a compute pass");
+            BackendManager.RENDER_BACKEND.voxelizeRegion(pass, false, 0.0f, 0.0f, 0.0f, 0, 0, 1);
+            BackendManager.RENDER_BACKEND.endVoxelizationBatch(pass);
+
+            final ByteBuffer read = BufferUtils.createByteBuffer(32);
+            GLSMBuffers.glGetBufferSubData(GL43.GL_SHADER_STORAGE_BUFFER, 0, read);
+            read.order(ByteOrder.LITTLE_ENDIAN);
+            for (int i = 0; i < 8; i++) {
+                assertEquals(Integer.toHexString(expectedComponent(components, i / 4, i % 4)), Integer.toHexString(read.getInt(i * Integer.BYTES)), format + " texel " + i / 4 + " component " + i % 4);
+            }
+        } finally {
+            GLSMBuffers.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 2, 0);
+            GLSMBuffers.glDeleteBuffers(out);
             records.delete();
         }
     }
