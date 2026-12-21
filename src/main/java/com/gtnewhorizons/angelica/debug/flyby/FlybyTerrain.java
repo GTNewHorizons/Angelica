@@ -5,7 +5,6 @@ import java.util.function.IntBinaryOperator;
 final class FlybyTerrain {
 
     static final int CORRIDOR_RADIUS = 2;
-    static final int HOVER_BLOCKS = 2;
 
     private FlybyTerrain() {}
 

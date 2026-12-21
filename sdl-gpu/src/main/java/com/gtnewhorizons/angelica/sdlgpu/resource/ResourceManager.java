@@ -82,6 +82,8 @@ public final class ResourceManager {
     private final IntOpenHashSet fboAttachedGlIds = new IntOpenHashSet();
     private final Int2IntOpenHashMap textureBufferStores = new Int2IntOpenHashMap();
     private final Int2IntOpenHashMap textureBufferStoreRefs = new Int2IntOpenHashMap();
+    private final Int2IntOpenHashMap textureBufferFormats = new Int2IntOpenHashMap();
+    private final Int2IntOpenHashMap stickyBufferUsages = new Int2IntOpenHashMap();
     private record OrphanBuffer(long handle, int usage, long size) {}
     private final Int2ObjectOpenHashMap<OrphanBuffer> orphanBuffers = new Int2ObjectOpenHashMap<>();
     private final Int2LongOpenHashMap bufferHandles = new Int2LongOpenHashMap();
@@ -334,6 +336,7 @@ public final class ResourceManager {
             handle = textureHandles.remove(glId);
             textureMetas.remove(glId);
             releaseTextureBufferStore(textureBufferStores.remove(glId));
+            textureBufferFormats.remove(glId);
             fboAttachedGlIds.remove(glId);
             for (FboState fbo : fboStates.values()) {
                 for (int i = 0; i < ContextState.MAX_COLOR_ATTACHMENTS; i++) {
@@ -537,14 +540,39 @@ public final class ResourceManager {
         try { return textureHandles.get(glId); } finally { rLock.unlock(); }
     }
 
-    public void setTextureBufferStore(int textureGlId, int bufferGlId) {
+    public void setTextureBufferStore(int textureGlId, int bufferGlId, int internalFormat) {
         wLock.lock();
         try {
-            if (bufferGlId != 0) textureBufferStoreRefs.addTo(bufferGlId, 1);
+            if (bufferGlId != 0) {
+                textureBufferStoreRefs.addTo(bufferGlId, 1);
+                textureBufferFormats.put(textureGlId, internalFormat);
+            } else {
+                textureBufferFormats.remove(textureGlId);
+            }
             releaseTextureBufferStore(bufferGlId == 0 ? textureBufferStores.remove(textureGlId) : textureBufferStores.put(textureGlId, bufferGlId));
         } finally {
             wLock.unlock();
         }
+    }
+
+    public static int bufferTextureComponents(int internalFormat) {
+        return switch (internalFormat) {
+            case GL30.GL_R32UI -> 1;
+            case GL30.GL_RG32UI -> 2;
+            case GL30.GL_RGB32UI -> 3;
+            case GL30.GL_RGBA32UI -> 4;
+            default -> 0;
+        };
+    }
+
+    public int getTextureBufferFormat(int textureGlId) {
+        if (fastRead()) return textureBufferFormats.get(textureGlId);
+        rLock.lock();
+        try { return textureBufferFormats.get(textureGlId); } finally { rLock.unlock(); }
+    }
+
+    public int getTextureBufferComponents(int textureGlId) {
+        return Math.max(1, bufferTextureComponents(getTextureBufferFormat(textureGlId)));
     }
 
     private void releaseTextureBufferStore(int bufferGlId) {
@@ -795,40 +823,76 @@ public final class ResourceManager {
         if (l != null) l.run();
     }
 
-    public long createBuffer(int glId, int usage, long size) {
+    public long createBuffer(int glId, int requestedUsage, long size) {
         wLock.lock();
         try {
-            final long pooled = acquirePooledBuffer(usage, size);
-            if (pooled != 0) {
-                if (Tracy.ENABLED) bufferPoolHits.incrementAndGet();
-                bufferHandles.put(glId, pooled);
-                bufferSizes.put(glId, size);
-                bufferUsages.put(glId, usage);
-                undefinedContentBuffers.add(glId);
-                notifyBufferLiveness();
-                return pooled;
-            }
-            final int bucket = findGpuBucketIndex(size);
-            final long allocSize = bucket >= 0 ? GPU_BUFFER_BUCKET_SIZES[bucket] : size;
-            try (var stack = stackPush()) {
-                final SDL_GPUBufferCreateInfo ci = SDL_GPUBufferCreateInfo.calloc(stack)
-                    .usage(usage)
-                    .size((int) allocSize);
+            final int usage = requestedUsage | stickyBufferUsages.get(glId);
+            final long handle = allocateBufferLocked(usage, size);
+            if (handle == 0) return 0;
+            bufferHandles.put(glId, handle);
+            bufferSizes.put(glId, size);
+            bufferUsages.put(glId, usage);
+            undefinedContentBuffers.add(glId);
+            notifyBufferLiveness();
+            return handle;
+        } finally {
+            wLock.unlock();
+        }
+    }
 
-                final long handle = SDL_CreateGPUBuffer(device.getDevice(), ci);
-                if (handle == 0) {
-                    LOG.error("Failed to create buffer size={} usage={}: {}", allocSize, usage, SDLError.SDL_GetError());
-                    return 0;
-                }
-                if (Tracy.ENABLED) bufferCreates.incrementAndGet();
-                bufferHandles.put(glId, handle);
-                liveBufferHandles.add(handle);
-                bufferSizes.put(glId, size);
-                bufferUsages.put(glId, usage);
-                undefinedContentBuffers.add(glId);
-                notifyBufferLiveness();
-                return handle;
+    private long allocateBufferLocked(int usage, long size) {
+        final long pooled = acquirePooledBuffer(usage, size);
+        if (pooled != 0) {
+            if (Tracy.ENABLED) bufferPoolHits.incrementAndGet();
+            return pooled;
+        }
+        final int bucket = findGpuBucketIndex(size);
+        final long allocSize = bucket >= 0 ? GPU_BUFFER_BUCKET_SIZES[bucket] : size;
+        try (var stack = stackPush()) {
+            final SDL_GPUBufferCreateInfo ci = SDL_GPUBufferCreateInfo.calloc(stack)
+                .usage(usage)
+                .size((int) allocSize);
+
+            final long handle = SDL_CreateGPUBuffer(device.getDevice(), ci);
+            if (handle == 0) {
+                LOG.error("Failed to create buffer size={} usage={}: {}", allocSize, usage, SDLError.SDL_GetError());
+                return 0;
             }
+            if (Tracy.ENABLED) bufferCreates.incrementAndGet();
+            liveBufferHandles.add(handle);
+            return handle;
+        }
+    }
+
+    public record ReplacedStore(long oldHandle, long newHandle, long size) {}
+
+    public boolean hasStickyBufferUsage(int glId, int usage) {
+        if (fastRead()) return hasStickyBufferUsageUnlocked(glId, usage);
+        rLock.lock();
+        try { return hasStickyBufferUsageUnlocked(glId, usage); } finally { rLock.unlock(); }
+    }
+
+    private boolean hasStickyBufferUsageUnlocked(int glId, int usage) {
+        return (stickyBufferUsages.get(glId) & usage) == usage && (bufferHandles.get(glId) == 0 || (bufferUsages.get(glId) & usage) == usage);
+    }
+
+    /** Swaps only the SDL handle: the caller must copy oldHandle into newHandle before either is reused. */
+    public ReplacedStore addStickyBufferUsage(int glId, int extraUsage) {
+        wLock.lock();
+        try {
+            stickyBufferUsages.put(glId, stickyBufferUsages.get(glId) | extraUsage);
+            final long oldHandle = bufferHandles.get(glId);
+            final int oldUsage = bufferUsages.get(glId);
+            if (oldHandle == 0 || (oldUsage & extraUsage) == extraUsage) return null;
+            final long size = bufferSizes.get(glId);
+            final int usage = oldUsage | extraUsage;
+            final long newHandle = allocateBufferLocked(usage, size);
+            if (newHandle == 0) throw new IllegalStateException("could not allocate a storage-readable replacement for buffer " + glId + ": " + SDLError.SDL_GetError());
+            bufferHandles.put(glId, newHandle);
+            bufferUsages.put(glId, usage);
+            returnBufferToPool(oldHandle, oldUsage, size);
+            notifyBufferLiveness();
+            return new ReplacedStore(oldHandle, newHandle, size);
         } finally {
             wLock.unlock();
         }
@@ -844,6 +908,8 @@ public final class ResourceManager {
 
     public void deleteBufferName(int glId) {
         deleteBuffer(glId, true);
+        wLock.lock();
+        try { stickyBufferUsages.remove(glId); } finally { wLock.unlock(); }
     }
 
     private void deleteBuffer(int glId, boolean keepWhileAttached) {

@@ -3,6 +3,7 @@ package net.coderbot.iris.compat.dh;
 import com.gtnewhorizons.angelica.rendering.RenderingState;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.pipeline.DeferredWorldRenderingPipeline;
+import net.coderbot.iris.rendertarget.IRenderTargetExt;
 import net.minecraft.client.Minecraft;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
@@ -116,15 +117,20 @@ public class DHCompat {
     }
 
     public int getDepthTex() {
-        if (compatInternalInstance == null) return -1;
-
-        return compatInternalInstance.getStoredDepthTex();
+        final int stored = rendersDhDepth() ? compatInternalInstance.getStoredDepthTex() : -1;
+        return stored != -1 ? stored : mainDepthTex();
     }
 
     public int getDepthTexNoTranslucent() {
-        if (compatInternalInstance == null) return -1;
+        return rendersDhDepth() ? compatInternalInstance.getDepthTexNoTranslucent() : mainDepthTex();
+    }
 
-        return compatInternalInstance.getDepthTexNoTranslucent();
+    private boolean rendersDhDepth() {
+        return compatInternalInstance != null && compatInternalInstance.shouldOverride;
+    }
+
+    private static int mainDepthTex() {
+        return ((IRenderTargetExt) Minecraft.getMinecraft().getFramebuffer()).iris$getDepthTextureId();
     }
 
     public DHCompatInternal getInstance() {

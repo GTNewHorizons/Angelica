@@ -52,6 +52,8 @@ public final class GlslVulkanPreprocess {
     public static final int TBO_SLOT_BASE = 32;
     public static final String BUFFER_TEXTURE_BLOCK_PREFIX = "_AngelicaTbo_";
     private static final String BUFFER_TEXTURE_ARRAY_PREFIX = "_angelica_tbo_";
+    public static final String BUFFER_TEXTURE_COMPONENTS_PREFIX = "_angelica_tbocomp_";
+    private static final String BUFFER_TEXTURE_FETCH_PREFIX = "_angelica_tbofetch_";
     public static final String BUFFER_TEXTURE_TYPE = "usamplerBuffer";
     private static final List<String> BUFFER_TEXTURE_FETCHES = List.of("texelFetch", "texelFetchBuffer");
 
@@ -187,7 +189,7 @@ public final class GlslVulkanPreprocess {
             final String uniformType = sdlGpuTarget && hasUniform && fst.type_specifier() != null ? fst.type_specifier().getText() : "";
             if ((uniformType.equals("samplerBuffer") || uniformType.equals("isamplerBuffer")) && usedOutside(index, declaration, list)) {
                 throw new UnsupportedOperationException("'" + debugName + "': " + uniformType + " " + ShaderIndex.declarators(list).get(0).getText()
-                    + " is not supported on SDL GPU, which emulates buffer textures as uint storage buffers; declare it usamplerBuffer with a GL_R32UI buffer");
+                    + " is not supported on SDL GPU, which emulates buffer textures as uint storage buffers; declare it usamplerBuffer with a GL_R32UI, GL_RG32UI, GL_RGB32UI or GL_RGBA32UI buffer");
             }
             if (uniformType.equals(BUFFER_TEXTURE_TYPE)) {
                 final StringBuilder blocks = new StringBuilder();
@@ -196,8 +198,7 @@ public final class GlslVulkanPreprocess {
                     final String name = td.IDENTIFIER().getText();
                     if (bufferTextures.isEmpty()) bufferTextures = new ArrayList<>();
                     if (!blocks.isEmpty()) blocks.append('\n');
-                    blocks.append("layout(std430, binding = ").append(TBO_SLOT_BASE + bufferTextures.size()).append(") readonly buffer ")
-                        .append(BUFFER_TEXTURE_BLOCK_PREFIX).append(bufferTextures.size()).append('_').append(name).append(" { uint ").append(BUFFER_TEXTURE_ARRAY_PREFIX).append(name).append("[]; };");
+                    appendBufferTexture(blocks, bufferTextures.size(), name);
                     bufferTextures.add(name);
                 }
                 edits.add(new Edit(startIdx(declaration), stopIdx(declaration), blocks.toString()));
@@ -237,7 +238,7 @@ public final class GlslVulkanPreprocess {
         }
 
         for (String name : bufferTextures) {
-            bufferTextureReadEdits(index, name, BUFFER_TEXTURE_ARRAY_PREFIX + name, debugName, 1, edits);
+            bufferTextureReadEdits(index, name, BUFFER_TEXTURE_FETCH_PREFIX + name + "(", null, debugName, 1, edits);
         }
         if (!readOnlyImages.isEmpty()) {
             rewriteReadOnlyImageCalls(index.callsTo("imageLoad"), "texelFetch", readOnlyImages, edits);
@@ -268,22 +269,35 @@ public final class GlslVulkanPreprocess {
         return new Metadata(bools, explicitInputs, needsSamplerless, uniformBlocks);
     }
 
+    private static void appendBufferTexture(StringBuilder out, int k, String name) {
+        final String words = BUFFER_TEXTURE_ARRAY_PREFIX + name;
+        out.append("layout(std430, binding = ").append(TBO_SLOT_BASE + k).append(") readonly buffer ")
+            .append(BUFFER_TEXTURE_BLOCK_PREFIX).append(k).append('_').append(name).append(" { uint ").append(words).append("[]; };\n")
+            .append("uniform uint ").append(BUFFER_TEXTURE_COMPONENTS_PREFIX).append(name).append(";\n")
+            .append("uvec4 ").append(BUFFER_TEXTURE_FETCH_PREFIX).append(name).append("(int _angelica_i) { uint _angelica_c = max(").append(BUFFER_TEXTURE_COMPONENTS_PREFIX).append(name)
+            .append(", 1u); uint _angelica_b = uint(_angelica_i) * _angelica_c; return uvec4(").append(words).append("[_angelica_b], _angelica_c > 1u ? ")
+            .append(words).append("[_angelica_b + 1u] : 0u, _angelica_c > 2u ? ").append(words).append("[_angelica_b + 2u] : 0u, _angelica_c > 3u ? ")
+            .append(words).append("[_angelica_b + 3u] : 1u); }");
+    }
+
     public static String rewriteBufferTextureReads(String source, String sampler, String wordArray) {
         final ShaderIndex index = new ShaderIndex(GlslTransformUtils.parseFullQuiet(source), source);
         final List<Edit> edits = new ArrayList<>();
-        bufferTextureReadEdits(index, sampler, wordArray, sampler, 0, edits);
+        bufferTextureReadEdits(index, sampler, "uvec4(" + wordArray + "[", "], 0u, 0u, 1u)", sampler, 0, edits);
         return applyEdits(source, edits);
     }
 
-    private static void bufferTextureReadEdits(ShaderIndex index, String sampler, String wordArray, String debugName, int declarations, List<Edit> edits) {
+    private static void bufferTextureReadEdits(ShaderIndex index, String sampler, String callPrefix, @Nullable String closingParen, String debugName, int declarations, List<Edit> edits) {
         int rewritten = 0;
         for (String fetch : BUFFER_TEXTURE_FETCHES) {
             for (GLSLParser.Postfix_expressionContext call : index.callsTo(fetch)) {
                 final GLSLParser.Function_call_parametersContext params = call.function_call_parameters();
                 if (call.RIGHT_PAREN() == null || params == null || params.assignment_expression().size() != 2 || !sampler.equals(params.assignment_expression(0).getText())) continue;
-                edits.add(new Edit(startIdx(call), startIdx(params.assignment_expression(1)) - 1, "uvec4(" + wordArray + "["));
-                final int rparen = call.RIGHT_PAREN().getSymbol().getStartIndex();
-                edits.add(new Edit(rparen, rparen, "], 0u, 0u, 1u)"));
+                edits.add(new Edit(startIdx(call), startIdx(params.assignment_expression(1)) - 1, callPrefix));
+                if (closingParen != null) {
+                    final int rparen = call.RIGHT_PAREN().getSymbol().getStartIndex();
+                    edits.add(new Edit(rparen, rparen, closingParen));
+                }
                 rewritten++;
             }
         }

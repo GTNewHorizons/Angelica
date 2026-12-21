@@ -36,7 +36,7 @@ asmTest = "9.9.1"
 asmBuild = "9.7"
 mockito = "3.12.4"
 ant = "1.8.2"
-distantHorizonsApi = "5.1.0"
+distantHorizonsApi = "7.3.0"
 
 [libraries]
 celeritas-common = { module = "org.embeddedt.celeritas:celeritas-common", version.ref = "celeritas" }

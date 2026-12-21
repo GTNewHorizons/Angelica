@@ -557,6 +557,7 @@ public final class ShaderManager {
         ProgramLinker.registerMovedSamplerLocations(prog, prog.fragmentImageNames, prog.fragmentMovedSamplerRead);
 
         prog.buildUniformSlotArrays();
+        prog.resolveBufferTextureComponentSlots();
 
     }
 
@@ -626,6 +627,7 @@ public final class ShaderManager {
 
         prog.samplerUnitsDirty = true;
         ProgramLinker.linkCompute(prog, refl, cs.boolUniforms);
+        prog.resolveBufferTextureComponentSlots();
 
         final long handle = createComputePipeline(program, prog.computeSpirv, refl);
         if (handle == 0) {
@@ -1544,9 +1546,27 @@ public final class ShaderManager {
         public long lastComputeCb;
         public long lastComputeFrame;
         public long[] lastComputeUboHash;
+        public int[] vertexBufferTextureComponentSlots = EMPTY_UNITS;
+        public int[] fragmentBufferTextureComponentSlots = EMPTY_UNITS;
 
         public ProgramObject() {
             super(ContextState.MAX_VERTEX_ATTRIBS);
+        }
+
+        public void resolveBufferTextureComponentSlots() {
+            vertexBufferTextureComponentSlots = componentSlots(vertexBufferTextureNames);
+            fragmentBufferTextureComponentSlots = componentSlots(fragmentBufferTextureNames);
+        }
+
+        private int[] componentSlots(List<String> names) {
+            if (names.isEmpty()) return EMPTY_UNITS;
+            final int[] slots = new int[names.size()];
+            for (int k = 0; k < slots.length; k++) {
+                final String name = names.get(k);
+                final int slot = name.isEmpty() ? -1 : nameToLocation.getInt(GlslVulkanPreprocess.BUFFER_TEXTURE_COMPONENTS_PREFIX + name);
+                slots[k] = slot < uniformSlotCount ? slot : -1;
+            }
+            return slots;
         }
     }
 }

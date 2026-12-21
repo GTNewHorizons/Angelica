@@ -103,11 +103,14 @@ public final class StorageBufferBinder {
     }
 
     public static int bufferTextureStore(ResourceManager resourceManager, ContextState st, int[] bufferTextureUnits, int k) {
+        final int texture = bufferTexture(st, bufferTextureUnits, k);
+        return texture != 0 ? resourceManager.getTextureBufferStore(texture) : 0;
+    }
+
+    public static int bufferTexture(ContextState st, int[] bufferTextureUnits, int k) {
         if (k < 0 || k >= bufferTextureUnits.length) return 0;
         final int unit = bufferTextureUnits[k];
-        if (unit < 0 || unit >= st.boundBufferTextures.length) return 0;
-        final int texture = st.boundBufferTextures[unit];
-        return texture != 0 ? resourceManager.getTextureBufferStore(texture) : 0;
+        return unit >= 0 && unit < st.boundBufferTextures.length ? st.boundBufferTextures[unit] : 0;
     }
 
     private void bindFallbackForStage(long renderPass, ContextState st, boolean fragment) {

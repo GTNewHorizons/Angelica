@@ -98,6 +98,7 @@ public class StandardMacros {
 
 		if (DHCompat.hasRenderingEnabled()) {
 			define(standardDefines, "DISTANT_HORIZONS");
+			define(standardDefines, "DISTANT_HORIZONS_TEXTURES");
 		}
 
 		if (Iris.getIrisConfig().shouldAllowUnknownShaders()) {

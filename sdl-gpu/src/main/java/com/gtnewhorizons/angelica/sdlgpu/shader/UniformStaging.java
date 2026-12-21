@@ -14,6 +14,7 @@ public final class UniformStaging {
     public boolean fsUniformDirty;
     public float[][] uniformDataBySlot;
     public long[] uniformValueHashBySlot;
+    public int bufferTextureComponentsGen = -1;
 
     public void allocate(ShaderManager.ProgramObject prog) {
         if (prog.vertexUboSize > 0) {
