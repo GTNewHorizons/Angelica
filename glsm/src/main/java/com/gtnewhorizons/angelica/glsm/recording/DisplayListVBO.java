@@ -4,7 +4,9 @@ import com.gtnewhorizon.gtnhlib.client.renderer.vao.IVertexArrayObject;
 import com.gtnewhorizons.angelica.glsm.GLSMBuffers;
 import com.gtnewhorizons.angelica.glsm.GLSMDraws;
 import com.gtnewhorizons.angelica.glsm.GLSMVertexInput;
+import com.gtnewhorizons.angelica.glsm.hooks.GLSMHooks;
 import com.gtnewhorizons.angelica.glsm.hooks.ImmediateExtendedAttribHandler;
+import com.gtnewhorizons.angelica.glsm.hooks.LineDrawHandler;
 import com.gtnewhorizons.angelica.glsm.streaming.LineQuads;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL15;
@@ -63,14 +65,16 @@ public final class DisplayListVBO {
         private int lineQuadStart;
         private int lineQuadCount;
         private int lineQuadFlags;
+        private int lineDirectionStart;
 
         void setPendingExtVbo(int extVbo) { this.pendingExtVbo = extVbo; }
 
-        void setLineQuads(IVertexArrayObject quads, int start, int count, int flags) {
+        void setLineQuads(IVertexArrayObject quads, int start, int count, int flags, int directionStart) {
             this.lineQuads = quads;
             this.lineQuadStart = start;
             this.lineQuadCount = count;
             this.lineQuadFlags = flags;
+            this.lineDirectionStart = directionStart;
         }
 
         public SubVBO(IVertexArrayObject vao, int drawMode, int start, int count, int vertexFlags) {
@@ -102,6 +106,9 @@ public final class DisplayListVBO {
             if (vao == null) return;
             final int prevVAO = GLSMVertexInput.getBoundVAO();
             try {
+                if (lineQuads != null && renderPackLineQuads()) {
+                    return;
+                }
                 if (lineQuads != null && GLSMDraws.ffpWidensLineQuads()) {
                     renderLineQuads();
                     return;
@@ -125,6 +132,29 @@ public final class DisplayListVBO {
             } finally {
                 GLSMVertexInput.glBindVertexArray(prevVAO);
             }
+        }
+
+        private boolean renderPackLineQuads() {
+            final LineDrawHandler handler = GLSMHooks.lineDrawHandler;
+            if (handler == null || !handler.bindLineProgram()) {
+                return false;
+            }
+            try {
+                lineQuads.bind();
+                VAOManager.setCurrentVertexFlags(lineQuadFlags);
+                final boolean culled = LineQuads.disableCulling();
+                FfpExtendedAttribs.beginInternalDraw();
+                try {
+                    lineQuads.draw(GL11.GL_TRIANGLES, lineDirectionStart, lineQuadCount);
+                } finally {
+                    FfpExtendedAttribs.endInternalDraw();
+                    LineQuads.restoreCulling(culled);
+                }
+                lineQuads.unbind();
+            } finally {
+                handler.restoreProgram();
+            }
+            return true;
         }
 
         private void renderLineQuads() {

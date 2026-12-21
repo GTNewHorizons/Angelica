@@ -82,7 +82,7 @@ public final class DisplayListVBOBuilder {
             final IntArrayList extCounts = wantExt ? new IntArrayList() : null;
             final IntArrayList extPrims = wantExt ? new IntArrayList() : null;
             // drawIndex, start, vertexCount, drawMode for each line draw
-            final IntArrayList lineDraws = GLSMRasterizer.wideLineEmulationEnabled ? new IntArrayList() : null;
+            final IntArrayList lineDraws = GLSMRasterizer.wideLineEmulationEnabled || GLSMHooks.lineDrawHandler != null ? new IntArrayList() : null;
 
             for (FormatData data : formatData) {
                 int vertexCount;
@@ -171,7 +171,7 @@ public final class DisplayListVBOBuilder {
             quadVertices += LineQuads.segmentCount(lineDraws.getInt(i + 3), lineDraws.getInt(i + 2)) * LineQuads.VERTICES_PER_SEGMENT;
         }
 
-        final ByteBuffer quads = memAlloc(quadVertices * quadSize);
+        final ByteBuffer quads = memAlloc(2 * quadVertices * quadSize);
         final long src = memAddress0(vertices);
         final long dst = memAddress0(quads);
         final int stride = format.getVertexSize();
@@ -183,10 +183,12 @@ public final class DisplayListVBOBuilder {
             final int mode = lineDraws.getInt(i + 3);
             final int corners = LineQuads.segmentCount(mode, count) * LineQuads.VERTICES_PER_SEGMENT;
             LineQuads.expandWithOtherEnd(src + (long) start * stride, format, mode, count, dst + (long) quadStart * quadSize);
-            vbos[lineDraws.getInt(i)].setLineQuads(quadVao, quadStart, corners, quadFormat.getVertexFlags());
+            // second set for the pack's line program, which reads the direction from the normal
+            LineQuads.expandWithDirection(src + (long) start * stride, format, mode, count, dst + (long) (quadVertices + quadStart) * quadSize);
+            vbos[lineDraws.getInt(i)].setLineQuads(quadVao, quadStart, corners, quadFormat.getVertexFlags(), quadVertices + quadStart);
             quadStart += corners;
         }
-        quadVao.getVBO().allocate(quads, quadVertices);
+        quadVao.getVBO().allocate(quads, 2 * quadVertices);
         memFree(quads);
     }
 
