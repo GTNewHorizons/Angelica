@@ -5,8 +5,10 @@ import org.junit.jupiter.api.Test;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL20;
+import org.lwjgl.opengl.GL30;
 
 import java.nio.FloatBuffer;
+import java.nio.IntBuffer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -90,6 +92,29 @@ class VertexAttribDefaultBridgeTest {
         assertAttrib(COLOR_ATTRIB, "color unchanged during COMPILE", 0.1f, 0.2f, 0.3f, 1.0f);
 
         GLSMDraws.glEndList();
+        GLSMDraws.glDeleteLists(listId, 1);
+    }
+
+    @Test
+    void integerCurrentAttribRecordsAndReplaysFromAList() {
+        final int index = 9;
+        GLSMCurrentAttribs.glVertexAttribI4i(index, 0, 0, 0, 1);
+        final int listId = GLSMDraws.glGenLists(1);
+        GLSMDraws.glNewList(listId, GL11.GL_COMPILE);
+        GLSMCurrentAttribs.glVertexAttribI4i(index, 7, -8, 9, 10);
+        GLSMDraws.glEndList();
+        final IntBuffer cached = BufferUtils.createIntBuffer(4);
+        GLSMQueries.glGetVertexAttribIiv(index, GL20.GL_CURRENT_VERTEX_ATTRIB, cached);
+        assertEquals(0, cached.get(0), "GL_COMPILE records the integer attrib without applying it");
+        GLSMDraws.glCallList(listId);
+        GLSMQueries.glGetVertexAttribIiv(index, GL20.GL_CURRENT_VERTEX_ATTRIB, cached);
+        final IntBuffer driver = BufferUtils.createIntBuffer(4);
+        GL30.glGetVertexAttribI(index, GL20.GL_CURRENT_VERTEX_ATTRIB, driver);
+        for (int i = 0; i < 4; i++) {
+            assertEquals(new int[] {7, -8, 9, 10}[i], cached.get(i), "replayed integer attrib component " + i);
+            assertEquals(cached.get(i), driver.get(i), "the driver holds the replayed integer attrib component " + i);
+        }
+        GLSMCurrentAttribs.glVertexAttribI4i(index, 0, 0, 0, 1);
         GLSMDraws.glDeleteLists(listId, 1);
     }
 }

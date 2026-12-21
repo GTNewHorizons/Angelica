@@ -3172,15 +3172,29 @@ public class SDLGPURenderBackend extends RenderBackend {
             st.attribDefaultsDirtyMask |= (1 << index);
         }
     }
-    @Override public void vertexAttrib4f(int index, float v0, float v1, float v2, float v3) {
-        if (index >= ContextState.MAX_VERTEX_ATTRIBS) return;
+    @Override public void vertexAttribI4i(int index, int v0, int v1, int v2, int v3) {
+        setAttribDefaultBits(index, v0, v1, v2, v3);
+    }
+    @Override public void vertexAttribI4ui(int index, int v0, int v1, int v2, int v3) {
+        setAttribDefaultBits(index, v0, v1, v2, v3);
+    }
+
+    private void setAttribDefaultBits(int index, int v0, int v1, int v2, int v3) {
+        if (index < 0 || index >= ContextState.MAX_VERTEX_ATTRIBS) return;
         final ContextState st = s();
         final float[] a = st.attribDefaults;
         final int base = index * 4;
-        if (a[base] != v0 || a[base+1] != v1 || a[base+2] != v2 || a[base+3] != v3) {
-            a[base] = v0; a[base+1] = v1; a[base+2] = v2; a[base+3] = v3;
+        if (Float.floatToRawIntBits(a[base]) != v0 || Float.floatToRawIntBits(a[base + 1]) != v1
+            || Float.floatToRawIntBits(a[base + 2]) != v2 || Float.floatToRawIntBits(a[base + 3]) != v3) {
+            a[base] = Float.intBitsToFloat(v0);
+            a[base + 1] = Float.intBitsToFloat(v1);
+            a[base + 2] = Float.intBitsToFloat(v2);
+            a[base + 3] = Float.intBitsToFloat(v3);
             st.attribDefaultsDirtyMask |= (1 << index);
         }
+    }
+    @Override public void vertexAttrib4f(int index, float v0, float v1, float v2, float v3) {
+        setAttribDefaultBits(index, Float.floatToRawIntBits(v0), Float.floatToRawIntBits(v1), Float.floatToRawIntBits(v2), Float.floatToRawIntBits(v3));
     }
 
     @Override public int genBuffers() { return resourceManager.genBuffer(); }
@@ -4080,23 +4094,33 @@ public class SDLGPURenderBackend extends RenderBackend {
         }
     }
     @Override public void vertexAttribDivisor(int index, int divisor) {
-        final ContextState cs = s();
-        if (index >= ContextState.MAX_VERTEX_ATTRIBS) return;
-        final ContextState st = cs;
+        if (index < 0 || index >= ContextState.MAX_VERTEX_ATTRIBS) return;
+        final ContextState st = s();
+        final int[] attribBinding = st.currentVao.attribBinding;
+        final boolean rebound = attribBinding[index] != index;
+        attribBinding[index] = index;
+        setBindingDivisor(st, index, divisor, "glVertexAttribDivisor", rebound);
+    }
+
+    @Override public boolean supportsSeparateVertexFormat() { return true; }
+
+    @Override public void vertexBindingDivisor(int bindingindex, int divisor) {
+        if (bindingindex < 0 || bindingindex >= ContextState.MAX_VERTEX_ATTRIBS) return;
+        setBindingDivisor(s(), bindingindex, divisor, "glVertexBindingDivisor", false);
+    }
+
+    private void setBindingDivisor(ContextState st, int binding, int divisor, String entryPoint, boolean changed) {
         final ContextState.VAOState vao = st.currentVao;
-        final int b = vao.attribBinding[index];
-        if (b < 0 || b >= ContextState.MAX_VERTEX_ATTRIBS) return;
         int effective = divisor;
         if (divisor > 1) {
-            vertexAttribs.warnDivisorClamp(st.boundProgram, index, divisor);
+            vertexAttribs.warnDivisorClamp(entryPoint, st.boundProgram, binding, divisor);
             effective = 1;
         }
-        if (vao.bindingDivisor[b] != effective) {
-            vao.bindingDivisor[b] = effective;
-            st.bumpAttribStateGen();
-            cs.pipeline.markInputDirty();
-            vao.invalidateInputHash();
-        }
+        if (!changed && vao.bindingDivisor[binding] == effective) return;
+        vao.bindingDivisor[binding] = effective;
+        st.bumpAttribStateGen();
+        st.pipeline.markInputDirty();
+        vao.invalidateInputHash();
     }
 
     @Override public void bindVertexBuffer(int bindingindex, int buffer, long offset, int stride) {
@@ -4648,6 +4672,9 @@ public class SDLGPURenderBackend extends RenderBackend {
             case GL31.GL_MAX_TEXTURE_BUFFER_SIZE -> (int) (device.storageBufferLimit() / Integer.BYTES);
             case GL43.GL_MAX_SHADER_STORAGE_BLOCK_SIZE -> (int) device.storageBufferLimit();
             case EXTTextureFilterAnisotropic.GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT -> (int) MAX_ANISOTROPY;
+            case GL43.GL_MAX_VERTEX_ATTRIB_BINDINGS -> ContextState.MAX_VERTEX_ATTRIBS;
+            case GL43.GL_MAX_VERTEX_ATTRIB_RELATIVE_OFFSET -> MAX_VERTEX_ATTRIB_RELATIVE_OFFSET;
+            case GL44.GL_MAX_VERTEX_ATTRIB_STRIDE -> MAX_VERTEX_ATTRIB_STRIDE;
             default -> -1;
         };
     }
@@ -4657,6 +4684,8 @@ public class SDLGPURenderBackend extends RenderBackend {
     public static final int MAX_TEXTURE_SIZE = 16384;
     public static final int MAX_CUBE_MAP_TEXTURE_SIZE = 16384;
     public static final int MAX_3D_TEXTURE_SIZE = 2048;
+    static final int MAX_VERTEX_ATTRIB_RELATIVE_OFFSET = 2047;
+    static final int MAX_VERTEX_ATTRIB_STRIDE = 2048;
     /** D3D12 and Metal both cap anisotropy at 16, and every desktop Vulkan driver reports 16. */
     static final float MAX_ANISOTROPY = 16.0f;
 

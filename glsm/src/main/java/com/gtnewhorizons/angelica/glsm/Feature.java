@@ -104,6 +104,7 @@ public class Feature {
             , ShaderManager.getNormalStack()    // Current normal vector
             , ShaderManager.getTexCoordStack()  // Current texture coordinates
             , GLSMRasterizer.getEdgeFlagState()
+            , glCtx.genericCurrent
             // Current color index
             // Current raster position
             // GL_CURRENT_RASTER_POSITION_VALID flag

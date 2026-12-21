@@ -709,6 +709,11 @@ public class DisplayListManager {
         currentRecorder.writeIntPairCommand(GLCommand.CLAMP_COLOR, target, clamp);
     }
 
+    public static void recordVertexAttribI(int index, boolean unsigned, int x, int y, int z, int w) {
+        drawBarrier();
+        currentRecorder.writeVertexAttribI(index, unsigned, x, y, z, w);
+    }
+
     public static void recordPatchParameteri(int pname, int value) {
         drawBarrier();
         currentRecorder.writeIntPairCommand(GLCommand.PATCH_PARAMETERI, pname, value);

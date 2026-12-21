@@ -320,6 +320,9 @@ public class GLContextState {
     public final ArrayStateStack scissorEnables = member(ArrayStateStack.indexed(StackIdAllocator.nextId(), GLStateManager.MAX_VIEWPORTS, StateSet.R_SCISSOR_ARRAY));
     public final ArrayStateStack clipControl = member(ArrayStateStack.plain(StackIdAllocator.nextId(), 2, StateSet.R_CLIP_CONTROL));
     public final ArrayStateStack sampleCoverage = member(ArrayStateStack.plain(StackIdAllocator.nextId(), 2, StateSet.R_SAMPLE_COVERAGE));
+    public static final int GENERIC_CURRENT_VALUE_SLOTS = VAOManager.MAX_ATTRIBS * 4;
+    public static final int GENERIC_CURRENT_SLOTS = GENERIC_CURRENT_VALUE_SLOTS + VAOManager.MAX_ATTRIBS;
+    public final ArrayStateStack genericCurrent = member(ArrayStateStack.plain(StackIdAllocator.nextId(), GENERIC_CURRENT_SLOTS, StateSet.R_GENERIC_CURRENT));
     public final IntegerStateStack clampReadColor = member(new IntegerStateStack(GL30.GL_FIXED_ONLY, StackIdAllocator.nextId()).restoreBit(StateSet.R_CLAMP_COLOR));
     public final BooleanStateStack depthClampState = track(new BooleanStateStack(GL32.GL_DEPTH_CLAMP));
     public final BooleanStateStack framebufferSrgbState = track(new BooleanStateStack(GL30.GL_FRAMEBUFFER_SRGB));
@@ -414,8 +417,21 @@ public class GLContextState {
     public final IntBuffer shaderBuf = BufferUtils.createIntBuffer(8);
     public final FloatBuffer projectionMatrixBuffer = BufferUtils.createFloatBuffer(16);
     public final ShaderManager ffp = new ShaderManager();
+    public final int[] genericCurrentIssued = new int[GENERIC_CURRENT_SLOTS];
+
+    public void resetGenericCurrent() {
+        for (int i = 0; i < GENERIC_CURRENT_SLOTS; i++) genericCurrent.setInt(i, genericCurrentDefault(i));
+    }
+
+    private static int genericCurrentDefault(int slot) {
+        return slot < GENERIC_CURRENT_VALUE_SLOTS && (slot & 3) == 3 ? GENERIC_CURRENT_ONE : 0;
+    }
+
+    static final int GENERIC_CURRENT_ONE = Float.floatToRawIntBits(1.0f);
 
     GLContextState() {
+        resetGenericCurrent();
+        for (int i = 0; i < GENERIC_CURRENT_SLOTS; i++) genericCurrentIssued[i] = genericCurrentDefault(i);
         clipControl.setInt(0, GL20.GL_LOWER_LEFT);
         clipControl.setInt(1, GL45.GL_NEGATIVE_ONE_TO_ONE);
         sampleCoverage.setFloat(0, 1.0f);

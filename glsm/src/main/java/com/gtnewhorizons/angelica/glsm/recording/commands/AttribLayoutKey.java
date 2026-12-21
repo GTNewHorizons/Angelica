@@ -9,26 +9,28 @@ public final class AttribLayoutKey {
     final int[] sizes;
     final int[] types;
     final boolean[] normalized;
+    final boolean[] integer;
     private final int[] offsets;
     private final int stride;
     private final int hash;
 
-    public AttribLayoutKey(int[] locations, int[] sizes, int[] types, boolean[] normalized) {
+    public AttribLayoutKey(int[] locations, int[] sizes, int[] types, boolean[] normalized, boolean[] integer) {
         this.locations = locations;
         this.sizes = sizes;
         this.types = types;
         this.normalized = normalized;
+        this.integer = integer;
 
         final int n = locations.length;
         final int[] off = new int[n];
         int base = 0;
         int maxAlign = 1;
         for (int i = 0; i < n; i++) {
-            final int typeSize = GLTypes.sizeBytes(types[i]);
-            if (typeSize > maxAlign) maxAlign = typeSize;
-            base = (base + typeSize - 1) & -typeSize;
+            final int align = GLTypes.vertexAlignBytes(types[i]);
+            if (align > maxAlign) maxAlign = align;
+            base = (base + align - 1) & -align;
             off[i] = base;
-            base += sizes[i] * typeSize;
+            base += GLTypes.vertexElementBytes(sizes[i], types[i]);
         }
         this.offsets = off;
         this.stride = (base + maxAlign - 1) & -maxAlign;
@@ -37,6 +39,7 @@ public final class AttribLayoutKey {
         h = 31 * h + Arrays.hashCode(sizes);
         h = 31 * h + Arrays.hashCode(types);
         h = 31 * h + Arrays.hashCode(normalized);
+        h = 31 * h + Arrays.hashCode(integer);
         this.hash = h;
     }
 
@@ -54,7 +57,8 @@ public final class AttribLayoutKey {
         return Arrays.equals(locations, k.locations)
             && Arrays.equals(sizes, k.sizes)
             && Arrays.equals(types, k.types)
-            && Arrays.equals(normalized, k.normalized);
+            && Arrays.equals(normalized, k.normalized)
+            && Arrays.equals(integer, k.integer);
     }
 
     @Override

@@ -452,6 +452,7 @@ public final class GLSMAttribStack {
         issueScissorArrays(glCtx);
         if (glCtx.clipControl.getInt(0) != GL20.GL_LOWER_LEFT || glCtx.clipControl.getInt(1) != GL45.GL_NEGATIVE_ONE_TO_ONE) issueClipControl(glCtx);
         issueSampleCoverage(glCtx);
+        GLSMCurrentAttribs.replayGenericCurrent(glCtx);
         if (glCtx.clampReadColor.getValue() != GL30.GL_FIXED_ONLY) RENDER_BACKEND.clampColor(GL30.GL_CLAMP_READ_COLOR, glCtx.clampReadColor.getValue());
         GLSMDraws.issueProvokingVertex(glCtx);
         if (glCtx.primitiveRestartIndex != 0 && !RenderSystem.isGLES()) RENDER_BACKEND.primitiveRestartIndex(glCtx.primitiveRestartIndex);
@@ -733,6 +734,10 @@ public final class GLSMAttribStack {
             attribValueRestores++;
             issueSampleCoverage(glCtx);
             attribBackendCalls++;
+        }
+        if ((restore & StateSet.R_GENERIC_CURRENT) != 0 && (changed & StateSet.R_GENERIC_CURRENT) != 0) {
+            attribValueRestores++;
+            attribBackendCalls += GLSMCurrentAttribs.issueRestoredGenericCurrent(glCtx);
         }
         if ((restore & StateSet.R_LOGIC_OP) != 0 && (changed & StateSet.R_LOGIC_OP) != 0) {
             attribValueRestores++;

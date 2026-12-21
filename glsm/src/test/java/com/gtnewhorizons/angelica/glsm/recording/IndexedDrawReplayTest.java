@@ -4,6 +4,7 @@ import com.gtnewhorizon.gtnhlib.bytebuf.MemoryUtilities;
 import com.gtnewhorizons.angelica.glsm.GLSMBuffers;
 import com.gtnewhorizons.angelica.glsm.GLSMDraws;
 import com.gtnewhorizons.angelica.glsm.GLSMVertexInput;
+import com.gtnewhorizons.angelica.glsm.GLStateManager;
 import com.gtnewhorizons.angelica.glsm.recording.commands.AttribLayoutKey;
 import com.gtnewhorizons.angelica.glsm.recording.commands.BatchedIndexedDrawCmd;
 import com.gtnewhorizons.angelica.glsm.recording.commands.IndexedDrawBatch;
@@ -11,11 +12,17 @@ import com.gtnewhorizons.angelica.glsm.recording.commands.IndexedDrawBatchBuilde
 import com.gtnewhorizons.angelica.glsm.recording.commands.IndexedDrawCapture;
 import com.gtnewhorizons.angelica.glsm.recording.support.DisplayListTestFixture;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.GL33;
 
 import java.nio.ByteBuffer;
+import java.nio.IntBuffer;
 import java.util.List;
 
 import static com.gtnewhorizons.angelica.glsm.GlTestSupport.drainErrors;
@@ -27,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 
 class IndexedDrawReplayTest extends DisplayListTestFixture {
@@ -65,6 +73,60 @@ class IndexedDrawReplayTest extends DisplayListTestFixture {
         final BatchedIndexedDrawCmd baked = firstBatchedCmd(list);
         assertNotNull(baked, "COMPILE_AND_EXECUTE did not bake a placeholder");
         assertEquals(6, baked.getIndexCount());
+    }
+
+    @Test
+    void packedAttribDrawIsCapturedAndReplays() {
+        final int vbo = defaultQuadVbo();
+        final int ebo = uploadEbo(GL11.GL_UNSIGNED_SHORT, 0, 1, 2, 2, 3, 0);
+        final int vao = newVao();
+        GLSMVertexInput.glBindVertexArray(vao);
+        GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, vbo);
+        GLSMVertexInput.glVertexAttribPointer(0, 2, GL11.GL_FLOAT, false, POS_COLOR_STRIDE, 0);
+        GLSMVertexInput.glEnableVertexAttribArray(0);
+        GLSMVertexInput.glVertexAttribPointer(1, 4, GL33.GL_INT_2_10_10_10_REV, true, POS_COLOR_STRIDE, 8);
+        GLSMVertexInput.glEnableVertexAttribArray(1);
+        GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
+        GLSMVertexInput.glBindVertexArray(0);
+        final int list = recordSingleIndexedDraw(vao, ebo, GL11.GL_TRIANGLES, 6, GL11.GL_UNSIGNED_SHORT);
+
+        assertNotNull(firstBatchedCmd(list), "a packed 2_10_10_10 attrib must not stop the capture");
+        drainErrors();
+        replay(list);
+        assertEquals(GL11.GL_NO_ERROR, GL11.glGetError(), "replaying the packed capture raised a GL error");
+    }
+
+    @ParameterizedTest(name = "separateFormat={0}")
+    @ValueSource(booleans = {false, true})
+    void integerAttribStaysIntegerInTheBatchedVao(boolean separateFormat) {
+        if (separateFormat) assumeTrue(GLStateManager.capabilities.OpenGL43, "separate vertex formats need GL 4.3");
+        final int vbo = defaultQuadVbo();
+        final int ebo = uploadEbo(GL11.GL_UNSIGNED_SHORT, 0, 1, 2, 2, 3, 0);
+        final int vao = newVao();
+        GLSMVertexInput.glBindVertexArray(vao);
+        GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, vbo);
+        GLSMVertexInput.glVertexAttribPointer(0, 2, GL11.GL_FLOAT, false, POS_COLOR_STRIDE, 0);
+        GLSMVertexInput.glEnableVertexAttribArray(0);
+        if (separateFormat) {
+            GLSMVertexInput.glVertexAttribIFormat(1, 4, GL11.GL_UNSIGNED_BYTE, 0);
+            GLSMVertexInput.glVertexAttribBinding(1, 1);
+            GLSMVertexInput.glBindVertexBuffer(1, vbo, 8L, POS_COLOR_STRIDE);
+        } else {
+            GLSMVertexInput.glVertexAttribIPointer(1, 4, GL11.GL_UNSIGNED_BYTE, POS_COLOR_STRIDE, 8L);
+        }
+        GLSMVertexInput.glEnableVertexAttribArray(1);
+        GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
+        GLSMVertexInput.glBindVertexArray(0);
+        final int list = recordSingleIndexedDraw(vao, ebo, GL11.GL_TRIANGLES, 6, GL11.GL_UNSIGNED_SHORT);
+
+        final IndexedDrawBatch batch = firstBatch(list);
+        assertNotNull(batch, "the integer attrib draw was not batched");
+        replay(list);
+        GLSMVertexInput.glBindVertexArray(vaoOf(batch));
+        final IntBuffer out = BufferUtils.createIntBuffer(16);
+        GL20.glGetVertexAttrib(1, GL30.GL_VERTEX_ATTRIB_ARRAY_INTEGER, out);
+        assertEquals(GL11.GL_TRUE, out.get(0), "the batched VAO must point the attrib as integer");
+        GLSMVertexInput.glBindVertexArray(0);
     }
 
     @Test
@@ -156,7 +218,7 @@ class IndexedDrawReplayTest extends DisplayListTestFixture {
 
         // Synthetic capture with a different layout that trips the >2GiB size guard.
         final AttribLayoutKey otherLayout = new AttribLayoutKey(
-            new int[]{2}, new int[]{4}, new int[]{GL11.GL_FLOAT}, new boolean[]{false});
+            new int[]{2}, new int[]{4}, new int[]{GL11.GL_FLOAT}, new boolean[]{false}, new boolean[1]);
         final ByteBuffer tinyVtx = MemoryUtilities.memAlloc(16);
         final ByteBuffer tinyIdx = MemoryUtilities.memAlloc(16);
         final IndexedDrawCapture huge = new IndexedDrawCapture(
@@ -186,7 +248,7 @@ class IndexedDrawReplayTest extends DisplayListTestFixture {
         final ByteBuffer vtx = MemoryUtilities.memAlloc(64);
         final ByteBuffer idx = MemoryUtilities.memAlloc(32);
         final IndexedDrawCapture cap = new IndexedDrawCapture(
-            new AttribLayoutKey(new int[]{0}, new int[]{2}, new int[]{GL11.GL_FLOAT}, new boolean[]{false}),
+            new AttribLayoutKey(new int[]{0}, new int[]{2}, new int[]{GL11.GL_FLOAT}, new boolean[]{false}, new boolean[1]),
             GL11.GL_TRIANGLES, 4, 6, vtx, idx, new BatchedIndexedDrawCmd());
 
         rec.writeIndexedDrawCapture(cap);

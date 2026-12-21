@@ -414,6 +414,7 @@ public class GLStateManager {
         glCtx.drawFramebufferGeneration++;
         glCtx.bumpGenerations(GLContextState.GEN_ALL);
 
+        glCtx.resetGenericCurrent();
         if (RENDER_BACKEND != null) {
             RENDER_BACKEND.invalidateStateMirror();
             GLSMAttribStack.replayStateToBackend();
@@ -516,10 +517,12 @@ public class GLStateManager {
         applyStencilBitMask(glCtx, stencilBitMask);
 
         GLSMRasterizer.probeLineWidthRange();
+        GLSMVertexInput.probeVertexInputLimits();
+        if (RENDER_BACKEND.supportsDebugGroups()) GLSMDraws.probeDebugLimits();
 
         // Sync default vertex attribs with GLSM cache initial values.
-        RENDER_BACKEND.vertexAttrib4f(1, 1.0f, 1.0f, 1.0f, 1.0f);    // COLOR = white
-        RENDER_BACKEND.vertexAttrib3f(4, 0.0f, 0.0f, 1.0f);          // NORMAL = +Z
+        GLSMCurrentAttribs.issueAttrib4f(glCtx, 1, 1.0f, 1.0f, 1.0f, 1.0f);
+        GLSMCurrentAttribs.issueAttrib3f(glCtx, 4, 0.0f, 0.0f, 1.0f);
 
         if (initConfig != null && (initConfig.isLwjglDebug() || CaptureGate.enabledAtStartup())) {
             if (RENDER_BACKEND.supportsDebugOutput()) {

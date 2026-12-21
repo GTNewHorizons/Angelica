@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.glsm;
 
+import com.gtnewhorizon.gtnhlib.client.renderer.vertex.VertexFormatElement;
 import com.gtnewhorizons.angelica.glsm.stacks.BooleanStateStack;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -31,6 +32,8 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 @GLCoreTest
 public class GLSM_PopAttribMaskFidelity_GLTest {
+
+    private static final int COLOR_ATTRIB = VertexFormatElement.Usage.COLOR.getAttributeLocation();
 
     private static int scanClipPlaneMask() {
         final BooleanStateStack[] planes = GLSMRasterizer.getClipPlaneStates();
@@ -249,6 +252,50 @@ public class GLSM_PopAttribMaskFidelity_GLTest {
         assertEquals(expected, GLSMEnable.glIsEnabledi(cap, index), "GLSM indexed enable 0x" + Integer.toHexString(cap) + "[" + index + "]");
     }
 
+    private static void assertCurrentAttrib(int index, float... expected) {
+        final FloatBuffer driver = BufferUtils.createFloatBuffer(4);
+        GL20.glGetVertexAttrib(index, GL20.GL_CURRENT_VERTEX_ATTRIB, driver);
+        final FloatBuffer cached = BufferUtils.createFloatBuffer(4);
+        GLSMQueries.glGetVertexAttribfv(index, GL20.GL_CURRENT_VERTEX_ATTRIB, cached);
+        for (int i = 0; i < expected.length; i++) {
+            assertEquals(expected[i], driver.get(i), "driver current attrib " + index + "[" + i + "] restored");
+            assertEquals(expected[i], cached.get(i), "GLSM current attrib " + index + "[" + i + "] restored");
+        }
+    }
+
+    private static void flushFfpColorOverGenericAttrib() {
+        GLSMCurrentAttribs.glVertexAttrib4f(7, 1.0f, 2.0f, 3.0f, 4.0f);
+        GLSMCurrentAttribs.glColor4f(0.5f, 0.25f, 0.75f, 1.0f);
+        flushFfpCurrent();
+    }
+
+    private static void flushFfpCurrent() {
+        final int program = GlTestSupport.program(GlTestSupport.TRIVIAL_VS, GlTestSupport.TRIVIAL_FS);
+        GLSMPrograms.glUseProgram(program);
+        GLSMCurrentAttribs.flushDeferredVertexAttribs(GLStateManager.ctx(), false, true, true, true);
+        GLSMPrograms.glUseProgram(0);
+        GLSMPrograms.glDeleteProgram(program);
+    }
+
+    private static void setFfpColor() {
+        GLSMCurrentAttribs.glVertexAttrib4f(COLOR_ATTRIB, 0.0f, 0.0f, 0.0f, 1.0f);
+        GLSMCurrentAttribs.glColor4f(0.5f, 0.25f, 0.75f, 1.0f);
+        flushFfpCurrent();
+    }
+
+    private static void assertFfpColorReissued() {
+        flushFfpCurrent();
+        final FloatBuffer driver = BufferUtils.createFloatBuffer(4);
+        GL20.glGetVertexAttrib(COLOR_ATTRIB, GL20.GL_CURRENT_VERTEX_ATTRIB, driver);
+        final float[] expected = {0.5f, 0.25f, 0.75f, 1.0f};
+        for (int i = 0; i < expected.length; i++) assertEquals(expected[i], driver.get(i), "driver color attrib[" + i + "] holds the FFP color after the next flush");
+    }
+
+    private static void resetFfpColor() {
+        GLSMCurrentAttribs.glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+        GLSMCurrentAttribs.glVertexAttrib4f(COLOR_ATTRIB, 0.0f, 0.0f, 0.0f, 1.0f);
+    }
+
     private static void assertIndexedInts(int pname, int index, int... expected) {
         GL30.glGetInteger(pname, index, (IntBuffer) glInts.clear());
         GLSMQueries.glGetIntegeri_v(pname, index, (IntBuffer) glsmInts.clear());
@@ -361,6 +408,14 @@ public class GLSM_PopAttribMaskFidelity_GLTest {
                 () -> verifyIsEnabled(GL30.GL_FRAMEBUFFER_SRGB, false, "sRGB restored"), () -> GLSMEnable.glDisable(GL30.GL_FRAMEBUFFER_SRGB)),
             row("framebuffer sRGB GL_ENABLE_BIT", core, GL11.GL_ENABLE_BIT, () -> GLSMEnable.glDisable(GL30.GL_FRAMEBUFFER_SRGB), () -> GLSMEnable.glEnable(GL30.GL_FRAMEBUFFER_SRGB),
                 () -> verifyIsEnabled(GL30.GL_FRAMEBUFFER_SRGB, false, "sRGB restored"), () -> GLSMEnable.glDisable(GL30.GL_FRAMEBUFFER_SRGB)),
+            row("generic current attrib GL_CURRENT_BIT", core, GL11.GL_CURRENT_BIT, () -> GLSMCurrentAttribs.glVertexAttrib4f(7, 0.0f, 0.0f, 0.0f, 1.0f), () -> GLSMCurrentAttribs.glVertexAttrib4f(7, 1.0f, 2.0f, 3.0f, 4.0f),
+                () -> assertCurrentAttrib(7, 0.0f, 0.0f, 0.0f, 1.0f), () -> GLSMCurrentAttribs.glVertexAttrib4f(7, 0.0f, 0.0f, 0.0f, 1.0f)),
+            row("generic current attrib after an FFP write GL_CURRENT_BIT", core, GL11.GL_CURRENT_BIT, () -> GLSMCurrentAttribs.glVertexAttrib4f(COLOR_ATTRIB, 0.0f, 0.0f, 0.0f, 1.0f),
+                GLSM_PopAttribMaskFidelity_GLTest::flushFfpColorOverGenericAttrib, () -> assertCurrentAttrib(COLOR_ATTRIB, 0.0f, 0.0f, 0.0f, 1.0f),
+                () -> GLSMCurrentAttribs.glVertexAttrib4f(COLOR_ATTRIB, 0.0f, 0.0f, 0.0f, 1.0f)),
+            row("FFP color after a generic pop GL_CURRENT_BIT", core, GL11.GL_CURRENT_BIT, GLSM_PopAttribMaskFidelity_GLTest::setFfpColor,
+                () -> GLSMCurrentAttribs.glVertexAttrib4f(COLOR_ATTRIB, 1.0f, 2.0f, 3.0f, 4.0f), GLSM_PopAttribMaskFidelity_GLTest::assertFfpColorReissued,
+                GLSM_PopAttribMaskFidelity_GLTest::resetFfpColor),
             row("program point size GL_ENABLE_BIT", core, GL11.GL_ENABLE_BIT, () -> GLSMEnable.glDisable(GL32.GL_PROGRAM_POINT_SIZE), () -> GLSMEnable.glEnable(GL32.GL_PROGRAM_POINT_SIZE),
                 () -> verifyIsEnabled(GL32.GL_PROGRAM_POINT_SIZE, false, "Program point size restored"), () -> GLSMEnable.glDisable(GL32.GL_PROGRAM_POINT_SIZE)),
             row("sample coverage GL_MULTISAMPLE_BIT", core, GL13.GL_MULTISAMPLE_BIT, defaultCoverage, () -> GLSMRasterizer.glSampleCoverage(0.5f, true),

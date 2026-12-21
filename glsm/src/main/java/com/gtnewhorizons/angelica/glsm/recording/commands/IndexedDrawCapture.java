@@ -137,6 +137,7 @@ public final class IndexedDrawCapture {
             final int[] sizes = new int[enabledCount];
             final int[] types = new int[enabledCount];
             final boolean[] normalized = new boolean[enabledCount];
+            final boolean[] integer = new boolean[enabledCount];
             int k = 0;
             for (int i = 0; i < VAOManager.MAX_ATTRIBS; i++) {
                 final AttribSnapshot.AttribDesc d = snap.get(i);
@@ -145,9 +146,10 @@ public final class IndexedDrawCapture {
                 sizes[k] = d.size();
                 types[k] = d.type();
                 normalized[k] = d.normalized();
+                integer[k] = d.integer();
                 k++;
             }
-            final AttribLayoutKey layoutKey = new AttribLayoutKey(locations, sizes, types, normalized);
+            final AttribLayoutKey layoutKey = new AttribLayoutKey(locations, sizes, types, normalized, integer);
             final int tightStride = layoutKey.stride();
 
             ByteBuffer sharedSrcBuffer = null;
@@ -158,18 +160,18 @@ public final class IndexedDrawCapture {
                 final AttribSnapshot.AttribDesc d = snap.get(locations[a]);
                 final int relOffset = (int) (d.offset() - d.readBufferBaseOffset());
 
-                final long readStart = relOffset + (long) minVtx * d.effectiveStride();
-                final long readEnd = relOffset + (long) maxVtx * d.effectiveStride() + (long) d.size() * d.typeSizeBytes();
+                final long readStart = relOffset + (long) minVtx * d.stride();
+                final long readEnd = relOffset + (long) maxVtx * d.stride() + GLTypes.vertexElementBytes(d.size(), d.type());
                 if (readStart < 0 || readEnd > d.readBuffer().capacity()) {
                     GLStateManager.warnOnce("vtx-oob", "[IndexedDrawCapture] attrib {} read extent {} exceeds snapshot {} bytes - skipping", d.location(), readEnd, d.readBuffer().capacity());
                     return null;
                 }
                 if (a == 0) {
                     sharedSrcBuffer = d.readBuffer();
-                    sharedSrcStride = d.effectiveStride();
+                    sharedSrcStride = d.stride();
                     sharedSrcBase = MemoryUtilities.memAddress0(sharedSrcBuffer) + relOffset + (long) minVtx * sharedSrcStride;
                     if (relOffset != layoutKey.offset(0)) tightSrc = false;
-                } else if (d.readBuffer() != sharedSrcBuffer || d.effectiveStride() != sharedSrcStride || relOffset != layoutKey.offset(a)) {
+                } else if (d.readBuffer() != sharedSrcBuffer || d.stride() != sharedSrcStride || relOffset != layoutKey.offset(a)) {
                     tightSrc = false;
                 }
             }
@@ -182,8 +184,8 @@ public final class IndexedDrawCapture {
             } else {
                 for (int a = 0; a < enabledCount; a++) {
                     final AttribSnapshot.AttribDesc d = snap.get(locations[a]);
-                    final int attribBytes = d.size() * d.typeSizeBytes();
-                    final int srcStride = d.effectiveStride();
+                    final int attribBytes = GLTypes.vertexElementBytes(d.size(), d.type());
+                    final int srcStride = d.stride();
                     final long srcStart = MemoryUtilities.memAddress0(d.readBuffer()) + (d.offset() - d.readBufferBaseOffset()) + (long) minVtx * srcStride;
                     final long dstStart = dstAddr + layoutKey.offset(a);
                     copyStrided(srcStart, srcStride, dstStart, tightStride, attribBytes, vertexCount);

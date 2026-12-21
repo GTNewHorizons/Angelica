@@ -388,6 +388,17 @@ public final class CommandRecorder {
         writeFloat(w);
     }
 
+    public void writeVertexAttribI(int index, boolean unsigned, int x, int y, int z, int w) {
+        ensureCapacity(28);
+        writeInt(GLCommand.VERTEX_ATTRIB_I);
+        writeInt(index);
+        writeInt(unsigned ? 1 : 0);
+        writeInt(x);
+        writeInt(y);
+        writeInt(z);
+        writeInt(w);
+    }
+
     public void writeClearColor(float r, float g, float b, float a) {
         ensureCapacity(20);
         writeInt(GLCommand.CLEAR_COLOR);

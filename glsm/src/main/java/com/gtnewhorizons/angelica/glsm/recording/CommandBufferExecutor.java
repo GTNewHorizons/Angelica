@@ -272,6 +272,15 @@ public final class CommandBufferExecutor {
                         memGetFloat(ptr + 12), memGetFloat(ptr + 16));
                     ptr += 20;
                 }
+                case GLCommand.VERTEX_ATTRIB_I -> {
+                    final int index = memGetInt(ptr);
+                    if (memGetInt(ptr + 4) != 0) {
+                        GLSMCurrentAttribs.glVertexAttribI4ui(index, memGetInt(ptr + 8), memGetInt(ptr + 12), memGetInt(ptr + 16), memGetInt(ptr + 20));
+                    } else {
+                        GLSMCurrentAttribs.glVertexAttribI4i(index, memGetInt(ptr + 8), memGetInt(ptr + 12), memGetInt(ptr + 16), memGetInt(ptr + 20));
+                    }
+                    ptr += 24;
+                }
                 case GLCommand.POINT_SIZE -> {
                     GLSMRasterizer.glPointSize(memGetFloat(ptr));
                     ptr += 4;

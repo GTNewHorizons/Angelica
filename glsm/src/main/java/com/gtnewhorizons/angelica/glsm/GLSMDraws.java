@@ -750,8 +750,7 @@ public final class GLSMDraws {
 
     private static boolean readsBufferObject(VAOManager vaos) {
         for (int i = 0; i < VAOManager.MAX_ATTRIBS; i++) {
-            final VAOManager.Attrib attrib = vaos.attrib(i);
-            if (attrib != null && attrib.enabled && attrib.vboId != 0) return true;
+            if (vaos.isAttribEnabled(i) && vaos.attribVBO(i) != 0) return true;
         }
         return false;
     }

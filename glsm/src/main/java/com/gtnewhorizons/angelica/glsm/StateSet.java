@@ -35,6 +35,7 @@ public final class StateSet {
     public static final int R_SAMPLE_COVERAGE = 1 << 21;
     public static final int R_CLAMP_COLOR = 1 << 22;
     public static final int R_READ_BUFFER = 1 << 23;
+    public static final int R_GENERIC_CURRENT = 1 << 24;
 
     public static final int B_FRAG_COLORBUF = 1;
     public static final int B_FRAG_TEXTURE = 1 << 1;
@@ -249,7 +250,7 @@ public final class StateSet {
             restore |= R_SAMPLE_COVERAGE;
         }
         if ((mask & GL11.GL_CURRENT_BIT) != 0) {
-            restore |= R_SECONDARY_COLOR;
+            restore |= R_SECONDARY_COLOR | R_GENERIC_CURRENT;
             bump |= B_CURRENT;
         }
         if ((mask & GL11.GL_STENCIL_BUFFER_BIT) != 0) {

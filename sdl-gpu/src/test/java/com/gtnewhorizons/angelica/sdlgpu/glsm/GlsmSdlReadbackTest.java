@@ -2,6 +2,8 @@ package com.gtnewhorizons.angelica.sdlgpu.glsm;
 
 import com.gtnewhorizons.angelica.glsm.GLSMBlend;
 import com.gtnewhorizons.angelica.glsm.GLSMBuffers;
+import com.gtnewhorizons.angelica.glsm.GLSMBlend;
+import com.gtnewhorizons.angelica.glsm.GLSMCurrentAttribs;
 import com.gtnewhorizons.angelica.glsm.GLSMDraws;
 import com.gtnewhorizons.angelica.glsm.GLSMEnable;
 import com.gtnewhorizons.angelica.glsm.GLSMFramebuffer;
@@ -1072,6 +1074,150 @@ class GlsmSdlReadbackTest {
             assertEquals((byte) (i + 1), dst.get(i), "byte " + i + " should hold the same-frame sub-data write");
         }
         GLSMBuffers.glDeleteBuffers(ssbo);
+    }
+
+    private static final String SEPARATE_FORMAT_VERT = """
+        #version 330 core
+        layout(location = 0) in uvec4 a_Position;
+        layout(location = 1) in vec4 a_Color;
+        layout(location = 2) in uvec4 a_Meta;
+        out vec4 v_Color;
+        void main() {
+            v_Color = vec4(a_Color.rg, float(a_Meta.x) / 255.0, 1.0);
+            gl_Position = vec4(float(a_Position.x) / 32767.5 - 1.0, float(a_Position.y) / 32767.5 - 1.0, 0.0, 1.0);
+        }
+        """;
+
+    private static final String SEPARATE_FORMAT_FRAG = """
+        #version 330 core
+        in vec4 v_Color;
+        out vec4 fragColor;
+        void main() { fragColor = v_Color; }
+        """;
+
+    private static final int SEPARATE_FORMAT_STRIDE = 16;
+
+    private static int separateFormatQuad(int x0, int x1, int red, int green, int meta) {
+        final ByteBuffer data = BufferUtils.createByteBuffer(4 * SEPARATE_FORMAT_STRIDE);
+        final int[][] corners = {{x0, 0}, {x1, 0}, {x1, 65535}, {x0, 65535}};
+        for (int[] c : corners) {
+            data.putShort((short) c[0]).putShort((short) c[1]).putShort((short) 0).putShort((short) 0);
+            data.put((byte) red).put((byte) green).put((byte) 0).put((byte) 255);
+            data.put((byte) meta).put((byte) 0).put((byte) 0).put((byte) 0);
+        }
+        data.flip();
+        final int vbo = GLSMBuffers.glGenBuffers();
+        GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, vbo);
+        GLSMBuffers.glBufferData(GL15.GL_ARRAY_BUFFER, data, GL15.GL_STATIC_DRAW);
+        GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
+        return vbo;
+    }
+
+    private static int quadIndices(int type) {
+        final ByteBuffer data = BufferUtils.createByteBuffer(6 * 4);
+        for (int index : new int[] {0, 1, 2, 2, 3, 0}) {
+            if (type == GL11.GL_UNSIGNED_INT) data.putInt(index); else data.putShort((short) index);
+        }
+        data.flip();
+        final int ibo = GLSMBuffers.glGenBuffers();
+        GLSMBuffers.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, ibo);
+        GLSMBuffers.glBufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, data, GL15.GL_STATIC_DRAW);
+        GLSMBuffers.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, 0);
+        return ibo;
+    }
+
+    private static void drawSeparateFormat(int vbo, int ibo, int indexType) {
+        GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, vbo);
+        GLSMVertexInput.glBindVertexBuffer(0, vbo, 0L, SEPARATE_FORMAT_STRIDE);
+        GLSMBuffers.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, ibo);
+        GLSMDraws.glDrawElements(GL11.GL_TRIANGLES, 6, indexType, 0L);
+        GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
+        GLSMBuffers.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, 0);
+        GLSMVertexInput.glBindVertexBuffer(0, 0, 0L, 0);
+    }
+
+    @Test
+    void separateFormatDrawsReadEachBindingInTurn() {
+        GlsmSdlHeadlessRig.bindTarget();
+        GlsmSdlHeadlessRig.clearTo(0.0f, 0.0f, 0.0f, 1.0f);
+        final int program = GlTestSupport.program(SEPARATE_FORMAT_VERT, SEPARATE_FORMAT_FRAG);
+        final int vao = GLSMVertexInput.glGenVertexArrays();
+        GLSMVertexInput.glBindVertexArray(vao);
+        GLSMVertexInput.glVertexAttribIFormat(0, 4, GL11.GL_UNSIGNED_SHORT, 0);
+        GLSMVertexInput.glVertexAttribBinding(0, 0);
+        GLSMVertexInput.glEnableVertexAttribArray(0);
+        GLSMVertexInput.glVertexAttribFormat(1, 4, GL11.GL_UNSIGNED_BYTE, true, 8);
+        GLSMVertexInput.glVertexAttribBinding(1, 0);
+        GLSMVertexInput.glEnableVertexAttribArray(1);
+        GLSMVertexInput.glVertexAttribIFormat(2, 4, GL11.GL_UNSIGNED_BYTE, 12);
+        GLSMVertexInput.glVertexAttribBinding(2, 0);
+        GLSMVertexInput.glEnableVertexAttribArray(2);
+        GLSMVertexInput.glBindVertexArray(0);
+        final int left = separateFormatQuad(0, 32767, 255, 0, 0);
+        final int right = separateFormatQuad(32768, 65535, 0, 255, 255);
+        final int leftIndices = quadIndices(GL11.GL_UNSIGNED_INT);
+        final int rightIndices = quadIndices(GL11.GL_UNSIGNED_SHORT);
+        try {
+            GLSMPrograms.glUseProgram(program);
+            GLSMVertexInput.glBindVertexArray(vao);
+            drawSeparateFormat(left, leftIndices, GL11.GL_UNSIGNED_INT);
+            drawSeparateFormat(right, rightIndices, GL11.GL_UNSIGNED_SHORT);
+            GLSMVertexInput.glBindVertexArray(0);
+
+            final int[] target = GlsmSdlHeadlessRig.readTarget();
+            final int row = GlsmSdlHeadlessRig.SIZE / 2 * GlsmSdlHeadlessRig.SIZE;
+            assertEquals(GlsmSdlHeadlessRig.RED, target[row + GlsmSdlHeadlessRig.SIZE / 4], "the first buffer draws the left half");
+            assertEquals(0xFF00FFFF, target[row + GlsmSdlHeadlessRig.SIZE * 3 / 4], "the second buffer draws the right half with its integer attrib");
+        } finally {
+            GLSMPrograms.glUseProgram(0);
+            GLSMVertexInput.glDeleteVertexArrays(vao);
+            GLSMBuffers.glDeleteBuffers(left);
+            GLSMBuffers.glDeleteBuffers(right);
+            GLSMBuffers.glDeleteBuffers(leftIndices);
+            GLSMBuffers.glDeleteBuffers(rightIndices);
+            GLSMPrograms.glDeleteProgram(program);
+        }
+    }
+
+    private static final String CURRENT_UINT_VERT = """
+        #version 330 core
+        layout(location = 3) in uvec4 a_Meta;
+        flat out uvec4 v_Meta;
+        void main() {
+            const vec2 corners[6] = vec2[](vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0));
+            v_Meta = a_Meta;
+            gl_Position = vec4(corners[gl_VertexID], 0.0, 1.0);
+        }
+        """;
+
+    private static final String CURRENT_UINT_FRAG = """
+        #version 330 core
+        flat in uvec4 v_Meta;
+        out vec4 fragColor;
+        void main() { fragColor = vec4(v_Meta) / 255.0; }
+        """;
+
+    @Test
+    void disabledIntegerAttribReadsItsCurrentValue() {
+        GlsmSdlHeadlessRig.bindTarget();
+        GlsmSdlHeadlessRig.clearTo(0.0f, 0.0f, 0.0f, 1.0f);
+        final int program = GlTestSupport.program(CURRENT_UINT_VERT, CURRENT_UINT_FRAG);
+        final int vao = GLSMVertexInput.glGenVertexArrays();
+        try {
+            GLSMPrograms.glUseProgram(program);
+            GLSMVertexInput.glBindVertexArray(vao);
+            GLSMVertexInput.glDisableVertexAttribArray(3);
+            GLSMCurrentAttribs.glVertexAttribI4ui(3, 255, 0, 255, 255);
+            GLSMDraws.glDrawArrays(GL11.GL_TRIANGLES, 0, 6);
+            GLSMVertexInput.glBindVertexArray(0);
+
+            GlsmSdlHeadlessRig.assertUniform(GlsmSdlHeadlessRig.readTarget(), 0xFFFF00FF, "the shader must see the raw uvec4 current value");
+        } finally {
+            GLSMCurrentAttribs.glVertexAttrib4f(3, 0.0f, 0.0f, 0.0f, 1.0f);
+            GLSMPrograms.glUseProgram(0);
+            GLSMVertexInput.glDeleteVertexArrays(vao);
+            GLSMPrograms.glDeleteProgram(program);
+        }
     }
 
     @Test

@@ -1,12 +1,16 @@
 package com.gtnewhorizons.angelica.glsm;
 
+import com.gtnewhorizon.gtnhlib.bytebuf.MemoryUtilities;
+import com.gtnewhorizons.angelica.glsm.ffp.VAOManager;
 import com.gtnewhorizons.angelica.glsm.recording.ImmediateModeRecorder;
+import com.gtnewhorizons.angelica.glsm.stacks.ArrayStateStack;
 import com.gtnewhorizons.angelica.glsm.states.PixelStoreState;
 import com.gtnewhorizons.angelica.glsm.states.PolygonState;
 import com.gtnewhorizons.angelica.glsm.states.ImageUnitBinding;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 import org.lwjgl.BufferUtils;
+import org.lwjgl.PointerBuffer;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
@@ -322,6 +326,8 @@ public final class GLSMQueries {
                 case GL11.GL_STENCIL_BITS -> GLSMFramebuffer.drawFramebufferBits(glCtx, true);
                 case GL11.GL_DEPTH_BITS -> GLSMFramebuffer.drawFramebufferBits(glCtx, false);
                 case GL20.GL_MAX_TEXTURE_COORDS -> MAX_TEXTURE_COORDS;
+                case GL20.GL_MAX_VERTEX_ATTRIBS -> GLSMVertexInput.maxVertexAttribs;
+                case GL43.GL_MAX_VERTEX_ATTRIB_BINDINGS -> GLSMVertexInput.maxVertexAttribBindings;
                 case GL20.GL_POINT_SPRITE_COORD_ORIGIN -> glCtx.pointState.getSpriteCoordOrigin();
                 case GL11.GL_RENDER_MODE -> FeedbackManager.getRenderMode();
                 default -> {
@@ -677,8 +683,9 @@ public final class GLSMQueries {
     static final int GL_POLYGON_OFFSET_CLAMP = 0x8E1B;
     static final int GL_PARAMETER_BUFFER = 0x80EE;
     static final int GL_PARAMETER_BUFFER_BINDING = 0x80EF;
-    private static final int INDEXED_ERROR = -1;
-    private static final int INDEXED_UNCACHED = 0;
+    static final int GL_VERTEX_BINDING_BUFFER = 0x8F4F;
+    private static final int QUERY_ERROR = -1;
+    private static final int QUERY_UNCACHED = 0;
 
     static int indexedCount(int pname) {
         return switch (pname) {
@@ -713,6 +720,10 @@ public final class GLSMQueries {
         return type;
     }
 
+    private static boolean isVertexBindingPname(int pname) {
+        return pname == GL_VERTEX_BINDING_BUFFER || pname == GL43.GL_VERTEX_BINDING_OFFSET || pname == GL43.GL_VERTEX_BINDING_STRIDE || pname == GL43.GL_VERTEX_BINDING_DIVISOR;
+    }
+
     private static int indexedQuery(GLContextState glCtx, int pname, int index) {
         if (!isCachingEnabled()) return QUERY_UNCACHED;
         final double[] out = glCtx.indexedQueryScratch;
@@ -726,6 +737,19 @@ public final class GLSMQueries {
             final int field = indexedBufferField(pname);
             if (field < 0) return indexed(out, LegacyQueries.INT, GLSMBuffers.indexedBufferBinding(glCtx, bufferTarget, index));
             return indexed(out, LegacyQueries.INT64, GLSMBuffers.indexedBufferRanges(glCtx, bufferTarget)[index * 2 + field]);
+        }
+        if (isVertexBindingPname(pname)) {
+            if (!GLSMVertexInput.isValidBinding(index)) {
+                recordError(GL11.GL_INVALID_VALUE);
+                return QUERY_ERROR;
+            }
+            final VAOManager vaos = glCtx.vaos;
+            return switch (pname) {
+                case GL_VERTEX_BINDING_BUFFER -> indexed(out, LegacyQueries.INT, vaos.bindingBuffer(index));
+                case GL43.GL_VERTEX_BINDING_OFFSET -> indexed(out, LegacyQueries.INT64, vaos.bindingOffset(index));
+                case GL43.GL_VERTEX_BINDING_STRIDE -> indexed(out, LegacyQueries.INT, vaos.bindingStride(index));
+                default -> indexed(out, LegacyQueries.INT, vaos.bindingDivisor(index));
+            };
         }
         final int count = indexedCount(pname);
         if (count == 0) return QUERY_UNCACHED;
@@ -1093,5 +1117,233 @@ public final class GLSMQueries {
         scratch.clear();
         glGetInteger(pname, scratch);
         for (int i = 0, count = Math.min(params.length, scratch.capacity()); i < count; i++) params[i] = scratch.get(i);
+    }
+
+    private static final int ATTRIB_IV = 0;
+    private static final int ATTRIB_IIV = 1;
+    private static final int ATTRIB_IUIV = 2;
+
+    private static int currentAttribBase(int index) {
+        if (!GLSMVertexInput.isValidAttrib(index)) {
+            recordError(GL11.GL_INVALID_VALUE);
+            return -1;
+        }
+        if (index == 0) {
+            recordError(GL11.GL_INVALID_OPERATION);
+            return -1;
+        }
+        return index * 4;
+    }
+
+    private static int vertexAttribParam(GLContextState glCtx, int index, int pname) {
+        if (!GLSMVertexInput.isValidAttrib(index)) {
+            recordError(GL11.GL_INVALID_VALUE);
+            return 0;
+        }
+        final VAOManager vaos = glCtx.vaos;
+        final VAOManager.Attrib a = vaos.generic(index);
+        final boolean specified = a != null && a.size != 0;
+        return switch (pname) {
+            case GL20.GL_VERTEX_ATTRIB_ARRAY_ENABLED -> vaos.isGenericEnabled(index) ? GL11.GL_TRUE : GL11.GL_FALSE;
+            case GL20.GL_VERTEX_ATTRIB_ARRAY_SIZE -> specified ? a.size : 4;
+            case GL20.GL_VERTEX_ATTRIB_ARRAY_STRIDE -> a != null ? a.stride : 0;
+            case GL20.GL_VERTEX_ATTRIB_ARRAY_TYPE -> specified ? a.type : GL11.GL_FLOAT;
+            case GL20.GL_VERTEX_ATTRIB_ARRAY_NORMALIZED -> a != null && a.normalized ? GL11.GL_TRUE : GL11.GL_FALSE;
+            case GL15.GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING -> vaos.bindingBuffer(vaos.attribBinding(index));
+            case GL30.GL_VERTEX_ATTRIB_ARRAY_INTEGER -> a != null && a.integer ? GL11.GL_TRUE : GL11.GL_FALSE;
+            case GL43.GL_VERTEX_ATTRIB_ARRAY_LONG -> GL11.GL_FALSE;
+            case GL33.GL_VERTEX_ATTRIB_ARRAY_DIVISOR -> vaos.bindingDivisor(vaos.attribBinding(index));
+            case GL43.GL_VERTEX_ATTRIB_BINDING -> vaos.attribBinding(index);
+            case GL43.GL_VERTEX_ATTRIB_RELATIVE_OFFSET -> vaos.attribRelativeOffset(index);
+            default -> {
+                recordError(GL11.GL_INVALID_ENUM);
+                yield 0;
+            }
+        };
+    }
+
+    private static int vertexAttribQuery(GLContextState glCtx, int index, int pname, boolean integer) {
+        if (!isCachingEnabled()) return QUERY_UNCACHED;
+        final double[] out = glCtx.indexedQueryScratch;
+        if (pname != GL20.GL_CURRENT_VERTEX_ATTRIB) return indexed(out, LegacyQueries.INT, vertexAttribParam(glCtx, index, pname));
+        final int base = currentAttribBase(index);
+        if (base < 0) return QUERY_ERROR;
+        final ArrayStateStack current = glCtx.genericCurrent;
+        for (int i = 0; i < 4; i++) {
+            final int bits = current.getInt(base + i);
+            out[i] = integer ? (double) bits : (double) Float.intBitsToFloat(bits);
+        }
+        // Float current values carry the INT tag so int sinks truncate them instead of rounding.
+        return LegacyQueries.INT | LegacyQueries.counted(4);
+    }
+
+    private static void backendVertexAttribiv(int form, int index, int pname, IntBuffer params) {
+        switch (form) {
+            case ATTRIB_IV -> RENDER_BACKEND.getVertexAttribiv(index, pname, params);
+            case ATTRIB_IIV -> RENDER_BACKEND.getVertexAttribIiv(index, pname, params);
+            default -> RENDER_BACKEND.getVertexAttribIuiv(index, pname, params);
+        }
+    }
+
+    private static int vertexAttribInt(int form, int index, int pname) {
+        rejectExitCapture();
+        final GLContextState glCtx = ctx();
+        final int desc = vertexAttribQuery(glCtx, index, pname, form != ATTRIB_IV);
+        if (desc == QUERY_ERROR) return 0;
+        if (desc != QUERY_UNCACHED) return indexedInt(LegacyQueries.type(desc), glCtx.indexedQueryScratch[0]);
+        if (form == ATTRIB_IV) return RENDER_BACKEND.getVertexAttribi(index, pname);
+        final IntBuffer scratch = glCtx.integer64Scratch;
+        scratch.clear();
+        backendVertexAttribiv(form, index, pname, scratch);
+        return scratch.get(0);
+    }
+
+    private static void vertexAttribiv(int form, int index, int pname, IntBuffer params) {
+        rejectExitCapture();
+        final GLContextState glCtx = ctx();
+        final int desc = vertexAttribQuery(glCtx, index, pname, form != ATTRIB_IV);
+        if (desc == QUERY_UNCACHED) backendVertexAttribiv(form, index, pname, params);
+        else if (desc != QUERY_ERROR) copyCached(glCtx, desc, params);
+    }
+
+    private static void vertexAttribiv(int form, int index, int pname, int[] params) {
+        rejectExitCapture();
+        final GLContextState glCtx = ctx();
+        final int desc = vertexAttribQuery(glCtx, index, pname, form != ATTRIB_IV);
+        if (desc != QUERY_UNCACHED) {
+            if (desc != QUERY_ERROR) copyCached(glCtx, desc, params);
+            return;
+        }
+        final IntBuffer scratch = glCtx.integer64Scratch;
+        scratch.clear();
+        backendVertexAttribiv(form, index, pname, scratch);
+        for (int i = 0, count = Math.min(params.length, 4); i < count; i++) params[i] = scratch.get(i);
+    }
+
+    public static int glGetVertexAttribi(int index, int pname) {
+        return vertexAttribInt(ATTRIB_IV, index, pname);
+    }
+
+    public static void glGetVertexAttribiv(int index, int pname, IntBuffer params) {
+        vertexAttribiv(ATTRIB_IV, index, pname, params);
+    }
+
+    public static void glGetVertexAttribiv(int index, int pname, int[] params) {
+        vertexAttribiv(ATTRIB_IV, index, pname, params);
+    }
+
+    public static void glGetVertexAttrib(int index, int pname, IntBuffer params) {
+        vertexAttribiv(ATTRIB_IV, index, pname, params);
+    }
+
+    public static void glGetVertexAttribfv(int index, int pname, FloatBuffer params) {
+        rejectExitCapture();
+        final GLContextState glCtx = ctx();
+        final int desc = vertexAttribQuery(glCtx, index, pname, false);
+        if (desc == QUERY_UNCACHED) RENDER_BACKEND.getVertexAttribfv(index, pname, params);
+        else if (desc != QUERY_ERROR) copyCached(glCtx, desc, params);
+    }
+
+    public static void glGetVertexAttribfv(int index, int pname, float[] params) {
+        rejectExitCapture();
+        final GLContextState glCtx = ctx();
+        final int desc = vertexAttribQuery(glCtx, index, pname, false);
+        if (desc != QUERY_UNCACHED) {
+            if (desc != QUERY_ERROR) copyCached(glCtx, desc, params);
+            return;
+        }
+        final FloatBuffer scratch = glCtx.queryScratch;
+        scratch.clear();
+        RENDER_BACKEND.getVertexAttribfv(index, pname, scratch);
+        for (int i = 0, count = Math.min(params.length, 4); i < count; i++) params[i] = scratch.get(i);
+    }
+
+    public static void glGetVertexAttrib(int index, int pname, FloatBuffer params) {
+        glGetVertexAttribfv(index, pname, params);
+    }
+
+    public static void glGetVertexAttribdv(int index, int pname, DoubleBuffer params) {
+        rejectExitCapture();
+        final GLContextState glCtx = ctx();
+        final int desc = vertexAttribQuery(glCtx, index, pname, false);
+        if (desc == QUERY_UNCACHED) RENDER_BACKEND.getVertexAttribdv(index, pname, params);
+        else if (desc != QUERY_ERROR) copyCached(glCtx, desc, params);
+    }
+
+    public static void glGetVertexAttribdv(int index, int pname, double[] params) {
+        rejectExitCapture();
+        final GLContextState glCtx = ctx();
+        final int desc = vertexAttribQuery(glCtx, index, pname, false);
+        if (desc != QUERY_UNCACHED) {
+            if (desc != QUERY_ERROR) copyCached(glCtx, desc, params);
+            return;
+        }
+        final DoubleBuffer scratch = glCtx.queryScratchDouble;
+        scratch.clear();
+        RENDER_BACKEND.getVertexAttribdv(index, pname, scratch);
+        for (int i = 0, count = Math.min(params.length, 4); i < count; i++) params[i] = scratch.get(i);
+    }
+
+    public static void glGetVertexAttrib(int index, int pname, DoubleBuffer params) {
+        glGetVertexAttribdv(index, pname, params);
+    }
+
+    public static int glGetVertexAttribIi(int index, int pname) {
+        return vertexAttribInt(ATTRIB_IIV, index, pname);
+    }
+
+    public static void glGetVertexAttribIiv(int index, int pname, IntBuffer params) {
+        vertexAttribiv(ATTRIB_IIV, index, pname, params);
+    }
+
+    public static void glGetVertexAttribIiv(int index, int pname, int[] params) {
+        vertexAttribiv(ATTRIB_IIV, index, pname, params);
+    }
+
+    public static void glGetVertexAttribI(int index, int pname, IntBuffer params) {
+        vertexAttribiv(ATTRIB_IIV, index, pname, params);
+    }
+
+    public static int glGetVertexAttribIui(int index, int pname) {
+        return vertexAttribInt(ATTRIB_IUIV, index, pname);
+    }
+
+    public static void glGetVertexAttribIuiv(int index, int pname, IntBuffer params) {
+        vertexAttribiv(ATTRIB_IUIV, index, pname, params);
+    }
+
+    public static void glGetVertexAttribIuiv(int index, int pname, int[] params) {
+        vertexAttribiv(ATTRIB_IUIV, index, pname, params);
+    }
+
+    public static void glGetVertexAttribIu(int index, int pname, IntBuffer params) {
+        vertexAttribiv(ATTRIB_IUIV, index, pname, params);
+    }
+
+    public static long glGetVertexAttribPointer(int index, int pname) {
+        rejectExitCapture();
+        if (!isCachingEnabled()) return RENDER_BACKEND.getVertexAttribPointer(index, pname);
+        if (!GLSMVertexInput.isValidAttrib(index)) {
+            recordError(GL11.GL_INVALID_VALUE);
+            return 0L;
+        }
+        if (pname != GL20.GL_VERTEX_ATTRIB_ARRAY_POINTER) {
+            recordError(GL11.GL_INVALID_ENUM);
+            return 0L;
+        }
+        return ctx().vaos.attribPointer(index);
+    }
+
+    public static ByteBuffer glGetVertexAttribPointer(int index, int pname, long result_size) {
+        final long address = glGetVertexAttribPointer(index, pname);
+        return address == 0 ? null : MemoryUtilities.memByteBuffer(address, (int) result_size);
+    }
+
+    public static void glGetVertexAttribPointer(int index, int pname, ByteBuffer pointer) {
+        MemoryUtilities.memPutLong(MemoryUtilities.memAddress(pointer), glGetVertexAttribPointer(index, pname));
+    }
+
+    public static void glGetVertexAttribPointerv(int index, int pname, PointerBuffer pointer) {
+        pointer.put(pointer.position(), glGetVertexAttribPointer(index, pname));
     }
 }

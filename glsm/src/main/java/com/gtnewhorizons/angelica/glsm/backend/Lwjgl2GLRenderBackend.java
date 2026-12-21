@@ -144,6 +144,11 @@ public final class Lwjgl2GLRenderBackend extends RenderBackend {
     }
 
     @Override
+    public boolean supportsSeparateVertexFormat() {
+        return caps.OpenGL43 || caps.GL_ARB_vertex_attrib_binding;
+    }
+
+    @Override
     public void updateDisplayFromWorkerThread(boolean processMessages) {
         if (processMessages) pumpDisplayMessages();
         Display.update(false);
@@ -1076,6 +1081,16 @@ public final class Lwjgl2GLRenderBackend extends RenderBackend {
     }
 
     @Override
+    public void vertexAttribI4i(int index, int v0, int v1, int v2, int v3) {
+        GL30.glVertexAttribI4i(index, v0, v1, v2, v3);
+    }
+
+    @Override
+    public void vertexAttribI4ui(int index, int v0, int v1, int v2, int v3) {
+        GL30.glVertexAttribI4ui(index, v0, v1, v2, v3);
+    }
+
+    @Override
     public int genBuffers() {
         return GL15.glGenBuffers();
     }
@@ -1375,6 +1390,53 @@ public final class Lwjgl2GLRenderBackend extends RenderBackend {
     @Override
     public void vertexAttribBinding(int attribindex, int bindingindex) {
         GL43.glVertexAttribBinding(attribindex, bindingindex);
+    }
+
+    @Override
+    public void vertexBindingDivisor(int bindingindex, int divisor) {
+        GL43.glVertexBindingDivisor(bindingindex, divisor);
+    }
+
+    private final IntBuffer vertexAttribInt = BufferUtils.createIntBuffer(4);
+    private final ByteBuffer vertexAttribPointer = BufferUtils.createByteBuffer(8);
+
+    @Override
+    public int getVertexAttribi(int index, int pname) {
+        vertexAttribInt.clear();
+        GL20.glGetVertexAttrib(index, pname, vertexAttribInt);
+        return vertexAttribInt.get(0);
+    }
+
+    @Override
+    public void getVertexAttribiv(int index, int pname, IntBuffer params) {
+        GL20.glGetVertexAttrib(index, pname, params);
+    }
+
+    @Override
+    public void getVertexAttribfv(int index, int pname, FloatBuffer params) {
+        GL20.glGetVertexAttrib(index, pname, params);
+    }
+
+    @Override
+    public void getVertexAttribdv(int index, int pname, DoubleBuffer params) {
+        GL20.glGetVertexAttrib(index, pname, params);
+    }
+
+    @Override
+    public void getVertexAttribIiv(int index, int pname, IntBuffer params) {
+        GL30.glGetVertexAttribI(index, pname, params);
+    }
+
+    @Override
+    public void getVertexAttribIuiv(int index, int pname, IntBuffer params) {
+        GL30.glGetVertexAttribIu(index, pname, params);
+    }
+
+    @Override
+    public long getVertexAttribPointer(int index, int pname) {
+        vertexAttribPointer.putLong(0, 0L);
+        GL20.glGetVertexAttribPointer(index, pname, vertexAttribPointer);
+        return vertexAttribPointer.getLong(0);
     }
 
     @Override

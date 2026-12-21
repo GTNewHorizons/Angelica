@@ -507,6 +507,7 @@ public final class PipelineCache {
                 h = Hashing.fmix64(h, w1);
             } else if (i < sivsLen) {
                 h = Hashing.fmix64(h, Hashing.packHiLo(i, shaderInputVecSize[i]));
+                if (i < sibtLen) h = Hashing.fmix64(h, shaderInputBaseType[i]);
             }
         }
         final int slot = vao.slotCursor;
@@ -691,7 +692,7 @@ public final class PipelineCache {
             if (enabled) {
                 final int b = vao.attribBinding[i];
                 final int boundStride = vao.bindingStride[b];
-                final int stride = boundStride != 0 ? boundStride : (vao.attribStride[i] != 0 ? vao.attribStride[i] : vao.attribSize[i] * GLTypes.sizeBytes(vao.attribType[i]));
+                final int stride = boundStride != 0 ? boundStride : (vao.attribStride[i] != 0 ? vao.attribStride[i] : GLTypes.vertexElementBytes(vao.attribSize[i], vao.attribType[i]));
                 int fmt = mapVertexFormat(vao.attribSize[i], vao.attribType[i], vao.attribNormalized[i], vao.attribIsInteger[i]);
                 if (i < shaderInputBaseType.length) fmt = correctSignedness(fmt, shaderInputBaseType[i]);
                 final String tag = shaderExpects ? "VAO-enabled" : "VAO-enabled shader-extra (dropped)";
@@ -974,10 +975,10 @@ public final class PipelineCache {
             if (enabled) {
                 final int b = vao.attribBinding[i];
                 final int boundStride = vao.bindingStride[b];
-                final int stride = boundStride != 0 ? boundStride : (vao.attribStride[i] != 0 ? vao.attribStride[i] : vao.attribSize[i] * GLTypes.sizeBytes(vao.attribType[i]));
+                final int stride = boundStride != 0 ? boundStride : (vao.attribStride[i] != 0 ? vao.attribStride[i] : GLTypes.vertexElementBytes(vao.attribSize[i], vao.attribType[i]));
                 final int divisor = vao.bindingDivisor[b];
                 final int relOff = vao.attribRelativeOffset[i] + vertexOffsetMisalign(vao.bindingOffset[b]);
-                final int attribAlign = GLTypes.sizeBytes(vao.attribType[i]);
+                final int attribAlign = GLTypes.vertexAlignBytes(vao.attribType[i]);
                 if (attribAlign > 0 && (stride % attribAlign) != 0) {
                     LOG.warn("[PipelineCache] unaligned vertex stride: location={} stride={} type=0x{} size={} -- attribAddress will not satisfy format alignment; fix producer", i, stride, Integer.toHexString(vao.attribType[i]), vao.attribSize[i]);
                 }
@@ -1020,12 +1021,14 @@ public final class PipelineCache {
                     .offset(relOff);
             } else {
                 final int vecSize = i < shaderInputVecSize.length ? shaderInputVecSize[i] : 4;
+                final int baseType = i < shaderInputBaseType.length ? shaderInputBaseType[i] : Spvc.SPVC_BASETYPE_FP32;
+                final boolean integerInput = baseType == Spvc.SPVC_BASETYPE_INT32 || baseType == Spvc.SPVC_BASETYPE_UINT32;
                 bindings.get(i)
                     .slot(i).pitch(constantPitch)
                     .input_rate(SDL_GPU_VERTEXINPUTRATE_INSTANCE).instance_step_rate(0);
                 attrs.get(i)
                     .location(i).buffer_slot(i)
-                    .format(mapVertexFormat(vecSize, GL11.GL_FLOAT, false, false))
+                    .format(correctSignedness(mapVertexFormat(vecSize, integerInput ? GL11.GL_INT : GL11.GL_FLOAT, false, integerInput), baseType))
                     .offset(0);
             }
         }

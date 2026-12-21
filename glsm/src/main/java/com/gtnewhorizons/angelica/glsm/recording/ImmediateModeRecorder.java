@@ -266,7 +266,7 @@ public final class ImmediateModeRecorder {
 
             final AttribReader r = readers[i];
             r.data = d.readBuffer();
-            r.stride = d.effectiveStride();
+            r.stride = d.stride();
             r.baseOffset = (int) (d.offset() - d.readBufferBaseOffset());
             r.size = d.size();
             r.loc = i;

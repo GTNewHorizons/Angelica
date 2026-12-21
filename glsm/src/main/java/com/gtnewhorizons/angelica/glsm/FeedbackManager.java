@@ -1,6 +1,5 @@
 package com.gtnewhorizons.angelica.glsm;
 
-import com.gtnewhorizons.angelica.glsm.ffp.VAOManager;
 import com.gtnewhorizons.angelica.glsm.recording.ImmediateModeRecorder;
 import com.gtnewhorizons.angelica.glsm.states.ViewportState;
 import org.joml.Matrix4f;
@@ -265,9 +264,9 @@ public class FeedbackManager {
     }
 
     private static void readPositionBuffer(long offset, ByteBuffer destination, GLContextState glCtx) {
-        final VAOManager.Attrib position = glCtx.vaos.attrib(0);
-        if (position != null && position.clientPointer != null) {
-            final ByteBuffer source = position.clientPointer.duplicate();
+        final ByteBuffer clientPositions = glCtx.vaos.attribClientPointer(0);
+        if (clientPositions != null) {
+            final ByteBuffer source = clientPositions.duplicate();
             source.position(source.position() + (int) offset);
             if (source.remaining() > destination.remaining()) source.limit(source.position() + destination.remaining());
             destination.duplicate().put(source);

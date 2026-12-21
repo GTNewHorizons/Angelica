@@ -11,6 +11,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.lwjgl.BufferUtils;
+import org.lwjgl.PointerBuffer;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
@@ -20,6 +21,7 @@ import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL33;
 import org.lwjgl.opengl.GL41;
 import org.lwjgl.opengl.GL43;
+import org.lwjgl.opengl.GL44;
 
 import java.nio.ByteBuffer;
 import java.util.Objects;
@@ -27,6 +29,7 @@ import java.util.function.IntSupplier;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 @GLCoreTest
 public class GLSM_ErrorLatch_GLTest {
@@ -78,6 +81,25 @@ public class GLSM_ErrorLatch_GLTest {
             new Producer("glVertexAttribPointer 2_10_10_10 size 3", GL11.GL_INVALID_OPERATION, GLSM_ErrorLatch_GLTest::bindScratchVao, () -> GLSMVertexInput.glVertexAttribPointer(PROBED_ATTRIB, 3, GL33.GL_INT_2_10_10_10_REV, true, 0, 0L), GLSM_ErrorLatch_GLTest::probedAttribFormat, GLSM_ErrorLatch_GLTest::deleteScratchVao),
             new Producer("glVertexAttribPointer 10F_11F_11F size 4", GL11.GL_INVALID_OPERATION, GLSM_ErrorLatch_GLTest::bindScratchVao, () -> GLSMVertexInput.glVertexAttribPointer(PROBED_ATTRIB, 4, GL30.GL_UNSIGNED_INT_10F_11F_11F_REV, false, 0, 0L), GLSM_ErrorLatch_GLTest::probedAttribFormat, GLSM_ErrorLatch_GLTest::deleteScratchVao),
             new Producer("glVertexAttribIPointer float type", GL11.GL_INVALID_ENUM, GLSM_ErrorLatch_GLTest::bindScratchVao, () -> GLSMVertexInput.glVertexAttribIPointer(PROBED_ATTRIB, 4, GL11.GL_FLOAT, 0, 0L), GLSM_ErrorLatch_GLTest::probedAttribFormat, GLSM_ErrorLatch_GLTest::deleteScratchVao),
+            new Producer("glVertexAttribDivisor index past max", GL11.GL_INVALID_VALUE, GLSM_ErrorLatch_GLTest::bindScratchVao, () -> GLSMVertexInput.glVertexAttribDivisor(VAOManager.MAX_ATTRIBS, 1), GLSM_ErrorLatch_GLTest::probedBinding, GLSM_ErrorLatch_GLTest::deleteScratchVao),
+            new Producer("glBindVertexBuffer binding index past max", GL11.GL_INVALID_VALUE, GLSM_ErrorLatch_GLTest::bindScratchVao, () -> GLSMVertexInput.glBindVertexBuffer(VAOManager.MAX_ATTRIBS, 0, 0L, 16), GLSM_ErrorLatch_GLTest::probedBinding, GLSM_ErrorLatch_GLTest::deleteScratchVao),
+            new Producer("glBindVertexBuffer negative offset", GL11.GL_INVALID_VALUE, GLSM_ErrorLatch_GLTest::bindScratchVao, () -> GLSMVertexInput.glBindVertexBuffer(PROBED_ATTRIB, 0, -4L, 16), GLSM_ErrorLatch_GLTest::probedBinding, GLSM_ErrorLatch_GLTest::deleteScratchVao),
+            new Producer("glBindVertexBuffer negative stride", GL11.GL_INVALID_VALUE, GLSM_ErrorLatch_GLTest::bindScratchVao, () -> GLSMVertexInput.glBindVertexBuffer(PROBED_ATTRIB, 0, 0L, -4), GLSM_ErrorLatch_GLTest::probedBinding, GLSM_ErrorLatch_GLTest::deleteScratchVao),
+            new Producer("glBindVertexBuffer stride past MAX_VERTEX_ATTRIB_STRIDE", GL11.GL_INVALID_VALUE, GLSM_ErrorLatch_GLTest::bindScratchVaoOnGL44, () -> GLSMVertexInput.glBindVertexBuffer(PROBED_ATTRIB, 0, 0L, maxVertexAttribStride() + 1), GLSM_ErrorLatch_GLTest::probedBinding, GLSM_ErrorLatch_GLTest::deleteScratchVao),
+            new Producer("glBindVertexBuffers past MAX_VERTEX_ATTRIB_BINDINGS", GL11.GL_INVALID_OPERATION, GLSM_ErrorLatch_GLTest::bindScratchVao, () -> GLSMVertexInput.glBindVertexBuffers(PROBED_ATTRIB, VAOManager.MAX_ATTRIBS, null, null, null), GLSM_ErrorLatch_GLTest::probedBinding, GLSM_ErrorLatch_GLTest::deleteScratchVao),
+            new Producer("glBindVertexBuffers negative offset", GL11.GL_INVALID_VALUE, GLSM_ErrorLatch_GLTest::bindScratchVao, () -> GLSMVertexInput.glBindVertexBuffers(PROBED_ATTRIB, new int[] {0}, pointers(-4L), new int[] {16}), GLSM_ErrorLatch_GLTest::probedBinding, GLSM_ErrorLatch_GLTest::deleteScratchVao),
+            new Producer("glBindVertexBuffers negative stride", GL11.GL_INVALID_VALUE, GLSM_ErrorLatch_GLTest::bindScratchVao, () -> GLSMVertexInput.glBindVertexBuffers(PROBED_ATTRIB, new int[] {0}, pointers(0L), new int[] {-4}), GLSM_ErrorLatch_GLTest::probedBinding, GLSM_ErrorLatch_GLTest::deleteScratchVao),
+            new Producer("glBindVertexBuffers stride past MAX_VERTEX_ATTRIB_STRIDE", GL11.GL_INVALID_VALUE, GLSM_ErrorLatch_GLTest::bindScratchVaoOnGL44, () -> GLSMVertexInput.glBindVertexBuffers(PROBED_ATTRIB, new int[] {0}, pointers(0L), new int[] {maxVertexAttribStride() + 1}), GLSM_ErrorLatch_GLTest::probedBinding, GLSM_ErrorLatch_GLTest::deleteScratchVao),
+            new Producer("glVertexBindingDivisor binding index past max", GL11.GL_INVALID_VALUE, GLSM_ErrorLatch_GLTest::bindScratchVao, () -> GLSMVertexInput.glVertexBindingDivisor(VAOManager.MAX_ATTRIBS, 1), GLSM_ErrorLatch_GLTest::probedBinding, GLSM_ErrorLatch_GLTest::deleteScratchVao),
+            new Producer("glVertexAttribFormat index past max", GL11.GL_INVALID_VALUE, GLSM_ErrorLatch_GLTest::bindScratchVao, () -> GLSMVertexInput.glVertexAttribFormat(VAOManager.MAX_ATTRIBS, 4, GL11.GL_FLOAT, false, 0), GLSM_ErrorLatch_GLTest::probedAttribSource, GLSM_ErrorLatch_GLTest::deleteScratchVao),
+            new Producer("glVertexAttribFormat illegal type", GL11.GL_INVALID_ENUM, GLSM_ErrorLatch_GLTest::bindScratchVao, () -> GLSMVertexInput.glVertexAttribFormat(PROBED_ATTRIB, 4, GL11.GL_BITMAP, false, 0), GLSM_ErrorLatch_GLTest::probedAttribSource, GLSM_ErrorLatch_GLTest::deleteScratchVao),
+            new Producer("glVertexAttribFormat size 5", GL11.GL_INVALID_VALUE, GLSM_ErrorLatch_GLTest::bindScratchVao, () -> GLSMVertexInput.glVertexAttribFormat(PROBED_ATTRIB, 5, GL11.GL_FLOAT, false, 0), GLSM_ErrorLatch_GLTest::probedAttribSource, GLSM_ErrorLatch_GLTest::deleteScratchVao),
+            new Producer("glVertexAttribFormat BGRA unnormalized", GL11.GL_INVALID_OPERATION, GLSM_ErrorLatch_GLTest::bindScratchVao, () -> GLSMVertexInput.glVertexAttribFormat(PROBED_ATTRIB, GL12.GL_BGRA, GL11.GL_UNSIGNED_BYTE, false, 0), GLSM_ErrorLatch_GLTest::probedAttribSource, GLSM_ErrorLatch_GLTest::deleteScratchVao),
+            new Producer("glVertexAttribFormat relative offset past max", GL11.GL_INVALID_VALUE, GLSM_ErrorLatch_GLTest::bindScratchVao, () -> GLSMVertexInput.glVertexAttribFormat(PROBED_ATTRIB, 4, GL11.GL_FLOAT, false, Integer.MAX_VALUE), GLSM_ErrorLatch_GLTest::probedAttribSource, GLSM_ErrorLatch_GLTest::deleteScratchVao),
+            new Producer("glVertexAttribIFormat float type", GL11.GL_INVALID_ENUM, GLSM_ErrorLatch_GLTest::bindScratchVao, () -> GLSMVertexInput.glVertexAttribIFormat(PROBED_ATTRIB, 4, GL11.GL_FLOAT, 0), GLSM_ErrorLatch_GLTest::probedAttribSource, GLSM_ErrorLatch_GLTest::deleteScratchVao),
+            new Producer("glVertexAttribIFormat BGRA size", GL11.GL_INVALID_VALUE, GLSM_ErrorLatch_GLTest::bindScratchVao, () -> GLSMVertexInput.glVertexAttribIFormat(PROBED_ATTRIB, GL12.GL_BGRA, GL11.GL_UNSIGNED_BYTE, 0), GLSM_ErrorLatch_GLTest::probedAttribSource, GLSM_ErrorLatch_GLTest::deleteScratchVao),
+            new Producer("glVertexAttribBinding attrib index past max", GL11.GL_INVALID_VALUE, GLSM_ErrorLatch_GLTest::bindScratchVao, () -> GLSMVertexInput.glVertexAttribBinding(VAOManager.MAX_ATTRIBS, 0), GLSM_ErrorLatch_GLTest::probedAttribSource, GLSM_ErrorLatch_GLTest::deleteScratchVao),
+            new Producer("glVertexAttribBinding binding index past max", GL11.GL_INVALID_VALUE, GLSM_ErrorLatch_GLTest::bindScratchVao, () -> GLSMVertexInput.glVertexAttribBinding(PROBED_ATTRIB, VAOManager.MAX_ATTRIBS), GLSM_ErrorLatch_GLTest::probedAttribSource, GLSM_ErrorLatch_GLTest::deleteScratchVao),
             new Producer("glColorPointer illegal type", GL11.GL_INVALID_ENUM, GLSM_ErrorLatch_GLTest::bindScratchVao, () -> GLSMVertexInput.glColorPointer(4, GL41.GL_FIXED, 0, 0L), GLSM_ErrorLatch_GLTest::probedColorFormat, GLSM_ErrorLatch_GLTest::deleteScratchVao),
             new Producer("glColorPointer BGRA with a float type", GL11.GL_INVALID_OPERATION, GLSM_ErrorLatch_GLTest::bindScratchVao, () -> GLSMVertexInput.glColorPointer(GL12.GL_BGRA, GL11.GL_FLOAT, 0, 0L), GLSM_ErrorLatch_GLTest::probedColorFormat, GLSM_ErrorLatch_GLTest::deleteScratchVao),
             new Producer("glVertexPointer size 1", GL11.GL_INVALID_VALUE, GLSM_ErrorLatch_GLTest::bindScratchVao, () -> GLSMVertexInput.glVertexPointer(1, GL11.GL_FLOAT, 0, 0L), GLSM_ErrorLatch_GLTest::probedPositionFormat, GLSM_ErrorLatch_GLTest::deleteScratchVao),
@@ -356,6 +378,30 @@ public class GLSM_ErrorLatch_GLTest {
     private static void deleteScratchVao() {
         GLSMVertexInput.glBindVertexArray(savedName);
         GLSMVertexInput.glDeleteVertexArrays(scratchName);
+    }
+
+    private static void bindScratchVaoOnGL44() {
+        bindScratchVao();
+        assumeTrue(GLSMVertexInput.checksVertexAttribStride, "MAX_VERTEX_ATTRIB_STRIDE is checked from GL 4.4");
+    }
+
+    private static int maxVertexAttribStride() {
+        return GLSMQueries.glGetInteger(GL44.GL_MAX_VERTEX_ATTRIB_STRIDE);
+    }
+
+    private static PointerBuffer pointers(long value) {
+        final PointerBuffer out = BufferUtils.createPointerBuffer(1);
+        out.put(0, value);
+        return out;
+    }
+
+    private static int probedBinding() {
+        return Objects.hash(GLSMQueries.glGetIntegeri(GLSMQueries.GL_VERTEX_BINDING_BUFFER, PROBED_ATTRIB), GLSMQueries.glGetInteger64i(GL43.GL_VERTEX_BINDING_OFFSET, PROBED_ATTRIB),
+            GLSMQueries.glGetIntegeri(GL43.GL_VERTEX_BINDING_STRIDE, PROBED_ATTRIB), GLSMQueries.glGetIntegeri(GL43.GL_VERTEX_BINDING_DIVISOR, PROBED_ATTRIB));
+    }
+
+    private static int probedAttribSource() {
+        return Objects.hash(probedAttribFormat(), GLSMQueries.glGetVertexAttribi(PROBED_ATTRIB, GL43.GL_VERTEX_ATTRIB_BINDING), GLSMQueries.glGetVertexAttribi(PROBED_ATTRIB, GL43.GL_VERTEX_ATTRIB_RELATIVE_OFFSET));
     }
 
     private static int probedAttribFormat() {

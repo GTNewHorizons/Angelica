@@ -407,8 +407,7 @@ public class RenderSystem {
     }
 
     public static void vertexAttrib4f(int index, float v0, float v1, float v2, float v3) {
-        GLStateManager.rejectExitCapture();
-        RENDER_BACKEND.vertexAttrib4f(index, v0, v1, v2, v3);
+        GLSMCurrentAttribs.glVertexAttrib4f(index, v0, v1, v2, v3);
     }
 
     public static void detachShader(int program, int shader) {

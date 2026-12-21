@@ -73,6 +73,7 @@ public abstract class RenderBackend {
     public boolean prefersUnorderedBufferWrites() { return false; }
     public boolean bufferTexturesAreStorageBuffers() { return false; }
     public boolean supportsOcclusionQueries() { return true; }
+    public boolean supportsSeparateVertexFormat() { return false; }
     public boolean vertexIdIncludesBaseVertex() { return true; }
 
     public boolean framebufferCompletenessIsMeaningful() { return true; }
@@ -782,6 +783,8 @@ public abstract class RenderBackend {
     public abstract void vertexAttrib2f(int index, float v0, float v1);
     public abstract void vertexAttrib3f(int index, float v0, float v1, float v2);
     public abstract void vertexAttrib4f(int index, float v0, float v1, float v2, float v3);
+    public abstract void vertexAttribI4i(int index, int v0, int v1, int v2, int v3);
+    public abstract void vertexAttribI4ui(int index, int v0, int v1, int v2, int v3);
 
     public abstract int genBuffers();
     public abstract void deleteBuffers(int buffer);
@@ -853,6 +856,28 @@ public abstract class RenderBackend {
     public abstract void vertexAttribFormat(int attribindex, int size, int type, boolean normalized, int relativeoffset);
     public abstract void vertexAttribIFormat(int attribindex, int size, int type, int relativeoffset);
     public abstract void vertexAttribBinding(int attribindex, int bindingindex);
+    public abstract void vertexBindingDivisor(int bindingindex, int divisor);
+    public int getVertexAttribi(int index, int pname) {
+        throw new UnsupportedOperationException("glGetVertexAttribiv(0x" + Integer.toHexString(pname) + ") is not supported by " + getClass().getSimpleName());
+    }
+    public void getVertexAttribiv(int index, int pname, IntBuffer params) {
+        throw new UnsupportedOperationException("glGetVertexAttribiv(0x" + Integer.toHexString(pname) + ") is not supported by " + getClass().getSimpleName());
+    }
+    public void getVertexAttribfv(int index, int pname, FloatBuffer params) {
+        throw new UnsupportedOperationException("glGetVertexAttribfv(0x" + Integer.toHexString(pname) + ") is not supported by " + getClass().getSimpleName());
+    }
+    public void getVertexAttribdv(int index, int pname, DoubleBuffer params) {
+        throw new UnsupportedOperationException("glGetVertexAttribdv(0x" + Integer.toHexString(pname) + ") is not supported by " + getClass().getSimpleName());
+    }
+    public void getVertexAttribIiv(int index, int pname, IntBuffer params) {
+        throw new UnsupportedOperationException("glGetVertexAttribIiv(0x" + Integer.toHexString(pname) + ") is not supported by " + getClass().getSimpleName());
+    }
+    public void getVertexAttribIuiv(int index, int pname, IntBuffer params) {
+        throw new UnsupportedOperationException("glGetVertexAttribIuiv(0x" + Integer.toHexString(pname) + ") is not supported by " + getClass().getSimpleName());
+    }
+    public long getVertexAttribPointer(int index, int pname) {
+        throw new UnsupportedOperationException("glGetVertexAttribPointerv(0x" + Integer.toHexString(pname) + ") is not supported by " + getClass().getSimpleName());
+    }
 
     public abstract int createTextures(int target);
     public abstract void bindTextureUnit(int unit, int texture);

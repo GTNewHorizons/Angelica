@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.lwjgl.BufferUtils;
+import org.lwjgl.PointerBuffer;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
@@ -29,6 +30,7 @@ import java.nio.Buffer;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
+import java.util.function.BooleanSupplier;
 import java.util.function.IntSupplier;
 import java.util.stream.Stream;
 
@@ -47,6 +49,7 @@ import static com.gtnewhorizons.angelica.glsm.GLContextState.GEN_VIEWPORT;
 import static com.gtnewhorizons.angelica.glsm.GlTestSupport.floats;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 @GLCoreTest
 public class GLSM_DirtyTracking_UnitTest {
@@ -63,6 +66,8 @@ public class GLSM_DirtyTracking_UnitTest {
 
     private static final int POSITION_LOC = VertexFormatElement.Usage.POSITION.getAttributeLocation();
     private static final int ATTRIB = 7;
+    private static final int BINDING = 9;
+    private static final int NO_GROUP = -1;
     private static final int RELEASE_DELAY_FRAMES = Reflect.getStatic(GLSMTextureLifetime.class, "RELEASE_DELAY_FRAMES");
 
     private static int vao;
@@ -95,8 +100,9 @@ public class GLSM_DirtyTracking_UnitTest {
         framebuffer = GLSMFramebuffer.glGenFramebuffers();
         GLSMFramebuffer.glBindFramebuffer(GL30.GL_FRAMEBUFFER, framebuffer);
         GLSMFramebuffer.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, texture, 0);
-        GLSMFramebuffer.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
         framebufferB = GLSMFramebuffer.glGenFramebuffers();
+        GLSMFramebuffer.glBindFramebuffer(GL30.GL_FRAMEBUFFER, framebufferB);
+        GLSMFramebuffer.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
         sampler = GLSMTextures.glGenSamplers();
         programA = GlTestSupport.program(GlTestSupport.TRIVIAL_VS, GlTestSupport.TRIVIAL_FS);
         programB = GlTestSupport.program(GlTestSupport.TRIVIAL_VS, GlTestSupport.TRIVIAL_FS);
@@ -116,7 +122,11 @@ public class GLSM_DirtyTracking_UnitTest {
         GLSMVertexInput.glDeleteVertexArrays(vao);
     }
 
-    private record Change(String label, ToIntFunction<GLContextState> generation, Runnable reset, Runnable change, int attribBits, int clientBits) {
+    private record Change(String label, int group, Runnable reset, Runnable change, int attribBits, int clientBits, BooleanSupplier supported) {
+        Change(String label, int group, Runnable reset, Runnable change, int attribBits, int clientBits) {
+            this(label, group, reset, change, attribBits, clientBits, () -> true);
+        }
+
         @Override
         public String toString() {
             return label;
@@ -125,57 +135,70 @@ public class GLSM_DirtyTracking_UnitTest {
 
     static Stream<Change> changes() {
         return Stream.of(
-            new Change("blend func", c -> c.blendGeneration, () -> GLSMBlend.glBlendFunc(GL11.GL_ONE, GL11.GL_ZERO), () -> GLSMBlend.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA), GL11.GL_COLOR_BUFFER_BIT, 0),
-            new Change("blend equation", c -> c.blendGeneration, () -> GLSMBlend.glBlendEquation(GL14.GL_FUNC_ADD), () -> GLSMBlend.glBlendEquation(GL14.GL_MAX), 0, 0),
-            new Change("blend color", c -> c.blendGeneration, () -> GLSMBlend.glBlendColor(0.0f, 0.0f, 0.0f, 0.0f), () -> GLSMBlend.glBlendColor(0.5f, 0.0f, 0.0f, 1.0f), 0, 0),
-            new Change("blend enable", c -> c.blendGeneration, () -> GLSMEnable.glDisable(GL11.GL_BLEND), () -> GLSMEnable.glEnable(GL11.GL_BLEND), 0, 0),
-            new Change("per-buffer blend enable", c -> c.blendGeneration, () -> GLSMEnable.glDisablei(GL11.GL_BLEND, 1), () -> GLSMEnable.glEnablei(GL11.GL_BLEND, 1), 0, 0),
-            new Change("per-buffer blend func", c -> c.blendGeneration, () -> GLSMBlend.glBlendFunci(1, GL11.GL_ONE, GL11.GL_ZERO), () -> GLSMBlend.glBlendFunci(1, GL11.GL_ONE, GL11.GL_ONE), 0, 0),
-            new Change("color mask", c -> c.colorMaskGeneration, () -> GLSMBlend.glColorMask(true, true, true, true), () -> GLSMBlend.glColorMask(true, false, true, true), GL11.GL_COLOR_BUFFER_BIT, 0),
-            new Change("per-buffer color mask", c -> c.colorMaskGeneration, () -> GLSMBlend.glColorMaski(1, true, true, true, true), () -> GLSMBlend.glColorMaski(1, false, true, true, true), 0, 0),
-            new Change("depth func", c -> c.depthGeneration, () -> GLSMDepthStencilAlpha.glDepthFunc(GL11.GL_LESS), () -> GLSMDepthStencilAlpha.glDepthFunc(GL11.GL_LEQUAL), GL11.GL_DEPTH_BUFFER_BIT, 0),
-            new Change("depth mask", c -> c.depthGeneration, () -> GLSMDepthStencilAlpha.glDepthMask(true), () -> GLSMDepthStencilAlpha.glDepthMask(false), 0, 0),
-            new Change("depth test", c -> c.depthGeneration, () -> GLSMEnable.glDisable(GL11.GL_DEPTH_TEST), () -> GLSMEnable.glEnable(GL11.GL_DEPTH_TEST), 0, 0),
-            new Change("depth range", c -> c.depthGeneration, () -> GLSMDepthStencilAlpha.glDepthRange(0.0, 1.0), () -> GLSMDepthStencilAlpha.glDepthRange(0.25, 0.75), 0, 0),
-            new Change("depth clamp", c -> c.depthGeneration, () -> GLSMEnable.glDisable(GL32.GL_DEPTH_CLAMP), () -> GLSMEnable.glEnable(GL32.GL_DEPTH_CLAMP), 0, 0),
-            new Change("stencil func", c -> c.stencilGeneration, () -> GLSMDepthStencilAlpha.glStencilFunc(GL11.GL_ALWAYS, 0, 0xFF), () -> GLSMDepthStencilAlpha.glStencilFunc(GL11.GL_EQUAL, 1, 0xFF), GL11.GL_STENCIL_BUFFER_BIT, 0),
-            new Change("stencil op", c -> c.stencilGeneration, () -> GLSMDepthStencilAlpha.glStencilOp(GL11.GL_KEEP, GL11.GL_KEEP, GL11.GL_KEEP), () -> GLSMDepthStencilAlpha.glStencilOp(GL11.GL_KEEP, GL11.GL_KEEP, GL11.GL_REPLACE), 0, 0),
-            new Change("stencil test", c -> c.stencilGeneration, () -> GLSMEnable.glDisable(GL11.GL_STENCIL_TEST), () -> GLSMEnable.glEnable(GL11.GL_STENCIL_TEST), 0, 0),
-            new Change("cull face", c -> c.rasterGeneration, () -> GLSMRasterizer.glCullFace(GL11.GL_BACK), () -> GLSMRasterizer.glCullFace(GL11.GL_FRONT), GL11.GL_POLYGON_BIT, 0),
-            new Change("front face", c -> c.rasterGeneration, () -> GLSMRasterizer.glFrontFace(GL11.GL_CCW), () -> GLSMRasterizer.glFrontFace(GL11.GL_CW), 0, 0),
-            new Change("cull enable", c -> c.rasterGeneration, () -> GLSMEnable.glDisable(GL11.GL_CULL_FACE), () -> GLSMEnable.glEnable(GL11.GL_CULL_FACE), 0, 0),
-            new Change("polygon mode", c -> c.rasterGeneration, () -> GLSMRasterizer.glPolygonMode(GL11.GL_FRONT_AND_BACK, GL11.GL_FILL), () -> GLSMRasterizer.glPolygonMode(GL11.GL_FRONT_AND_BACK, GL11.GL_LINE), 0, 0),
-            new Change("polygon offset", c -> c.rasterGeneration, () -> GLSMRasterizer.glPolygonOffset(0.0f, 0.0f), () -> GLSMRasterizer.glPolygonOffset(1.0f, 1.0f), 0, 0),
-            new Change("polygon offset fill", c -> c.rasterGeneration, () -> GLSMEnable.glDisable(GL11.GL_POLYGON_OFFSET_FILL), () -> GLSMEnable.glEnable(GL11.GL_POLYGON_OFFSET_FILL), 0, 0),
-            new Change("point size", c -> c.rasterGeneration, () -> GLSMRasterizer.glPointSize(1.0f), () -> GLSMRasterizer.glPointSize(4.0f), 0, 0),
-            new Change("provoking vertex", c -> c.rasterGeneration, () -> GLSMDraws.glProvokingVertex(GL32.GL_LAST_VERTEX_CONVENTION), () -> GLSMDraws.glProvokingVertex(GL32.GL_FIRST_VERTEX_CONVENTION), 0, 0),
-            new Change("primitive restart index", c -> c.rasterGeneration, () -> GLSMDraws.glPrimitiveRestartIndex(0), () -> GLSMDraws.glPrimitiveRestartIndex(0xFFFF), 0, 0),
-            new Change("primitive restart", c -> c.rasterGeneration, () -> GLSMEnable.glDisable(GL31.GL_PRIMITIVE_RESTART), () -> GLSMEnable.glEnable(GL31.GL_PRIMITIVE_RESTART), 0, 0),
-            new Change("rasterizer discard", c -> c.rasterGeneration, () -> GLSMEnable.glDisable(GL30.GL_RASTERIZER_DISCARD), () -> GLSMEnable.glEnable(GL30.GL_RASTERIZER_DISCARD), 0, 0),
-            new Change("dither", c -> c.rasterGeneration, () -> GLSMEnable.glEnable(GL11.GL_DITHER), () -> GLSMEnable.glDisable(GL11.GL_DITHER), 0, 0),
-            new Change("sample coverage", c -> c.rasterGeneration, () -> GLSMRasterizer.glSampleCoverage(1.0f, false), () -> GLSMRasterizer.glSampleCoverage(0.5f, true), 0, 0),
-            new Change("sample mask", c -> c.rasterGeneration, () -> GLSMRasterizer.glSampleMaski(0, 0xFFFFFFFF), () -> GLSMRasterizer.glSampleMaski(0, 1), 0, 0),
-            new Change("viewport", c -> c.viewportGeneration, () -> GLSMRasterizer.glViewport(0, 0, 64, 64), () -> GLSMRasterizer.glViewport(0, 0, 32, 32), GL11.GL_VIEWPORT_BIT, 0),
-            new Change("scissor box", c -> c.viewportGeneration, () -> GLSMRasterizer.glScissor(0, 0, 64, 64), () -> GLSMRasterizer.glScissor(0, 0, 32, 32), 0, 0),
-            new Change("scissor test", c -> c.viewportGeneration, () -> GLSMEnable.glDisable(GL11.GL_SCISSOR_TEST), () -> GLSMEnable.glEnable(GL11.GL_SCISSOR_TEST), 0, 0),
-            new Change("logic op", c -> c.logicOpGeneration, () -> GLSMBlend.glLogicOp(GL11.GL_COPY), () -> GLSMBlend.glLogicOp(GL11.GL_XOR), GL11.GL_COLOR_BUFFER_BIT, 0),
-            new Change("logic op enable", c -> c.logicOpGeneration, () -> GLSMEnable.glDisable(GL11.GL_COLOR_LOGIC_OP), () -> GLSMEnable.glEnable(GL11.GL_COLOR_LOGIC_OP), 0, 0),
-            new Change("vertex array", c -> c.vertexInputGeneration, () -> GLSMVertexInput.glBindVertexArray(0), () -> GLSMVertexInput.glBindVertexArray(vao), 0, 0),
-            new Change("element buffer", c -> c.vertexInputGeneration, () -> GLSMBuffers.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, 0), () -> GLSMBuffers.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, buffer), 0, 0),
-            new Change("attrib pointer", c -> c.vertexInputGeneration, () -> pointAttrib(0L), () -> pointAttrib(16L), 0, 0),
-            new Change("attrib enable", c -> c.vertexInputGeneration, () -> enableAttrib(false), () -> enableAttrib(true), 0, 0),
-            new Change("attrib divisor", c -> c.vertexInputGeneration, () -> attribDivisor(0), () -> attribDivisor(1), 0, GL11.GL_CLIENT_VERTEX_ARRAY_BIT),
-            new Change("texture binding", c -> c.textureGeneration, () -> bindTexture(0), () -> bindTexture(scratchTexture), GL11.GL_TEXTURE_BIT, 0),
-            new Change("sampler binding", c -> c.textureGeneration, () -> GLSMTextures.glBindSampler(5, 0), () -> GLSMTextures.glBindSampler(5, sampler), 0, 0),
-            new Change("seamless cube maps", c -> c.textureGeneration, () -> GLSMEnable.glDisable(GL32.GL_TEXTURE_CUBE_MAP_SEAMLESS), () -> GLSMEnable.glEnable(GL32.GL_TEXTURE_CUBE_MAP_SEAMLESS), 0, 0),
-            new Change("uniform buffer binding", c -> c.bufferGeneration, () -> GLSMBuffers.glBindBufferBase(GL31.GL_UNIFORM_BUFFER, 3, 0), () -> GLSMBuffers.glBindBufferBase(GL31.GL_UNIFORM_BUFFER, 3, buffer), 0, 0),
-            new Change("draw indirect buffer", c -> c.bufferGeneration, () -> GLSMBuffers.glBindBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, 0), () -> GLSMBuffers.glBindBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, buffer), 0, 0),
-            new Change("draw framebuffer", c -> c.framebufferGeneration, () -> GLSMFramebuffer.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, 0), () -> GLSMFramebuffer.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, framebuffer), 0, 0),
-            new Change("read framebuffer", c -> c.framebufferGeneration, () -> GLSMFramebuffer.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, 0), () -> GLSMFramebuffer.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, framebuffer), 0, 0),
-            new Change("draw buffer", c -> c.framebufferGeneration, () -> drawBuffer(GLSMFramebuffer.DEFAULT_DRAW_BUFFER), () -> drawBuffer(GL11.GL_NONE), GL11.GL_COLOR_BUFFER_BIT, 0),
-            new Change("read buffer", c -> c.framebufferGeneration, () -> readBuffer(GLSMFramebuffer.DEFAULT_DRAW_BUFFER), () -> readBuffer(GL11.GL_NONE), 0, 0),
-            new Change("framebuffer sRGB", c -> c.framebufferGeneration, () -> GLSMEnable.glDisable(GL30.GL_FRAMEBUFFER_SRGB), () -> GLSMEnable.glEnable(GL30.GL_FRAMEBUFFER_SRGB), 0, 0),
-            new Change("program", c -> c.shaderGeneration, () -> GLSMPrograms.glUseProgram(programA), () -> GLSMPrograms.glUseProgram(programB), 0, 0)
+            new Change("blend func", GEN_BLEND, () -> GLSMBlend.glBlendFunc(GL11.GL_ONE, GL11.GL_ZERO), () -> GLSMBlend.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA), GL11.GL_COLOR_BUFFER_BIT, 0),
+            new Change("blend equation", GEN_BLEND, () -> GLSMBlend.glBlendEquation(GL14.GL_FUNC_ADD), () -> GLSMBlend.glBlendEquation(GL14.GL_MAX), 0, 0),
+            new Change("blend color", GEN_BLEND, () -> GLSMBlend.glBlendColor(0.0f, 0.0f, 0.0f, 0.0f), () -> GLSMBlend.glBlendColor(0.5f, 0.0f, 0.0f, 1.0f), 0, 0),
+            new Change("blend enable", GEN_BLEND, () -> GLSMEnable.glDisable(GL11.GL_BLEND), () -> GLSMEnable.glEnable(GL11.GL_BLEND), 0, 0),
+            new Change("per-buffer blend enable", GEN_BLEND, () -> GLSMEnable.glDisablei(GL11.GL_BLEND, 1), () -> GLSMEnable.glEnablei(GL11.GL_BLEND, 1), 0, 0),
+            new Change("per-buffer blend func", GEN_BLEND, () -> GLSMBlend.glBlendFunci(1, GL11.GL_ONE, GL11.GL_ZERO), () -> GLSMBlend.glBlendFunci(1, GL11.GL_ONE, GL11.GL_ONE), 0, 0),
+            new Change("per-buffer blend equation", GEN_BLEND, () -> GLSMBlend.glBlendEquationi(1, GL14.GL_FUNC_ADD), () -> GLSMBlend.glBlendEquationi(1, GL14.GL_MAX), 0, 0),
+            new Change("color mask", GEN_COLOR_MASK, () -> GLSMBlend.glColorMask(true, true, true, true), () -> GLSMBlend.glColorMask(true, false, true, true), GL11.GL_COLOR_BUFFER_BIT, 0),
+            new Change("per-buffer color mask", GEN_COLOR_MASK, () -> GLSMBlend.glColorMaski(1, true, true, true, true), () -> GLSMBlend.glColorMaski(1, false, true, true, true), 0, 0),
+            new Change("depth func", GEN_DEPTH, () -> GLSMDepthStencilAlpha.glDepthFunc(GL11.GL_LESS), () -> GLSMDepthStencilAlpha.glDepthFunc(GL11.GL_LEQUAL), GL11.GL_DEPTH_BUFFER_BIT, 0),
+            new Change("depth mask", GEN_DEPTH, () -> GLSMDepthStencilAlpha.glDepthMask(true), () -> GLSMDepthStencilAlpha.glDepthMask(false), 0, 0),
+            new Change("depth test", GEN_DEPTH, () -> GLSMEnable.glDisable(GL11.GL_DEPTH_TEST), () -> GLSMEnable.glEnable(GL11.GL_DEPTH_TEST), 0, 0),
+            new Change("depth range", GEN_DEPTH, () -> GLSMDepthStencilAlpha.glDepthRange(0.0, 1.0), () -> GLSMDepthStencilAlpha.glDepthRange(0.25, 0.75), 0, 0),
+            new Change("indexed depth range", GEN_DEPTH, () -> GLSMDepthStencilAlpha.glDepthRangeIndexed(1, 0.0, 1.0), () -> GLSMDepthStencilAlpha.glDepthRangeIndexed(1, 0.25, 0.75), 0, 0),
+            new Change("depth clamp", GEN_DEPTH, () -> GLSMEnable.glDisable(GL32.GL_DEPTH_CLAMP), () -> GLSMEnable.glEnable(GL32.GL_DEPTH_CLAMP), 0, 0),
+            new Change("stencil func", GEN_STENCIL, () -> GLSMDepthStencilAlpha.glStencilFunc(GL11.GL_ALWAYS, 0, 0xFF), () -> GLSMDepthStencilAlpha.glStencilFunc(GL11.GL_EQUAL, 1, 0xFF), GL11.GL_STENCIL_BUFFER_BIT, 0),
+            new Change("stencil op", GEN_STENCIL, () -> GLSMDepthStencilAlpha.glStencilOp(GL11.GL_KEEP, GL11.GL_KEEP, GL11.GL_KEEP), () -> GLSMDepthStencilAlpha.glStencilOp(GL11.GL_KEEP, GL11.GL_KEEP, GL11.GL_REPLACE), 0, 0),
+            new Change("stencil test", GEN_STENCIL, () -> GLSMEnable.glDisable(GL11.GL_STENCIL_TEST), () -> GLSMEnable.glEnable(GL11.GL_STENCIL_TEST), 0, 0),
+            new Change("cull face", GEN_RASTER, () -> GLSMRasterizer.glCullFace(GL11.GL_BACK), () -> GLSMRasterizer.glCullFace(GL11.GL_FRONT), GL11.GL_POLYGON_BIT, 0),
+            new Change("front face", GEN_RASTER, () -> GLSMRasterizer.glFrontFace(GL11.GL_CCW), () -> GLSMRasterizer.glFrontFace(GL11.GL_CW), 0, 0),
+            new Change("cull enable", GEN_RASTER, () -> GLSMEnable.glDisable(GL11.GL_CULL_FACE), () -> GLSMEnable.glEnable(GL11.GL_CULL_FACE), 0, 0),
+            new Change("polygon mode", GEN_RASTER, () -> GLSMRasterizer.glPolygonMode(GL11.GL_FRONT_AND_BACK, GL11.GL_FILL), () -> GLSMRasterizer.glPolygonMode(GL11.GL_FRONT_AND_BACK, GL11.GL_LINE), 0, 0),
+            new Change("polygon offset", GEN_RASTER, () -> GLSMRasterizer.glPolygonOffset(0.0f, 0.0f), () -> GLSMRasterizer.glPolygonOffset(1.0f, 1.0f), 0, 0),
+            new Change("polygon offset fill", GEN_RASTER, () -> GLSMEnable.glDisable(GL11.GL_POLYGON_OFFSET_FILL), () -> GLSMEnable.glEnable(GL11.GL_POLYGON_OFFSET_FILL), 0, 0),
+            new Change("point size", GEN_RASTER, () -> GLSMRasterizer.glPointSize(1.0f), () -> GLSMRasterizer.glPointSize(4.0f), 0, 0),
+            new Change("provoking vertex", GEN_RASTER, () -> GLSMDraws.glProvokingVertex(GL32.GL_LAST_VERTEX_CONVENTION), () -> GLSMDraws.glProvokingVertex(GL32.GL_FIRST_VERTEX_CONVENTION), 0, 0),
+            new Change("primitive restart index", GEN_RASTER, () -> GLSMDraws.glPrimitiveRestartIndex(0), () -> GLSMDraws.glPrimitiveRestartIndex(0xFFFF), 0, 0),
+            new Change("primitive restart", GEN_RASTER, () -> GLSMEnable.glDisable(GL31.GL_PRIMITIVE_RESTART), () -> GLSMEnable.glEnable(GL31.GL_PRIMITIVE_RESTART), 0, 0),
+            new Change("rasterizer discard", GEN_RASTER, () -> GLSMEnable.glDisable(GL30.GL_RASTERIZER_DISCARD), () -> GLSMEnable.glEnable(GL30.GL_RASTERIZER_DISCARD), 0, 0),
+            new Change("dither", GEN_RASTER, () -> GLSMEnable.glEnable(GL11.GL_DITHER), () -> GLSMEnable.glDisable(GL11.GL_DITHER), 0, 0),
+            new Change("sample coverage", GEN_RASTER, () -> GLSMRasterizer.glSampleCoverage(1.0f, false), () -> GLSMRasterizer.glSampleCoverage(0.5f, true), 0, 0),
+            new Change("sample mask", GEN_RASTER, () -> GLSMRasterizer.glSampleMaski(0, 0xFFFFFFFF), () -> GLSMRasterizer.glSampleMaski(0, 1), 0, 0),
+            new Change("viewport", GEN_VIEWPORT, () -> GLSMRasterizer.glViewport(0, 0, 64, 64), () -> GLSMRasterizer.glViewport(0, 0, 32, 32), GL11.GL_VIEWPORT_BIT, 0),
+            new Change("scissor box", GEN_VIEWPORT, () -> GLSMRasterizer.glScissor(0, 0, 64, 64), () -> GLSMRasterizer.glScissor(0, 0, 32, 32), 0, 0),
+            new Change("scissor test", GEN_VIEWPORT, () -> GLSMEnable.glDisable(GL11.GL_SCISSOR_TEST), () -> GLSMEnable.glEnable(GL11.GL_SCISSOR_TEST), 0, 0),
+            new Change("indexed viewport", GEN_VIEWPORT, () -> GLSMRasterizer.glViewportIndexedf(1, 0.0f, 0.0f, 64.0f, 64.0f), () -> GLSMRasterizer.glViewportIndexedf(1, 0.0f, 0.0f, 32.0f, 32.0f), 0, 0),
+            new Change("indexed scissor box", GEN_VIEWPORT, () -> GLSMRasterizer.glScissorIndexed(1, 0, 0, 64, 64), () -> GLSMRasterizer.glScissorIndexed(1, 0, 0, 32, 32), 0, 0),
+            new Change("per-viewport scissor test", GEN_VIEWPORT, () -> GLSMEnable.glDisablei(GL11.GL_SCISSOR_TEST, 1), () -> GLSMEnable.glEnablei(GL11.GL_SCISSOR_TEST, 1), 0, 0),
+            new Change("logic op", GEN_LOGIC_OP, () -> GLSMBlend.glLogicOp(GL11.GL_COPY), () -> GLSMBlend.glLogicOp(GL11.GL_XOR), GL11.GL_COLOR_BUFFER_BIT, 0),
+            new Change("logic op enable", GEN_LOGIC_OP, () -> GLSMEnable.glDisable(GL11.GL_COLOR_LOGIC_OP), () -> GLSMEnable.glEnable(GL11.GL_COLOR_LOGIC_OP), 0, 0),
+            new Change("vertex array", GEN_VERTEX_INPUT, () -> GLSMVertexInput.glBindVertexArray(0), () -> GLSMVertexInput.glBindVertexArray(vao), 0, 0),
+            new Change("element buffer", GEN_VERTEX_INPUT, () -> GLSMBuffers.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, 0), () -> GLSMBuffers.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, buffer), 0, 0),
+            new Change("attrib pointer", GEN_VERTEX_INPUT, () -> pointAttrib(0L), () -> pointAttrib(16L), 0, 0),
+            new Change("attrib enable", GEN_VERTEX_INPUT, () -> enableAttrib(false), () -> enableAttrib(true), 0, 0),
+            new Change("attrib divisor", GEN_VERTEX_INPUT, () -> attribDivisor(0), () -> attribDivisor(1), 0, GL11.GL_CLIENT_VERTEX_ARRAY_BIT),
+            new Change("vertex buffer binding", GEN_VERTEX_INPUT, () -> bindVertexBuffer(0L), () -> bindVertexBuffer(16L), 0, GL11.GL_CLIENT_VERTEX_ARRAY_BIT, GLSM_DirtyTracking_UnitTest::hasGL43),
+            new Change("vertex buffers multi-bind", GEN_VERTEX_INPUT, () -> bindVertexBuffers(0L), () -> bindVertexBuffers(16L), 0, GL11.GL_CLIENT_VERTEX_ARRAY_BIT, GLSM_DirtyTracking_UnitTest::hasGL44),
+            new Change("attrib format", GEN_VERTEX_INPUT, () -> attribFormat(0), () -> attribFormat(4), 0, GL11.GL_CLIENT_VERTEX_ARRAY_BIT, GLSM_DirtyTracking_UnitTest::hasGL43),
+            new Change("attrib integer format", GEN_VERTEX_INPUT, () -> attribIFormat(4), () -> attribIFormat(2), 0, GL11.GL_CLIENT_VERTEX_ARRAY_BIT, GLSM_DirtyTracking_UnitTest::hasGL43),
+            new Change("attrib binding", GEN_VERTEX_INPUT, () -> attribBinding(ATTRIB), () -> attribBinding(BINDING), 0, GL11.GL_CLIENT_VERTEX_ARRAY_BIT, GLSM_DirtyTracking_UnitTest::hasGL43),
+            new Change("binding divisor", GEN_VERTEX_INPUT, () -> bindingDivisor(0), () -> bindingDivisor(1), 0, GL11.GL_CLIENT_VERTEX_ARRAY_BIT, GLSM_DirtyTracking_UnitTest::hasGL43),
+            new Change("texture binding", GEN_TEXTURE, () -> bindTexture(0), () -> bindTexture(scratchTexture), GL11.GL_TEXTURE_BIT, 0),
+            new Change("sampler binding", GEN_TEXTURE, () -> GLSMTextures.glBindSampler(5, 0), () -> GLSMTextures.glBindSampler(5, sampler), 0, 0),
+            new Change("image binding", GEN_TEXTURE, () -> bindImage(0), () -> bindImage(scratchTexture), 0, 0, GLSM_DirtyTracking_UnitTest::hasGL42),
+            new Change("seamless cube maps", GEN_TEXTURE, () -> GLSMEnable.glDisable(GL32.GL_TEXTURE_CUBE_MAP_SEAMLESS), () -> GLSMEnable.glEnable(GL32.GL_TEXTURE_CUBE_MAP_SEAMLESS), 0, 0),
+            new Change("uniform buffer binding", GEN_BUFFER, () -> GLSMBuffers.glBindBufferBase(GL31.GL_UNIFORM_BUFFER, 3, 0), () -> GLSMBuffers.glBindBufferBase(GL31.GL_UNIFORM_BUFFER, 3, buffer), 0, 0),
+            new Change("draw indirect buffer", GEN_BUFFER, () -> GLSMBuffers.glBindBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, 0), () -> GLSMBuffers.glBindBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, buffer), 0, 0),
+            new Change("draw framebuffer", GEN_FRAMEBUFFER, () -> GLSMFramebuffer.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, 0), () -> GLSMFramebuffer.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, framebuffer), 0, 0),
+            new Change("read framebuffer", GEN_FRAMEBUFFER, () -> GLSMFramebuffer.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, 0), () -> GLSMFramebuffer.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, framebuffer), 0, 0),
+            new Change("draw buffer", GEN_FRAMEBUFFER, () -> drawBuffer(GLSMFramebuffer.DEFAULT_DRAW_BUFFER), () -> drawBuffer(GL11.GL_NONE), GL11.GL_COLOR_BUFFER_BIT, 0),
+            new Change("read buffer", GEN_FRAMEBUFFER, () -> readBuffer(GLSMFramebuffer.DEFAULT_DRAW_BUFFER), () -> readBuffer(GL11.GL_NONE), 0, 0),
+            new Change("named framebuffer read buffer", GEN_FRAMEBUFFER, () -> GLSMFramebuffer.glNamedFramebufferReadBuffer(framebufferB, GL30.GL_COLOR_ATTACHMENT0), () -> GLSMFramebuffer.glNamedFramebufferReadBuffer(framebufferB, GL11.GL_NONE), 0, 0, GLSM_DirtyTracking_UnitTest::hasGL45),
+            new Change("framebuffer sRGB", GEN_FRAMEBUFFER, () -> GLSMEnable.glDisable(GL30.GL_FRAMEBUFFER_SRGB), () -> GLSMEnable.glEnable(GL30.GL_FRAMEBUFFER_SRGB), 0, 0),
+            new Change("program", GEN_SHADER, () -> GLSMPrograms.glUseProgram(programA), () -> GLSMPrograms.glUseProgram(programB), 0, 0)
         );
     }
 
@@ -201,6 +224,58 @@ public class GLSM_DirtyTracking_UnitTest {
     private static void attribDivisor(int divisor) {
         GLSMVertexInput.glBindVertexArray(vao);
         GLSMVertexInput.glVertexAttribDivisor(ATTRIB, divisor);
+    }
+
+    private static boolean hasGL42() {
+        return GLStateManager.capabilities.OpenGL42;
+    }
+
+    private static boolean hasGL45() {
+        return GLStateManager.capabilities.OpenGL45;
+    }
+
+    private static boolean hasGL43() {
+        return GLStateManager.capabilities.OpenGL43;
+    }
+
+    private static boolean hasGL44() {
+        return GLStateManager.capabilities.OpenGL44;
+    }
+
+    private static void bindVertexBuffer(long offset) {
+        GLSMVertexInput.glBindVertexArray(vao);
+        GLSMVertexInput.glBindVertexBuffer(BINDING, buffer, offset, 16);
+    }
+
+    private static void bindVertexBuffers(long offset) {
+        GLSMVertexInput.glBindVertexArray(vao);
+        final PointerBuffer offsets = BufferUtils.createPointerBuffer(1);
+        offsets.put(0, offset);
+        GLSMVertexInput.glBindVertexBuffers(BINDING, new int[] {buffer}, offsets, new int[] {16});
+    }
+
+    private static void attribFormat(int relativeOffset) {
+        GLSMVertexInput.glBindVertexArray(vao);
+        GLSMVertexInput.glVertexAttribFormat(ATTRIB, 4, GL11.GL_FLOAT, false, relativeOffset);
+    }
+
+    private static void attribIFormat(int size) {
+        GLSMVertexInput.glBindVertexArray(vao);
+        GLSMVertexInput.glVertexAttribIFormat(ATTRIB, size, GL11.GL_INT, 0);
+    }
+
+    private static void attribBinding(int binding) {
+        GLSMVertexInput.glBindVertexArray(vao);
+        GLSMVertexInput.glVertexAttribBinding(ATTRIB, binding);
+    }
+
+    private static void bindingDivisor(int divisor) {
+        GLSMVertexInput.glBindVertexArray(vao);
+        GLSMVertexInput.glVertexBindingDivisor(BINDING, divisor);
+    }
+
+    private static void bindImage(int name) {
+        GLSMTextures.glBindImageTexture(0, name, 0, false, 0, GL15.GL_READ_ONLY, GL11.GL_RGBA8);
     }
 
     private static void bindTexture(int name) {
@@ -250,6 +325,7 @@ public class GLSM_DirtyTracking_UnitTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("changes")
     void changeBumpsItsGroupOnceAndRepeatDoesNot(Change row) {
+        assumeTrue(row.supported().getAsBoolean(), () -> row.label() + " is not supported on this context");
         isolated(() -> {
             row.reset().run();
             final int before = generation(row.group());
@@ -264,6 +340,7 @@ public class GLSM_DirtyTracking_UnitTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("stackedChanges")
     void popBumpsOnlyWhenTheGroupMovedInsideThePush(Change row) {
+        assumeTrue(row.supported().getAsBoolean(), () -> row.label() + " is not supported on this context");
         isolated(() -> {
             row.reset().run();
             final int before = generation(row.group());

@@ -12,8 +12,10 @@ import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL31;
 import org.lwjgl.opengl.GL32;
+import org.lwjgl.opengl.GL33;
 import org.lwjgl.opengl.GL40;
 import org.lwjgl.opengl.GL41;
+import org.lwjgl.opengl.GL43;
 import org.lwjgl.opengl.GL45;
 
 import java.nio.ByteBuffer;
@@ -41,7 +43,12 @@ public class GLSM_StateQueryParity_GLTest {
     private static final long BUFFER_BYTES = 1024L;
     private static final int ALL_BITS = -1;
 
+    private static final int SEPARATE_ATTRIB = 3;
+    private static final int SEPARATE_BINDING = 5;
+    private static final int CURRENT_ATTRIB = 7;
+
     private static int scratchBuffer;
+    private static int scratchVao;
     private static int scratchFramebuffer;
     private static int scratchRenderbuffer;
     private static final int[] SCRATCH_ATTACHMENT_RENDERBUFFERS = new int[2];
@@ -137,6 +144,49 @@ public class GLSM_StateQueryParity_GLTest {
             @Override String driver(int pname, int index) {
                 GL41.glGetFloat(pname, index, (FloatBuffer) FLOATS.clear());
                 return floats(FLOATS, 4);
+            }
+        },
+        VERTEX_ATTRIB {
+            @Override String glsm(int pname, int index) {
+                return String.valueOf(GLSMQueries.glGetVertexAttribi(index, pname));
+            }
+
+            @Override String driver(int pname, int index) {
+                GL20.glGetVertexAttrib(index, pname, (IntBuffer) INTS.clear());
+                return String.valueOf(INTS.get(0));
+            }
+        },
+        VERTEX_ATTRIB_FLOAT4 {
+            @Override String glsm(int pname, int index) {
+                GLSMQueries.glGetVertexAttribfv(index, pname, (FloatBuffer) FLOATS.clear());
+                return floats(FLOATS, 4);
+            }
+
+            @Override String driver(int pname, int index) {
+                GL20.glGetVertexAttrib(index, pname, (FloatBuffer) FLOATS.clear());
+                return floats(FLOATS, 4);
+            }
+        },
+        VERTEX_ATTRIB_INT4 {
+            @Override String glsm(int pname, int index) {
+                GLSMQueries.glGetVertexAttribiv(index, pname, (IntBuffer) INTS.clear());
+                return ints(INTS);
+            }
+
+            @Override String driver(int pname, int index) {
+                GL20.glGetVertexAttrib(index, pname, (IntBuffer) INTS.clear());
+                return ints(INTS);
+            }
+        },
+        VERTEX_ATTRIB_IINT4 {
+            @Override String glsm(int pname, int index) {
+                GLSMQueries.glGetVertexAttribIiv(index, pname, (IntBuffer) INTS.clear());
+                return ints(INTS);
+            }
+
+            @Override String driver(int pname, int index) {
+                GL30.glGetVertexAttribI(index, pname, (IntBuffer) INTS.clear());
+                return ints(INTS);
             }
         },
         DOUBLE2_INDEXED {
@@ -280,6 +330,79 @@ public class GLSM_StateQueryParity_GLTest {
         return row(label, 30, GLSM_StateQueryParity_GLTest::bindTwoAttachmentFramebuffer, GLSM_StateQueryParity_GLTest::releaseTwoAttachmentFramebuffer, pname, Form.INT);
     }
 
+    private static void bindSeparateFormatVao() {
+        scratchVao = GLSMVertexInput.glGenVertexArrays();
+        GLSMVertexInput.glBindVertexArray(scratchVao);
+        bindScratchBuffer(GL15.GL_ARRAY_BUFFER);
+        GLSMVertexInput.glBindVertexBuffer(SEPARATE_BINDING, scratchBuffer, 48L, 24);
+        GLSMVertexInput.glVertexAttribFormat(SEPARATE_ATTRIB, 3, GL11.GL_UNSIGNED_BYTE, true, 8);
+        GLSMVertexInput.glVertexAttribBinding(SEPARATE_ATTRIB, SEPARATE_BINDING);
+        GLSMVertexInput.glVertexBindingDivisor(SEPARATE_BINDING, 2);
+    }
+
+    private static void bindIntegerFormatVao() {
+        bindSeparateFormatVao();
+        GLSMVertexInput.glVertexAttribIFormat(SEPARATE_ATTRIB, 2, GL11.GL_SHORT, 4);
+    }
+
+    private static void repointSeparateAttrib() {
+        bindSeparateFormatVao();
+        GLSMVertexInput.glVertexAttribPointer(SEPARATE_ATTRIB, 3, GL11.GL_FLOAT, false, 0, 4L);
+    }
+
+    private static void resetSeparateBinding() {
+        bindSeparateFormatVao();
+        GLSMVertexInput.glBindVertexBuffers(SEPARATE_BINDING, 1, null, null, null);
+    }
+
+    private static void popBufferlessFormat() {
+        scratchVao = GLSMVertexInput.glGenVertexArrays();
+        GLSMVertexInput.glBindVertexArray(scratchVao);
+        bindScratchBuffer(GL15.GL_ARRAY_BUFFER);
+        GLSMVertexInput.glVertexAttribFormat(SEPARATE_ATTRIB, 3, GL11.GL_FLOAT, false, 0);
+        GLSMAttribStack.glPushClientAttrib(GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
+        GLSMVertexInput.glVertexAttribFormat(SEPARATE_ATTRIB, 2, GL11.GL_SHORT, false, 0);
+        GLSMAttribStack.glPopClientAttrib();
+    }
+
+    private static void resetCurrentAttrib() {
+        GLSMCurrentAttribs.glVertexAttrib4f(CURRENT_ATTRIB, 0.0f, 0.0f, 0.0f, 1.0f);
+    }
+
+    private static void bindDistantHorizonsVao() {
+        scratchVao = GLSMVertexInput.glGenVertexArrays();
+        GLSMVertexInput.glBindVertexArray(scratchVao);
+        GLSMVertexInput.glVertexAttribIFormat(0, 4, GL11.GL_UNSIGNED_SHORT, 0);
+        GLSMVertexInput.glVertexAttribBinding(0, 0);
+        GLSMVertexInput.glEnableVertexAttribArray(0);
+        GLSMVertexInput.glVertexAttribFormat(1, 4, GL11.GL_UNSIGNED_BYTE, true, 8);
+        GLSMVertexInput.glVertexAttribBinding(1, 0);
+        GLSMVertexInput.glEnableVertexAttribArray(1);
+        GLSMVertexInput.glVertexAttribIFormat(2, 4, GL11.GL_UNSIGNED_BYTE, 12);
+        GLSMVertexInput.glVertexAttribBinding(2, 0);
+        GLSMVertexInput.glEnableVertexAttribArray(2);
+        bindScratchBuffer(GL15.GL_ARRAY_BUFFER);
+        GLSMVertexInput.glBindVertexBuffer(0, scratchBuffer, 0L, 16);
+    }
+
+    private static Row distantHorizons(String label, int pname, Form form, int index) {
+        return indexed(label, 43, GLSM_StateQueryParity_GLTest::bindDistantHorizonsVao, GLSM_StateQueryParity_GLTest::releaseSeparateFormatVao, pname, form, index);
+    }
+
+    private static void releaseSeparateFormatVao() {
+        GLSMVertexInput.glBindVertexArray(0);
+        GLSMVertexInput.glDeleteVertexArrays(scratchVao);
+        releaseScratchBuffer(GL15.GL_ARRAY_BUFFER);
+    }
+
+    private static Row separateAttrib(String label, Runnable set, int pname) {
+        return indexed(label, 43, set, GLSM_StateQueryParity_GLTest::releaseSeparateFormatVao, pname, Form.VERTEX_ATTRIB, SEPARATE_ATTRIB);
+    }
+
+    private static Row separateBinding(String label, int minVersion, Runnable set, int pname, Form form, int index) {
+        return indexed(label, minVersion, set, GLSM_StateQueryParity_GLTest::releaseSeparateFormatVao, pname, form, index);
+    }
+
     private static void backStencilFunc() {
         GLSMDepthStencilAlpha.glStencilFuncSeparate(GL11.GL_BACK, GL11.GL_NOTEQUAL, 5, 0x0F);
     }
@@ -418,7 +541,40 @@ public class GLSM_StateQueryParity_GLTest {
             indexed("viewport index 1", 41, GLSM_StateQueryParity_GLTest::viewportIndex1, GLSM_StateQueryParity_GLTest::restoreViewportIndex1, GL11.GL_VIEWPORT, Form.FLOAT4_INDEXED, 1),
             indexed("scissor box index 1", 41, GLSM_StateQueryParity_GLTest::scissorIndex1, GLSM_StateQueryParity_GLTest::restoreScissorIndex1, GL11.GL_SCISSOR_BOX, Form.INT4_INDEXED, 1),
             indexed("depth range index 1", 41, GLSM_StateQueryParity_GLTest::depthRangeIndex1, GLSM_StateQueryParity_GLTest::restoreDepthRangeIndex1, GL11.GL_DEPTH_RANGE, Form.DOUBLE2_INDEXED, 1),
-            row("clip origin", 45, GLSM_StateQueryParity_GLTest::clipControlUpperLeft, GLSM_StateQueryParity_GLTest::clipControlDefault, GL45.GL_CLIP_ORIGIN, Form.INT)
+            row("clip origin", 45, GLSM_StateQueryParity_GLTest::clipControlUpperLeft, GLSM_StateQueryParity_GLTest::clipControlDefault, GL45.GL_CLIP_ORIGIN, Form.INT),
+            separateAttrib("vertex attrib binding", GLSM_StateQueryParity_GLTest::bindSeparateFormatVao, GL43.GL_VERTEX_ATTRIB_BINDING),
+            separateAttrib("vertex attrib relative offset", GLSM_StateQueryParity_GLTest::bindSeparateFormatVao, GL43.GL_VERTEX_ATTRIB_RELATIVE_OFFSET),
+            separateAttrib("vertex attrib array size from format", GLSM_StateQueryParity_GLTest::bindSeparateFormatVao, GL20.GL_VERTEX_ATTRIB_ARRAY_SIZE),
+            separateAttrib("vertex attrib array type from format", GLSM_StateQueryParity_GLTest::bindSeparateFormatVao, GL20.GL_VERTEX_ATTRIB_ARRAY_TYPE),
+            separateAttrib("vertex attrib array normalized from format", GLSM_StateQueryParity_GLTest::bindSeparateFormatVao, GL20.GL_VERTEX_ATTRIB_ARRAY_NORMALIZED),
+            separateAttrib("vertex attrib array integer from format", GLSM_StateQueryParity_GLTest::bindIntegerFormatVao, GL30.GL_VERTEX_ATTRIB_ARRAY_INTEGER),
+            separateAttrib("vertex attrib array buffer through the binding", GLSM_StateQueryParity_GLTest::bindSeparateFormatVao, GL15.GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING),
+            separateAttrib("vertex attrib array divisor through the binding", GLSM_StateQueryParity_GLTest::bindSeparateFormatVao, GL33.GL_VERTEX_ATTRIB_ARRAY_DIVISOR),
+            separateAttrib("pointer resets the attrib binding", GLSM_StateQueryParity_GLTest::repointSeparateAttrib, GL43.GL_VERTEX_ATTRIB_BINDING),
+            separateAttrib("pointer resets the relative offset", GLSM_StateQueryParity_GLTest::repointSeparateAttrib, GL43.GL_VERTEX_ATTRIB_RELATIVE_OFFSET),
+            separateBinding("vertex binding buffer", 43, GLSM_StateQueryParity_GLTest::bindSeparateFormatVao, GLSMQueries.GL_VERTEX_BINDING_BUFFER, Form.INT_INDEXED, SEPARATE_BINDING),
+            separateBinding("vertex binding offset", 43, GLSM_StateQueryParity_GLTest::bindSeparateFormatVao, GL43.GL_VERTEX_BINDING_OFFSET, Form.INT64_INDEXED, SEPARATE_BINDING),
+            separateBinding("vertex binding stride", 43, GLSM_StateQueryParity_GLTest::bindSeparateFormatVao, GL43.GL_VERTEX_BINDING_STRIDE, Form.INT_INDEXED, SEPARATE_BINDING),
+            separateBinding("vertex binding divisor", 43, GLSM_StateQueryParity_GLTest::bindSeparateFormatVao, GL43.GL_VERTEX_BINDING_DIVISOR, Form.INT_INDEXED, SEPARATE_BINDING),
+            separateBinding("pointer binding stride is the element size", 43, GLSM_StateQueryParity_GLTest::repointSeparateAttrib, GL43.GL_VERTEX_BINDING_STRIDE, Form.INT_INDEXED, SEPARATE_ATTRIB),
+            separateBinding("pointer binding offset is the pointer", 43, GLSM_StateQueryParity_GLTest::repointSeparateAttrib, GL43.GL_VERTEX_BINDING_OFFSET, Form.INT64_INDEXED, SEPARATE_ATTRIB),
+            separateBinding("multi-bind without buffers resets the stride", 44, GLSM_StateQueryParity_GLTest::resetSeparateBinding, GL43.GL_VERTEX_BINDING_STRIDE, Form.INT_INDEXED, SEPARATE_BINDING),
+            indexed("client-attrib pop restores a bufferless attrib size", 43, GLSM_StateQueryParity_GLTest::popBufferlessFormat, GLSM_StateQueryParity_GLTest::releaseSeparateFormatVao, GL20.GL_VERTEX_ATTRIB_ARRAY_SIZE, Form.VERTEX_ATTRIB, SEPARATE_ATTRIB),
+            indexed("client-attrib pop restores a bufferless attrib type", 43, GLSM_StateQueryParity_GLTest::popBufferlessFormat, GLSM_StateQueryParity_GLTest::releaseSeparateFormatVao, GL20.GL_VERTEX_ATTRIB_ARRAY_TYPE, Form.VERTEX_ATTRIB, SEPARATE_ATTRIB),
+            indexed("current vertex attrib default", 30, () -> {}, () -> {}, GL20.GL_CURRENT_VERTEX_ATTRIB, Form.VERTEX_ATTRIB_FLOAT4, CURRENT_ATTRIB + 1),
+            indexed("current vertex attrib float", 30, () -> GLSMCurrentAttribs.glVertexAttrib4f(CURRENT_ATTRIB, 1.5f, -2.0f, 3.25f, 4.0f), GLSM_StateQueryParity_GLTest::resetCurrentAttrib, GL20.GL_CURRENT_VERTEX_ATTRIB, Form.VERTEX_ATTRIB_FLOAT4, CURRENT_ATTRIB),
+            indexed("current vertex attrib integer form", 30, () -> GLSMCurrentAttribs.glVertexAttribI4i(CURRENT_ATTRIB, 1, -2, 3, 4), GLSM_StateQueryParity_GLTest::resetCurrentAttrib, GL20.GL_CURRENT_VERTEX_ATTRIB, Form.VERTEX_ATTRIB_IINT4, CURRENT_ATTRIB),
+            indexed("current vertex attrib normalized ubyte", 30, () -> GLSMCurrentAttribs.glVertexAttrib4Nub(CURRENT_ATTRIB, (byte) 255, (byte) 0, (byte) 51, (byte) 102), GLSM_StateQueryParity_GLTest::resetCurrentAttrib, GL20.GL_CURRENT_VERTEX_ATTRIB, Form.VERTEX_ATTRIB_FLOAT4, CURRENT_ATTRIB),
+            indexed("current vertex attrib as integers", 30, () -> GLSMCurrentAttribs.glVertexAttrib3f(CURRENT_ATTRIB, 1.0f, -2.0f, 3.0f), GLSM_StateQueryParity_GLTest::resetCurrentAttrib, GL20.GL_CURRENT_VERTEX_ATTRIB, Form.VERTEX_ATTRIB_INT4, CURRENT_ATTRIB),
+            distantHorizons("DH attrib 1 binding", GL43.GL_VERTEX_ATTRIB_BINDING, Form.VERTEX_ATTRIB, 1),
+            distantHorizons("DH attrib 2 relative offset", GL43.GL_VERTEX_ATTRIB_RELATIVE_OFFSET, Form.VERTEX_ATTRIB, 2),
+            distantHorizons("DH attrib 0 integer", GL30.GL_VERTEX_ATTRIB_ARRAY_INTEGER, Form.VERTEX_ATTRIB, 0),
+            distantHorizons("DH attrib 1 normalized", GL20.GL_VERTEX_ATTRIB_ARRAY_NORMALIZED, Form.VERTEX_ATTRIB, 1),
+            distantHorizons("DH attrib 2 buffer through binding 0", GL15.GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING, Form.VERTEX_ATTRIB, 2),
+            distantHorizons("DH attrib 2 type", GL20.GL_VERTEX_ATTRIB_ARRAY_TYPE, Form.VERTEX_ATTRIB, 2),
+            distantHorizons("DH binding 0 stride", GL43.GL_VERTEX_BINDING_STRIDE, Form.INT_INDEXED, 0),
+            distantHorizons("DH binding 0 buffer", GLSMQueries.GL_VERTEX_BINDING_BUFFER, Form.INT_INDEXED, 0),
+            separateBinding("multi-bind without buffers resets the buffer", 44, GLSM_StateQueryParity_GLTest::resetSeparateBinding, GLSMQueries.GL_VERTEX_BINDING_BUFFER, Form.INT_INDEXED, SEPARATE_BINDING)
         );
     }
 

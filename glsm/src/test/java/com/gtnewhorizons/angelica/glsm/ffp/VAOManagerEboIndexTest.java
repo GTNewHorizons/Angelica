@@ -1,12 +1,10 @@
 package com.gtnewhorizons.angelica.glsm.ffp;
 
-import com.gtnewhorizons.angelica.glsm.GLContextState;
 import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntLinkedOpenHashSet;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.GL11;
@@ -16,49 +14,27 @@ import java.util.Random;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-public class VAOManagerEboIndexTest {
+public class VAOManagerEboIndexTest extends VAOManagerFixture {
 
-    private static final int DEFAULT_VAO = 0;
     private static final int NO_VAO = -1;
     private static final VAOManager.ClientArrays[] NO_SAVED = new VAOManager.ClientArrays[0];
 
-    private static final GLContextState CONTEXT = Reflect.allocate(GLContextState.class);
-
-    private final VAOManager vaos = new VAOManager(CONTEXT);
     private final Int2IntOpenHashMap expectedEbo = new Int2IntOpenHashMap();
     private int currentVao;
 
     @BeforeEach
     void reset() {
-        drainManagerState();
         expectedEbo.clear();
-        vaos.init(DEFAULT_VAO);
         expectedEbo.put(DEFAULT_VAO, 0);
         currentVao = DEFAULT_VAO;
     }
 
-    @AfterEach
-    void drain() {
-        drainManagerState();
-    }
-
-    private void drainManagerState() {
-        for (int vao : vaos.vaoMap.keySet().toIntArray()) {
-            vaos.onDeleteVertexArray(vao);
-        }
-        vaos.boundEBO = 0;
-        assertEquals(0, vaos.eboOwners.size(), "draining every VAO left entries in the index");
-    }
-
-    private void bindVao(int vao) {
+    @Override
+    void bindVao(int vao) {
         if (currentVao != NO_VAO) expectedEbo.put(currentVao, vaos.boundEBO);
-        vaos.onBindVertexArrayPre(vao);
+        super.bindVao(vao);
         expectedEbo.putIfAbsent(vao, 0);
         currentVao = vao;
-    }
-
-    private void bindEbo(int ebo) {
-        vaos.onBindEBO(ebo);
     }
 
     private int countOwners(int buffer) {

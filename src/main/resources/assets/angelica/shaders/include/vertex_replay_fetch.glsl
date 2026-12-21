@@ -91,13 +91,13 @@ vec4 _vg_float(uint a, uint vertex, uint instance) {
 }
 
 ivec4 _vg_int(uint a, uint vertex, uint instance) {
-    if (!_vg_enabled(a)) return ivec4(_vg_attrDefault[a]);
+    if (!_vg_enabled(a)) return floatBitsToInt(_vg_attrDefault[a]);
     if ((_vg_attr[a].x & 0x1000u) == 0u) return ivec4(_vg_float(a, vertex, instance));
     return ivec4(_vg_raw(a, _vg_element(a, vertex, instance)));
 }
 
 uvec4 _vg_uint(uint a, uint vertex, uint instance) {
-    if (!_vg_enabled(a)) return uvec4(_vg_attrDefault[a]);
+    if (!_vg_enabled(a)) return floatBitsToUint(_vg_attrDefault[a]);
     if ((_vg_attr[a].x & 0x1000u) == 0u) return uvec4(_vg_float(a, vertex, instance));
     return _vg_raw(a, _vg_element(a, vertex, instance));
 }
