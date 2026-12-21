@@ -1,5 +1,7 @@
 package net.coderbot.iris.pipeline.transform;
 
+import com.gtnewhorizons.angelica.glsm.shader.ShaderIndex;
+import org.antlr.v4.runtime.CommonToken;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.tree.ParseTree;
 import org.antlr.v4.runtime.tree.TerminalNode;
@@ -14,6 +16,27 @@ import java.util.Set;
 final class GlslAstHelpers {
 
     private GlslAstHelpers() {}
+
+    static GLSLParser.Typeless_declarationContext topLevelDeclarator(Transformer transformer, String name) {
+        final GLSLParser.Typeless_declarationContext[] found = new GLSLParser.Typeless_declarationContext[1];
+        transformer.mutateTree(root -> {
+            for (GLSLParser.External_declarationContext external : root.external_declaration()) {
+                final GLSLParser.DeclarationContext declaration = external.declaration();
+                if (declaration == null || declaration.init_declarator_list() == null) continue;
+                for (GLSLParser.Typeless_declarationContext declarator : ShaderIndex.declarators(declaration.init_declarator_list())) {
+                    if (declarator.IDENTIFIER().getText().equals(name)) found[0] = declarator;
+                }
+            }
+        });
+        return found[0];
+    }
+
+    static void removeDeclarator(Transformer transformer, GLSLParser.Typeless_declarationContext declarator) {
+        // removeVariable takes the last declaration it finds by name, which can be a pack local
+        final String removed = "iris_removed_" + declarator.IDENTIFIER().getText();
+        ((CommonToken) declarator.IDENTIFIER().getSymbol()).setText(removed);
+        transformer.removeVariable(removed);
+    }
 
     @SuppressWarnings("unchecked")
     static <T extends ParseTree> List<T> collectAll(ParseTree root, Class<T> klass) {

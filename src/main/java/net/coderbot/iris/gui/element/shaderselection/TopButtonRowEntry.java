@@ -54,6 +54,10 @@ public class TopButtonRowEntry extends BaseEntry {
         this.buttons.drawScreen(x - 2, y - 3, 18, mouseX, mouseY, 0, isMouseOver);
     }
 
+    public String label() {
+        return this.enableDisableButton.text;
+    }
+
     private String getEnableDisableLabel() {
         return this.allowEnableShadersButton ? this.shadersEnabled ? shadersEnabledLabel() : shadersDisabledLabel() : nonePresentLabel();
     }

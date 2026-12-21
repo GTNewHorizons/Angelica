@@ -16,6 +16,7 @@ import org.apache.logging.log4j.Logger;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
+import org.joml.Vector4f;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 
@@ -74,7 +75,10 @@ public class CompatUniformManager {
 
     static final int LOC_MODELVIEW_PROJECTION = LOC_FOG_DISTANCE_MODE + 1; // 53
 
-    static final int LOC_COUNT = LOC_MODELVIEW_PROJECTION + 1; // 54
+    static final int LOC_CURRENT_TEX_COORD_2 = LOC_MODELVIEW_PROJECTION + 1; // 54
+    static final int LOC_CURRENT_TEX_COORD_3 = LOC_CURRENT_TEX_COORD_2 + 1; // 55
+
+    static final int LOC_COUNT = LOC_CURRENT_TEX_COORD_3 + 1; // 56
 
     private static final String[] LIGHT_FIELD_NAMES = {
         "ambient", "diffuse", "specular", "position", "halfVector",
@@ -114,6 +118,8 @@ public class CompatUniformManager {
         UNIFORM_NAMES[LOC_SCENE_COLOR] = "angelica_SceneColor";
         UNIFORM_NAMES[LOC_CLIP_PLANES] = "angelica_ClipPlane[0]";
         UNIFORM_NAMES[LOC_CLIP_PLANES_ENABLED] = "angelica_ClipPlanesEnabled";
+        UNIFORM_NAMES[LOC_CURRENT_TEX_COORD_2] = "angelica_CurrentTexCoord2";
+        UNIFORM_NAMES[LOC_CURRENT_TEX_COORD_3] = "angelica_CurrentTexCoord3";
         for (int li = 0; li < 2; li++) {
             for (int fi = 0; fi < LIGHT_FIELDS; fi++) {
                 UNIFORM_NAMES[LOC_LIGHT_BASE + li * LIGHT_FIELDS + fi] = "angelica_LightSource[" + li + "]." + LIGHT_FIELD_NAMES[fi];
@@ -131,7 +137,7 @@ public class CompatUniformManager {
         final int[] locs;
         GLContextState owner;
         int lastMvGen = -1, lastMvLinearGen = -1, lastProjGen = -1, lastTexMatGen = -1;
-        int lastFragmentGen = -1, lastLightingGen = -1, lastClipPlaneGen = -1;
+        int lastFragmentGen = -1, lastLightingGen = -1, lastClipPlaneGen = -1, lastTexCoordGen = -1;
         int lastFogMode = -1, lastFogDistanceMode = -1;
         final boolean lights;
         ProgramUniforms(int[] locs) {
@@ -204,7 +210,7 @@ public class CompatUniformManager {
         if (pu.owner != glCtx) {
             pu.owner = glCtx;
             pu.lastMvGen = pu.lastMvLinearGen = pu.lastProjGen = pu.lastTexMatGen = -1;
-            pu.lastFragmentGen = pu.lastLightingGen = pu.lastClipPlaneGen = -1;
+            pu.lastFragmentGen = pu.lastLightingGen = pu.lastClipPlaneGen = pu.lastTexCoordGen = -1;
             pu.lastFogMode = pu.lastFogDistanceMode = -1;
         }
 
@@ -250,6 +256,15 @@ public class CompatUniformManager {
             if (cpGen != pu.lastClipPlaneGen) {
                 pu.lastClipPlaneGen = cpGen;
                 uploadClipPlanes(locs, glCtx.clipPlaneEnabledMask);
+            }
+        }
+
+        if (locs[LOC_CURRENT_TEX_COORD_2] != -1 || locs[LOC_CURRENT_TEX_COORD_3] != -1) {
+            final int tcGen = glCtx.ffp.texCoordGeneration;
+            if (tcGen != pu.lastTexCoordGen) {
+                pu.lastTexCoordGen = tcGen;
+                uploadCurrentTexCoord(locs[LOC_CURRENT_TEX_COORD_2], glCtx.ffp.currentTexCoords[2]);
+                uploadCurrentTexCoord(locs[LOC_CURRENT_TEX_COORD_3], glCtx.ffp.currentTexCoords[3]);
             }
         }
 
@@ -350,6 +365,10 @@ public class CompatUniformManager {
                 RENDER_BACKEND.uniformMatrix4(locs[LOC_IRIS_TEXTURE_MATRIX], false, mat4Buf);
             }
         }
+    }
+
+    private static void uploadCurrentTexCoord(int location, Vector4f texCoord) {
+        if (location != -1) RENDER_BACKEND.uniform4f(location, texCoord.x, texCoord.y, texCoord.z, texCoord.w);
     }
 
     private static int uploadIfChanged(int location, int value, int last) {

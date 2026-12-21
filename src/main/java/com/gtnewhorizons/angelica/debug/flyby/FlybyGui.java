@@ -127,7 +127,9 @@ final class FlybyGui {
     private static @Nullable String click(Minecraft mc, GuiScreen screen, String text) {
         final List<Target> hits = matching(targets(screen), Target::text, text);
         if (screen instanceof ShaderPackScreen packs && packs.getShaderPackList() != null) {
-            final int row = packs.getShaderPackList().indexOf(text);
+            final ShaderPackSelectionList list = packs.getShaderPackList();
+            int row = list.indexOf(text);
+            if (row < 0 && visible(list.getTopButtonRow().label()).equals(text)) row = list.topButtonRowIndex();
             if (row >= 0) hits.add(new Target(text, 0, 0, row));
         }
         if (hits.size() != 1) return (hits.isEmpty() ? "no match" : hits.size() + " matches") + ", candidates: " + candidates(screen);

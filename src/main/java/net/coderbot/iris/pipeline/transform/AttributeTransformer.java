@@ -1,6 +1,7 @@
 package net.coderbot.iris.pipeline.transform;
 
 import com.gtnewhorizon.gtnhlib.client.renderer.vertex.VertexFormatElement;
+import com.gtnewhorizons.angelica.glsm.GlslTransformUtils;
 import com.gtnewhorizons.angelica.glsm.ffp.InstancedGlslHelpers;
 import com.gtnewhorizons.angelica.glsm.ffp.Instancing;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
@@ -116,6 +117,7 @@ class AttributeTransformer {
 			// Rename remaining gl_MultiTexCoord references to iris_ versions
 			transformer.rename("gl_MultiTexCoord0", "iris_MultiTexCoord0");
 			transformer.rename("gl_MultiTexCoord1", "iris_MultiTexCoord1");
+			GlslTransformUtils.replaceGlMultiTexCoordBounded(transformer, 4, 7);
 
 			if (instancedVertex) {
 				if (matrixVertex) {

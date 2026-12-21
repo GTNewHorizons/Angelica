@@ -7,6 +7,7 @@ import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
 import com.gtnewhorizons.angelica.glsm.backend.BackendManager;
 import com.gtnewhorizons.angelica.rendering.celeritas.iris.IrisExtendedChunkVertexType;
 import com.gtnewhorizons.angelica.rendering.celeritas.iris.IrisQuadRelativeChunkVertexType;
+import it.unimi.dsi.fastutil.objects.Object2ObjectMaps;
 import net.coderbot.iris.gbuffer_overrides.matching.InputAvailability;
 import net.coderbot.iris.pipeline.transform.parameter.AttributeParameters;
 import net.coderbot.iris.pipeline.transform.parameter.CeleritasTerrainParameters;
@@ -407,6 +408,7 @@ class ShaderTransformerTest {
     private static final String ALIAS_VERTEX = "#version 120\nvarying vec4 res;\nvoid main() { res = gl_MultiTexCoord3; gl_Position = ftransform(); }\n";
     private static final String DECLARED_VERTEX = ALIAS_VERTEX.replace("varying", "attribute vec4 mc_midTexCoord;\nvarying").replace("gl_MultiTexCoord3", "mc_midTexCoord");
     private static final String ALIAS_FRAGMENT = "#version 120\nvarying vec4 res;\nvoid main() { gl_FragData[0] = res; }\n";
+    private static final String TEXTURE_MATRIX_2_VERTEX = "#version 120\nvarying vec4 res;\nvoid main() { res = gl_TextureMatrix[2] * vec4(1.0); gl_Position = ftransform(); }\n";
 
     private static Map<PatchShaderType, String> attributes(String vertex, String fragment, Instancing kind, InputAvailability inputs) {
         TransformTestSupport.clearCaches();
@@ -435,6 +437,22 @@ class ShaderTransformerTest {
         assertTrue(out.get(PatchShaderType.VERTEX).contains("gl_MultiTexCoord3"), () -> out.get(PatchShaderType.VERTEX));
         assertTrue(out.get(PatchShaderType.FRAGMENT).contains("gl_MultiTexCoord3"), () -> out.get(PatchShaderType.FRAGMENT));
         assertTrue(terrainVertex(both, new IrisQuadRelativeChunkVertexType(), VertexFetchMode.PULLED).contains("gl_MultiTexCoord3"));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Patch.class, names = {"DH_TERRAIN", "DH_GENERIC"})
+    void dhLeavesNoTextureMatrix(Patch patch) {
+        final Map<PatchShaderType, String> out = patch == Patch.DH_TERRAIN
+            ? TransformPatcher.patchDHTerrain("dh", TEXTURE_MATRIX_2_VERTEX, null, null, null, ALIAS_FRAGMENT, Object2ObjectMaps.emptyMap())
+            : TransformPatcher.patchDHGeneric("dh", TEXTURE_MATRIX_2_VERTEX, null, null, null, ALIAS_FRAGMENT, Object2ObjectMaps.emptyMap());
+        final String vsh = out.get(PatchShaderType.VERTEX);
+        assertFalse(vsh.contains("gl_TextureMatrix"), vsh);
+    }
+
+    @Test
+    void compositeThirdTextureMatrixStaysIdentity() {
+        final String vsh = TransformTestSupport.squash(TransformPatcher.patchComposite(TEXTURE_MATRIX_2_VERTEX, null, ALIAS_FRAGMENT).get(PatchShaderType.VERTEX));
+        assertTrue(vsh.contains("mat4[8](iris_TextureMatrix,iris_LightmapTextureMatrix,mat4(1.0),"), vsh);
     }
 
     private static String pulledTerrainWithGlobals(String... globals) {

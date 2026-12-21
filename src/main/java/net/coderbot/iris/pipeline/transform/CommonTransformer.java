@@ -85,13 +85,14 @@ public class CommonTransformer {
 			root.rename("texture", "gtexture");
 		}
 
-		if (root.hasVariable("angelica_renamed_texture")) {
-			root.rename("angelica_renamed_texture", "gtexture");
+		final boolean renameTexture = root.hasVariable("angelica_renamed_texture");
+		final boolean renameGcolor = root.containsCall("gcolor") && root.hasVariable("gcolor");
+		if (renameTexture && renameGcolor) {
+			final GLSLParser.Typeless_declarationContext texture = GlslAstHelpers.topLevelDeclarator(root, "angelica_renamed_texture");
+			if (texture != null && GlslAstHelpers.topLevelDeclarator(root, "gcolor") != null) GlslAstHelpers.removeDeclarator(root, texture);
 		}
-
-		if (root.containsCall("gcolor") && root.hasVariable("gcolor")) {
-			root.rename("gcolor", "gtexture");
-		}
+		if (renameTexture) root.rename("angelica_renamed_texture", "gtexture");
+		if (renameGcolor) root.rename("gcolor", "gtexture");
 
 		root.rename("gl_Fog", "iris_Fog");
 		root.injectVariable("uniform float iris_FogDensity;");

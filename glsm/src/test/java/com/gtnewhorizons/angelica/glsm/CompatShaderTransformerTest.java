@@ -70,6 +70,12 @@ class CompatShaderTransformerTest {
                     vec4 lmCoord = gl_TextureMatrix[1] * gl_MultiTexCoord1;
                 }
                 """, strings(), strings("gl_TextureMatrix")),
+            Arguments.of("unbound texture coordinate", false, """
+                #version 120
+                void main() {
+                    gl_Position = gl_MultiTexCoord5;
+                }
+                """, strings("gl_Position = vec4 ( 0.0 , 0.0 , 0.0 , 1.0 )"), strings("gl_MultiTexCoord5")),
             Arguments.of("several builtins in one fragment shader", true, """
                 #version 120
                 uniform sampler2D tex;

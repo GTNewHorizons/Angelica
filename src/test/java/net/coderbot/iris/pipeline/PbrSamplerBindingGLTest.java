@@ -22,6 +22,9 @@ import net.coderbot.iris.gl.texture.TextureWrapper;
 import net.coderbot.iris.samplers.IrisSamplers;
 import net.coderbot.iris.texture.format.LabPBRTextureFormat;
 import net.coderbot.iris.texture.format.TextureFormat;
+import net.coderbot.iris.texture.pbr.PBRType;
+import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.resources.IResourceManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -303,6 +306,27 @@ class PbrSamplerBindingGLTest {
         assertSame(original, IrisSamplers.getTerrainSampler(4));
         assertFiltering(NORMAL_UNIT, normal, 4, GL11.GL_NEAREST_MIPMAP_LINEAR);
         assertFiltering(SPECULAR_UNIT, specular, 4, GL11.GL_NEAREST_MIPMAP_LINEAR);
+    }
+
+    @Test
+    void specularKeepsMipmapsWhenInterpolationIsOff() {
+        final AbstractTexture texture = new AbstractTexture() {
+            @Override
+            public void loadTexture(IResourceManager resourceManager) {
+            }
+        };
+        texture.glTextureId = specular;
+        final TextureFormat labPbr = new LabPBRTextureFormat("lab-pbr", "1.3");
+
+        RenderSystem.texParameteri(specular, GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR_MIPMAP_LINEAR);
+        labPbr.setupTextureParameters(PBRType.SPECULAR, texture);
+        assertEquals(GL11.GL_NEAREST_MIPMAP_NEAREST, RenderSystem.getTexParameteri(specular, GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER));
+        assertEquals(GL11.GL_NEAREST, RenderSystem.getTexParameteri(specular, GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER));
+
+        RenderSystem.texParameteri(specular, GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
+        labPbr.setupTextureParameters(PBRType.SPECULAR, texture);
+        assertEquals(GL11.GL_NEAREST, RenderSystem.getTexParameteri(specular, GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER));
+        assertEquals(GL11.GL_NEAREST, RenderSystem.getTexParameteri(specular, GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER));
     }
 
     private enum Registration { DEFAULT, DYNAMIC, NOTIFIER, EXTERNAL_DEFAULT, EXTERNAL_DYNAMIC }

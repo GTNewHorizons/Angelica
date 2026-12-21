@@ -9,6 +9,7 @@ class CompositeDepthTransformer {
 	public static void transform(Transformer transformer, Parameters parameters, int glslVersion) {
 		CommonTransformer.transform(transformer, parameters, true, glslVersion);
 
+		transformer.replaceExpression("gl_TextureMatrix", CoreTransformHelper.COMPOSITE_TEXTURE_MATRICES);
 		CoreTransformHelper.injectMatrixUniforms(transformer);
 
 		if (parameters.type == ShaderType.VERTEX) {

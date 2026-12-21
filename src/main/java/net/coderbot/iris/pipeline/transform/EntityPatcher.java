@@ -5,7 +5,6 @@ import com.gtnewhorizons.angelica.glsm.hooks.ImmediateExtendedAttribHandler;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderIndex;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import net.coderbot.iris.pipeline.transform.parameter.AttributeParameters;
-import org.antlr.v4.runtime.CommonToken;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.taumc.glsl.Transformer;
 import org.taumc.glsl.grammar.GLSLParser;
@@ -27,13 +26,10 @@ class EntityPatcher {
 		for (int i = 0; i < ID_NAMES.length; i++) {
 			final String name = ID_NAMES[i];
 			if (!transformer.containsCall(name)) continue;
-			final GLSLParser.Typeless_declarationContext global = topLevelDeclarator(transformer, name);
+			final GLSLParser.Typeless_declarationContext global = GlslAstHelpers.topLevelDeclarator(transformer, name);
 			if (global != null) {
 				if (!isUniform(global)) continue;
-				// removeVariable takes the last declaration it finds by name, which can be a pack local
-				final String removed = "iris_removed_" + name;
-				((CommonToken) global.IDENTIFIER().getSymbol()).setText(removed);
-				transformer.removeVariable(removed);
+				GlslAstHelpers.removeDeclarator(transformer, global);
 			}
 			transformer.injectVariable("int " + name + ";");
 			assignments.append(name).append(" = ").append(info).append(ID_COMPONENTS[i]).append("; ");
@@ -128,20 +124,6 @@ class EntityPatcher {
 			}
 			default -> {}
 		}
-	}
-
-	private static GLSLParser.Typeless_declarationContext topLevelDeclarator(Transformer transformer, String name) {
-		final GLSLParser.Typeless_declarationContext[] found = new GLSLParser.Typeless_declarationContext[1];
-		transformer.mutateTree(root -> {
-			for (GLSLParser.External_declarationContext external : root.external_declaration()) {
-				final GLSLParser.DeclarationContext declaration = external.declaration();
-				if (declaration == null || declaration.init_declarator_list() == null) continue;
-				for (GLSLParser.Typeless_declarationContext declarator : ShaderIndex.declarators(declaration.init_declarator_list())) {
-					if (declarator.IDENTIFIER().getText().equals(name)) found[0] = declarator;
-				}
-			}
-		});
-		return found[0];
 	}
 
 	private static boolean isUniform(GLSLParser.Typeless_declarationContext declarator) {
