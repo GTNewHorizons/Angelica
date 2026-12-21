@@ -51,6 +51,7 @@ public final class StateSet {
     public final int restore;
     public final int bump;
     public final boolean blendSnapshot;
+    public final int genMask;
     public final DisplayListCommand pushCommand;
 
     StateSet(int glMask, long[] members, int restore, int bump, boolean blendSnapshot) {
@@ -59,6 +60,7 @@ public final class StateSet {
         this.restore = restore;
         this.bump = bump;
         this.blendSnapshot = blendSnapshot;
+        this.genMask = GLStateManager.primaryContext().generationMask(members);
         this.pushCommand = () -> GLSMAttribStack.pushStateLive(this);
     }
 

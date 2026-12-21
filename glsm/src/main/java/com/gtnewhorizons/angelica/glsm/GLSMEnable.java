@@ -15,6 +15,8 @@ import org.lwjgl.opengl.GL32;
 import org.lwjgl.opengl.GL40;
 import org.lwjgl.opengl.GL43;
 
+import static com.gtnewhorizons.angelica.glsm.GLContextState.GEN_BLEND;
+import static com.gtnewhorizons.angelica.glsm.GLContextState.GEN_VIEWPORT;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.MAX_CLIP_PLANES;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.beforeUncapturedStateChange;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.ctx;
@@ -346,6 +348,7 @@ public final class GLSMEnable {
                 first.storeEnabled(enabled);
             } else {
                 enables.setInt(index, enabled ? 1 : 0);
+                glCtx.generations[cap == GL11.GL_BLEND ? GEN_BLEND : GEN_VIEWPORT]++;
             }
         }
         if (enabled) {

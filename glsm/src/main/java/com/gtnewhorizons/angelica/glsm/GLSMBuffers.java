@@ -8,6 +8,7 @@ import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL21;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL31;
+import org.lwjgl.opengl.GL40;
 import org.lwjgl.opengl.GL42;
 import org.lwjgl.opengl.GL43;
 import java.nio.ByteBuffer;
@@ -17,6 +18,8 @@ import java.nio.IntBuffer;
 import java.nio.LongBuffer;
 import java.nio.ShortBuffer;
 
+import static com.gtnewhorizons.angelica.glsm.GLContextState.GEN_BUFFER;
+import static com.gtnewhorizons.angelica.glsm.GLContextState.GEN_VERTEX_INPUT;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.INDEXED_BUFFER_SLOTS;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.LOGGER;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.acquireDrawLock;
@@ -83,12 +86,21 @@ public final class GLSMBuffers {
             for (Int2IntMap.Entry e : glCtx.boundOtherBuffers.int2IntEntrySet()) {
                 if (e.getIntValue() != buffer) continue;
                 e.setValue(0);
+                if (readsAtDraw(e.getIntKey())) glCtx.generations[GEN_BUFFER]++;
                 RENDER_BACKEND.bindBuffer(e.getIntKey(), 0);
             }
+            boolean indexed = false;
             for (int i = 0; i < INDEXED_BUFFER_SLOTS; i++) {
-                if (glCtx.uniformBufferBindings[i] == buffer) glCtx.uniformBufferBindings[i] = 0;
-                if (glCtx.storageBufferBindings[i] == buffer) glCtx.storageBufferBindings[i] = 0;
+                if (glCtx.uniformBufferBindings[i] == buffer) {
+                    glCtx.uniformBufferBindings[i] = 0;
+                    indexed = true;
+                }
+                if (glCtx.storageBufferBindings[i] == buffer) {
+                    glCtx.storageBufferBindings[i] = 0;
+                    indexed = true;
+                }
             }
+            if (indexed) glCtx.generations[GEN_BUFFER]++;
             writeMappedBuffers.remove(buffer);
 
             glCtx.vaos.onDeleteBuffer(buffer, glCtx.clientAttribSavedArrays);
@@ -103,6 +115,7 @@ public final class GLSMBuffers {
             // if (boundVBO == buffer) return; TODO figure out why this breaks switching async occlusion mode
             glCtx.boundVBO = buffer;
         } else if (target == GL15.GL_ELEMENT_ARRAY_BUFFER) {
+            if (glCtx.vaos.boundEBO != buffer) glCtx.generations[GEN_VERTEX_INPUT]++;
             glCtx.vaos.onBindEBO(buffer);
         } else if (target == GL21.GL_PIXEL_UNPACK_BUFFER) {
             glCtx.boundPixelUnpackBuffer = buffer;
@@ -112,9 +125,18 @@ public final class GLSMBuffers {
             glCtx.boundCopyReadBuffer = buffer;
         } else if (target == GL31.GL_COPY_WRITE_BUFFER) {
             glCtx.boundCopyWriteBuffer = buffer;
-        } else {
-            glCtx.boundOtherBuffers.put(target, buffer);
+        } else if (glCtx.boundOtherBuffers.put(target, buffer) != buffer && readsAtDraw(target)) {
+            glCtx.generations[GEN_BUFFER]++;
         }
+    }
+
+    private static boolean readsAtDraw(int target) {
+        return target == GL40.GL_DRAW_INDIRECT_BUFFER || target == GL43.GL_DISPATCH_INDIRECT_BUFFER || target == GLSMQueries.GL_PARAMETER_BUFFER;
+    }
+
+    static void bindBufferInternal(GLContextState glCtx, int target, int buffer) {
+        if (isCachingEnabled()) trackBufferBinding(glCtx, target, buffer);
+        RENDER_BACKEND.bindBuffer(target, buffer);
     }
 
     public static void glBindBuffer(int target, int buffer) {
@@ -139,8 +161,11 @@ public final class GLSMBuffers {
     }
 
     static void suspendPixelUnpackBuffer() {
-        if (ctx().boundPixelUnpackBuffer != 0) {
-            RENDER_BACKEND.bindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, 0);
+        final GLContextState glCtx = ctx();
+        final int bound = glCtx.boundPixelUnpackBuffer;
+        if (bound != 0) {
+            glCtx.suspendedPixelUnpackBuffer = bound;
+            bindBufferInternal(glCtx, GL21.GL_PIXEL_UNPACK_BUFFER, 0);
         } else {
             warnUntrackedPixelBuffer(GL21.GL_PIXEL_UNPACK_BUFFER_BINDING, "GL_PIXEL_UNPACK_BUFFER");
         }
@@ -148,14 +173,19 @@ public final class GLSMBuffers {
 
     static void restorePixelUnpackBuffer() {
         final GLContextState glCtx = ctx();
-        if (glCtx.boundPixelUnpackBuffer != 0) {
-            RENDER_BACKEND.bindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, glCtx.boundPixelUnpackBuffer);
+        final int suspended = glCtx.suspendedPixelUnpackBuffer;
+        if (suspended != 0) {
+            glCtx.suspendedPixelUnpackBuffer = 0;
+            bindBufferInternal(glCtx, GL21.GL_PIXEL_UNPACK_BUFFER, suspended);
         }
     }
 
     static void suspendPixelPackBuffer() {
-        if (ctx().boundPixelPackBuffer != 0) {
-            RENDER_BACKEND.bindBuffer(GL21.GL_PIXEL_PACK_BUFFER, 0);
+        final GLContextState glCtx = ctx();
+        final int bound = glCtx.boundPixelPackBuffer;
+        if (bound != 0) {
+            glCtx.suspendedPixelPackBuffer = bound;
+            bindBufferInternal(glCtx, GL21.GL_PIXEL_PACK_BUFFER, 0);
         } else {
             warnUntrackedPixelBuffer(GL21.GL_PIXEL_PACK_BUFFER_BINDING, "GL_PIXEL_PACK_BUFFER");
         }
@@ -163,8 +193,10 @@ public final class GLSMBuffers {
 
     static void restorePixelPackBuffer() {
         final GLContextState glCtx = ctx();
-        if (glCtx.boundPixelPackBuffer != 0) {
-            RENDER_BACKEND.bindBuffer(GL21.GL_PIXEL_PACK_BUFFER, glCtx.boundPixelPackBuffer);
+        final int suspended = glCtx.suspendedPixelPackBuffer;
+        if (suspended != 0) {
+            glCtx.suspendedPixelPackBuffer = 0;
+            bindBufferInternal(glCtx, GL21.GL_PIXEL_PACK_BUFFER, suspended);
         }
     }
 
@@ -610,10 +642,13 @@ public final class GLSMBuffers {
     private static void trackIndexedBufferBinding(GLContextState glCtx, int target, int index, int buffer, long offset, long size) {
         final int[] bindings = indexedBufferBindings(glCtx, target, index);
         if (bindings == null) return;
-        bindings[index] = buffer;
         final long[] ranges = indexedBufferRanges(glCtx, target);
-        ranges[index * 2] = buffer == 0 ? 0L : offset;
-        ranges[index * 2 + 1] = buffer == 0 ? 0L : size;
+        final long rangeOffset = buffer == 0 ? 0L : offset;
+        final long rangeSize = buffer == 0 ? 0L : size;
+        if (bindings[index] != buffer || ranges[index * 2] != rangeOffset || ranges[index * 2 + 1] != rangeSize) glCtx.generations[GEN_BUFFER]++;
+        bindings[index] = buffer;
+        ranges[index * 2] = rangeOffset;
+        ranges[index * 2 + 1] = rangeSize;
     }
 
     static int indexedBufferBinding(GLContextState glCtx, int target, int index) {

@@ -1,13 +1,52 @@
 package com.gtnewhorizons.angelica.glsm;
 
+import com.gtnewhorizon.gtnhlib.client.renderer.vertex.VertexFormatElement;
+import com.gtnewhorizons.angelica.glsm.dsa.DSAUnsupported;
+import com.gtnewhorizons.angelica.glsm.ffp.VAOManager;
+import com.gtnewhorizons.angelica.glsm.stacks.TextureBindingStack;
+import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
 import org.joml.Vector4f;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL12;
+import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL14;
+import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GL20;
+import org.lwjgl.opengl.GL21;
+import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.GL31;
+import org.lwjgl.opengl.GL32;
+import org.lwjgl.opengl.GL40;
+import org.lwjgl.opengl.GL43;
 
+import java.nio.Buffer;
+import java.nio.ByteBuffer;
+import java.nio.FloatBuffer;
+import java.nio.IntBuffer;
+import java.util.function.IntSupplier;
+import java.util.stream.Stream;
+
+import static com.gtnewhorizons.angelica.glsm.GLContextState.GEN_BLEND;
+import static com.gtnewhorizons.angelica.glsm.GLContextState.GEN_BUFFER;
+import static com.gtnewhorizons.angelica.glsm.GLContextState.GEN_COLOR_MASK;
+import static com.gtnewhorizons.angelica.glsm.GLContextState.GEN_DEPTH;
+import static com.gtnewhorizons.angelica.glsm.GLContextState.GEN_FRAMEBUFFER;
+import static com.gtnewhorizons.angelica.glsm.GLContextState.GEN_LOGIC_OP;
+import static com.gtnewhorizons.angelica.glsm.GLContextState.GEN_RASTER;
+import static com.gtnewhorizons.angelica.glsm.GLContextState.GEN_SHADER;
+import static com.gtnewhorizons.angelica.glsm.GLContextState.GEN_STENCIL;
+import static com.gtnewhorizons.angelica.glsm.GLContextState.GEN_TEXTURE;
+import static com.gtnewhorizons.angelica.glsm.GLContextState.GEN_VERTEX_INPUT;
+import static com.gtnewhorizons.angelica.glsm.GLContextState.GEN_VIEWPORT;
 import static com.gtnewhorizons.angelica.glsm.GlTestSupport.floats;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 @GLCoreTest
 public class GLSM_DirtyTracking_UnitTest {
@@ -20,6 +59,505 @@ public class GLSM_DirtyTracking_UnitTest {
     @AfterEach
     void popTrackedState() {
         GLSMAttribStack.glPopAttrib();
+    }
+
+    private static final int POSITION_LOC = VertexFormatElement.Usage.POSITION.getAttributeLocation();
+    private static final int ATTRIB = 7;
+    private static final int RELEASE_DELAY_FRAMES = Reflect.getStatic(GLSMTextureLifetime.class, "RELEASE_DELAY_FRAMES");
+
+    private static int vao;
+    private static int buffer;
+    private static int texture;
+    private static int scratchTexture;
+    private static int sampler;
+    private static int framebuffer;
+    private static int framebufferB;
+    private static int programA;
+    private static int programB;
+    private static int doomedTexture;
+    private static int doomedFramebuffer;
+
+    @BeforeEach
+    void createObjects() {
+        vao = GLSMVertexInput.glGenVertexArrays();
+        buffer = GLSMBuffers.glGenBuffers();
+        GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, buffer);
+        GLSMBuffers.glBufferData(GL15.GL_ARRAY_BUFFER, new float[24], GL15.GL_STATIC_DRAW);
+        GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
+        texture = GLSMTextures.glGenTextures();
+        scratchTexture = GLSMTextures.glGenTextures();
+        GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
+        GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, texture);
+        GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, 4, 4, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (ByteBuffer) null);
+        GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, scratchTexture);
+        GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, 1, 1, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (ByteBuffer) null);
+        GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, 0);
+        framebuffer = GLSMFramebuffer.glGenFramebuffers();
+        GLSMFramebuffer.glBindFramebuffer(GL30.GL_FRAMEBUFFER, framebuffer);
+        GLSMFramebuffer.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, texture, 0);
+        GLSMFramebuffer.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
+        framebufferB = GLSMFramebuffer.glGenFramebuffers();
+        sampler = GLSMTextures.glGenSamplers();
+        programA = GlTestSupport.program(GlTestSupport.TRIVIAL_VS, GlTestSupport.TRIVIAL_FS);
+        programB = GlTestSupport.program(GlTestSupport.TRIVIAL_VS, GlTestSupport.TRIVIAL_FS);
+    }
+
+    @AfterEach
+    void deleteObjects() {
+        GLSMPrograms.glUseProgram(0);
+        GLSMPrograms.glDeleteProgram(programA);
+        GLSMPrograms.glDeleteProgram(programB);
+        GLSMFramebuffer.glDeleteFramebuffers(framebuffer);
+        GLSMFramebuffer.glDeleteFramebuffers(framebufferB);
+        GLSMTextures.glDeleteSamplers(sampler);
+        GLSMTextures.glDeleteTextures(texture);
+        GLSMTextures.glDeleteTextures(scratchTexture);
+        GLSMBuffers.glDeleteBuffers(buffer);
+        GLSMVertexInput.glDeleteVertexArrays(vao);
+    }
+
+    private record Change(String label, ToIntFunction<GLContextState> generation, Runnable reset, Runnable change, int attribBits, int clientBits) {
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
+
+    static Stream<Change> changes() {
+        return Stream.of(
+            new Change("blend func", c -> c.blendGeneration, () -> GLSMBlend.glBlendFunc(GL11.GL_ONE, GL11.GL_ZERO), () -> GLSMBlend.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA), GL11.GL_COLOR_BUFFER_BIT, 0),
+            new Change("blend equation", c -> c.blendGeneration, () -> GLSMBlend.glBlendEquation(GL14.GL_FUNC_ADD), () -> GLSMBlend.glBlendEquation(GL14.GL_MAX), 0, 0),
+            new Change("blend color", c -> c.blendGeneration, () -> GLSMBlend.glBlendColor(0.0f, 0.0f, 0.0f, 0.0f), () -> GLSMBlend.glBlendColor(0.5f, 0.0f, 0.0f, 1.0f), 0, 0),
+            new Change("blend enable", c -> c.blendGeneration, () -> GLSMEnable.glDisable(GL11.GL_BLEND), () -> GLSMEnable.glEnable(GL11.GL_BLEND), 0, 0),
+            new Change("per-buffer blend enable", c -> c.blendGeneration, () -> GLSMEnable.glDisablei(GL11.GL_BLEND, 1), () -> GLSMEnable.glEnablei(GL11.GL_BLEND, 1), 0, 0),
+            new Change("per-buffer blend func", c -> c.blendGeneration, () -> GLSMBlend.glBlendFunci(1, GL11.GL_ONE, GL11.GL_ZERO), () -> GLSMBlend.glBlendFunci(1, GL11.GL_ONE, GL11.GL_ONE), 0, 0),
+            new Change("color mask", c -> c.colorMaskGeneration, () -> GLSMBlend.glColorMask(true, true, true, true), () -> GLSMBlend.glColorMask(true, false, true, true), GL11.GL_COLOR_BUFFER_BIT, 0),
+            new Change("per-buffer color mask", c -> c.colorMaskGeneration, () -> GLSMBlend.glColorMaski(1, true, true, true, true), () -> GLSMBlend.glColorMaski(1, false, true, true, true), 0, 0),
+            new Change("depth func", c -> c.depthGeneration, () -> GLSMDepthStencilAlpha.glDepthFunc(GL11.GL_LESS), () -> GLSMDepthStencilAlpha.glDepthFunc(GL11.GL_LEQUAL), GL11.GL_DEPTH_BUFFER_BIT, 0),
+            new Change("depth mask", c -> c.depthGeneration, () -> GLSMDepthStencilAlpha.glDepthMask(true), () -> GLSMDepthStencilAlpha.glDepthMask(false), 0, 0),
+            new Change("depth test", c -> c.depthGeneration, () -> GLSMEnable.glDisable(GL11.GL_DEPTH_TEST), () -> GLSMEnable.glEnable(GL11.GL_DEPTH_TEST), 0, 0),
+            new Change("depth range", c -> c.depthGeneration, () -> GLSMDepthStencilAlpha.glDepthRange(0.0, 1.0), () -> GLSMDepthStencilAlpha.glDepthRange(0.25, 0.75), 0, 0),
+            new Change("depth clamp", c -> c.depthGeneration, () -> GLSMEnable.glDisable(GL32.GL_DEPTH_CLAMP), () -> GLSMEnable.glEnable(GL32.GL_DEPTH_CLAMP), 0, 0),
+            new Change("stencil func", c -> c.stencilGeneration, () -> GLSMDepthStencilAlpha.glStencilFunc(GL11.GL_ALWAYS, 0, 0xFF), () -> GLSMDepthStencilAlpha.glStencilFunc(GL11.GL_EQUAL, 1, 0xFF), GL11.GL_STENCIL_BUFFER_BIT, 0),
+            new Change("stencil op", c -> c.stencilGeneration, () -> GLSMDepthStencilAlpha.glStencilOp(GL11.GL_KEEP, GL11.GL_KEEP, GL11.GL_KEEP), () -> GLSMDepthStencilAlpha.glStencilOp(GL11.GL_KEEP, GL11.GL_KEEP, GL11.GL_REPLACE), 0, 0),
+            new Change("stencil test", c -> c.stencilGeneration, () -> GLSMEnable.glDisable(GL11.GL_STENCIL_TEST), () -> GLSMEnable.glEnable(GL11.GL_STENCIL_TEST), 0, 0),
+            new Change("cull face", c -> c.rasterGeneration, () -> GLSMRasterizer.glCullFace(GL11.GL_BACK), () -> GLSMRasterizer.glCullFace(GL11.GL_FRONT), GL11.GL_POLYGON_BIT, 0),
+            new Change("front face", c -> c.rasterGeneration, () -> GLSMRasterizer.glFrontFace(GL11.GL_CCW), () -> GLSMRasterizer.glFrontFace(GL11.GL_CW), 0, 0),
+            new Change("cull enable", c -> c.rasterGeneration, () -> GLSMEnable.glDisable(GL11.GL_CULL_FACE), () -> GLSMEnable.glEnable(GL11.GL_CULL_FACE), 0, 0),
+            new Change("polygon mode", c -> c.rasterGeneration, () -> GLSMRasterizer.glPolygonMode(GL11.GL_FRONT_AND_BACK, GL11.GL_FILL), () -> GLSMRasterizer.glPolygonMode(GL11.GL_FRONT_AND_BACK, GL11.GL_LINE), 0, 0),
+            new Change("polygon offset", c -> c.rasterGeneration, () -> GLSMRasterizer.glPolygonOffset(0.0f, 0.0f), () -> GLSMRasterizer.glPolygonOffset(1.0f, 1.0f), 0, 0),
+            new Change("polygon offset fill", c -> c.rasterGeneration, () -> GLSMEnable.glDisable(GL11.GL_POLYGON_OFFSET_FILL), () -> GLSMEnable.glEnable(GL11.GL_POLYGON_OFFSET_FILL), 0, 0),
+            new Change("point size", c -> c.rasterGeneration, () -> GLSMRasterizer.glPointSize(1.0f), () -> GLSMRasterizer.glPointSize(4.0f), 0, 0),
+            new Change("provoking vertex", c -> c.rasterGeneration, () -> GLSMDraws.glProvokingVertex(GL32.GL_LAST_VERTEX_CONVENTION), () -> GLSMDraws.glProvokingVertex(GL32.GL_FIRST_VERTEX_CONVENTION), 0, 0),
+            new Change("primitive restart index", c -> c.rasterGeneration, () -> GLSMDraws.glPrimitiveRestartIndex(0), () -> GLSMDraws.glPrimitiveRestartIndex(0xFFFF), 0, 0),
+            new Change("primitive restart", c -> c.rasterGeneration, () -> GLSMEnable.glDisable(GL31.GL_PRIMITIVE_RESTART), () -> GLSMEnable.glEnable(GL31.GL_PRIMITIVE_RESTART), 0, 0),
+            new Change("rasterizer discard", c -> c.rasterGeneration, () -> GLSMEnable.glDisable(GL30.GL_RASTERIZER_DISCARD), () -> GLSMEnable.glEnable(GL30.GL_RASTERIZER_DISCARD), 0, 0),
+            new Change("dither", c -> c.rasterGeneration, () -> GLSMEnable.glEnable(GL11.GL_DITHER), () -> GLSMEnable.glDisable(GL11.GL_DITHER), 0, 0),
+            new Change("sample coverage", c -> c.rasterGeneration, () -> GLSMRasterizer.glSampleCoverage(1.0f, false), () -> GLSMRasterizer.glSampleCoverage(0.5f, true), 0, 0),
+            new Change("sample mask", c -> c.rasterGeneration, () -> GLSMRasterizer.glSampleMaski(0, 0xFFFFFFFF), () -> GLSMRasterizer.glSampleMaski(0, 1), 0, 0),
+            new Change("viewport", c -> c.viewportGeneration, () -> GLSMRasterizer.glViewport(0, 0, 64, 64), () -> GLSMRasterizer.glViewport(0, 0, 32, 32), GL11.GL_VIEWPORT_BIT, 0),
+            new Change("scissor box", c -> c.viewportGeneration, () -> GLSMRasterizer.glScissor(0, 0, 64, 64), () -> GLSMRasterizer.glScissor(0, 0, 32, 32), 0, 0),
+            new Change("scissor test", c -> c.viewportGeneration, () -> GLSMEnable.glDisable(GL11.GL_SCISSOR_TEST), () -> GLSMEnable.glEnable(GL11.GL_SCISSOR_TEST), 0, 0),
+            new Change("logic op", c -> c.logicOpGeneration, () -> GLSMBlend.glLogicOp(GL11.GL_COPY), () -> GLSMBlend.glLogicOp(GL11.GL_XOR), GL11.GL_COLOR_BUFFER_BIT, 0),
+            new Change("logic op enable", c -> c.logicOpGeneration, () -> GLSMEnable.glDisable(GL11.GL_COLOR_LOGIC_OP), () -> GLSMEnable.glEnable(GL11.GL_COLOR_LOGIC_OP), 0, 0),
+            new Change("vertex array", c -> c.vertexInputGeneration, () -> GLSMVertexInput.glBindVertexArray(0), () -> GLSMVertexInput.glBindVertexArray(vao), 0, 0),
+            new Change("element buffer", c -> c.vertexInputGeneration, () -> GLSMBuffers.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, 0), () -> GLSMBuffers.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, buffer), 0, 0),
+            new Change("attrib pointer", c -> c.vertexInputGeneration, () -> pointAttrib(0L), () -> pointAttrib(16L), 0, 0),
+            new Change("attrib enable", c -> c.vertexInputGeneration, () -> enableAttrib(false), () -> enableAttrib(true), 0, 0),
+            new Change("attrib divisor", c -> c.vertexInputGeneration, () -> attribDivisor(0), () -> attribDivisor(1), 0, GL11.GL_CLIENT_VERTEX_ARRAY_BIT),
+            new Change("texture binding", c -> c.textureGeneration, () -> bindTexture(0), () -> bindTexture(scratchTexture), GL11.GL_TEXTURE_BIT, 0),
+            new Change("sampler binding", c -> c.textureGeneration, () -> GLSMTextures.glBindSampler(5, 0), () -> GLSMTextures.glBindSampler(5, sampler), 0, 0),
+            new Change("seamless cube maps", c -> c.textureGeneration, () -> GLSMEnable.glDisable(GL32.GL_TEXTURE_CUBE_MAP_SEAMLESS), () -> GLSMEnable.glEnable(GL32.GL_TEXTURE_CUBE_MAP_SEAMLESS), 0, 0),
+            new Change("uniform buffer binding", c -> c.bufferGeneration, () -> GLSMBuffers.glBindBufferBase(GL31.GL_UNIFORM_BUFFER, 3, 0), () -> GLSMBuffers.glBindBufferBase(GL31.GL_UNIFORM_BUFFER, 3, buffer), 0, 0),
+            new Change("draw indirect buffer", c -> c.bufferGeneration, () -> GLSMBuffers.glBindBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, 0), () -> GLSMBuffers.glBindBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, buffer), 0, 0),
+            new Change("draw framebuffer", c -> c.framebufferGeneration, () -> GLSMFramebuffer.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, 0), () -> GLSMFramebuffer.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, framebuffer), 0, 0),
+            new Change("read framebuffer", c -> c.framebufferGeneration, () -> GLSMFramebuffer.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, 0), () -> GLSMFramebuffer.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, framebuffer), 0, 0),
+            new Change("draw buffer", c -> c.framebufferGeneration, () -> drawBuffer(GLSMFramebuffer.DEFAULT_DRAW_BUFFER), () -> drawBuffer(GL11.GL_NONE), GL11.GL_COLOR_BUFFER_BIT, 0),
+            new Change("read buffer", c -> c.framebufferGeneration, () -> readBuffer(GLSMFramebuffer.DEFAULT_DRAW_BUFFER), () -> readBuffer(GL11.GL_NONE), 0, 0),
+            new Change("framebuffer sRGB", c -> c.framebufferGeneration, () -> GLSMEnable.glDisable(GL30.GL_FRAMEBUFFER_SRGB), () -> GLSMEnable.glEnable(GL30.GL_FRAMEBUFFER_SRGB), 0, 0),
+            new Change("program", c -> c.shaderGeneration, () -> GLSMPrograms.glUseProgram(programA), () -> GLSMPrograms.glUseProgram(programB), 0, 0)
+        );
+    }
+
+    static Stream<Change> stackedChanges() {
+        return changes().filter(c -> c.attribBits() != 0 || c.clientBits() != 0);
+    }
+
+    private static void pointAttrib(long offset) {
+        GLSMVertexInput.glBindVertexArray(vao);
+        GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, buffer);
+        GLSMVertexInput.glVertexAttribPointer(ATTRIB, 4, GL11.GL_FLOAT, false, 16, offset);
+    }
+
+    private static void enableAttrib(boolean enabled) {
+        GLSMVertexInput.glBindVertexArray(vao);
+        if (enabled) {
+            GLSMVertexInput.glEnableVertexAttribArray(ATTRIB);
+        } else {
+            GLSMVertexInput.glDisableVertexAttribArray(ATTRIB);
+        }
+    }
+
+    private static void attribDivisor(int divisor) {
+        GLSMVertexInput.glBindVertexArray(vao);
+        GLSMVertexInput.glVertexAttribDivisor(ATTRIB, divisor);
+    }
+
+    private static void bindTexture(int name) {
+        GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
+        GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, name);
+    }
+
+    private static void drawBuffer(int mode) {
+        GLSMFramebuffer.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, 0);
+        GLSMFramebuffer.glDrawBuffer(mode);
+    }
+
+    private static void readBuffer(int mode) {
+        GLSMFramebuffer.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, 0);
+        GLSMFramebuffer.glReadBuffer(mode);
+    }
+
+    private static int generation(int group) {
+        return GLStateManager.ctx().generations[group];
+    }
+
+    private static int driverInteger(int pname) {
+        return GL11.glGetInteger(pname);
+    }
+
+    private static void isolated(Runnable body) {
+        GLSMAttribStack.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
+        GLSMAttribStack.glPushClientAttrib(GL11.GL_ALL_CLIENT_ATTRIB_BITS);
+        try {
+            body.run();
+        } finally {
+            GLSMAttribStack.glPopClientAttrib();
+            GLSMAttribStack.glPopAttrib();
+        }
+    }
+
+    private static void push(Change row) {
+        if (row.attribBits() != 0) GLSMAttribStack.glPushAttrib(row.attribBits());
+        if (row.clientBits() != 0) GLSMAttribStack.glPushClientAttrib(row.clientBits());
+    }
+
+    private static void pop(Change row) {
+        if (row.clientBits() != 0) GLSMAttribStack.glPopClientAttrib();
+        if (row.attribBits() != 0) GLSMAttribStack.glPopAttrib();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("changes")
+    void changeBumpsItsGroupOnceAndRepeatDoesNot(Change row) {
+        isolated(() -> {
+            row.reset().run();
+            final int before = generation(row.group());
+            row.change().run();
+            assertEquals(before + 1, generation(row.group()), row.label() + ": a change bumps once");
+            row.change().run();
+            assertEquals(before + 1, generation(row.group()), row.label() + ": repeating the value does not bump");
+            row.reset().run();
+        });
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("stackedChanges")
+    void popBumpsOnlyWhenTheGroupMovedInsideThePush(Change row) {
+        isolated(() -> {
+            row.reset().run();
+            final int before = generation(row.group());
+            push(row);
+            pop(row);
+            assertEquals(before, generation(row.group()), row.label() + ": a pop without a change does not bump");
+            push(row);
+            row.change().run();
+            final int changed = generation(row.group());
+            pop(row);
+            assertNotEquals(changed, generation(row.group()), row.label() + ": a pop restoring a change bumps");
+            row.reset().run();
+        });
+    }
+
+    private record RawSite(String label, int group, Runnable setup, Runnable operation, IntSupplier cached, IntSupplier driver, boolean restores) {
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
+
+    static Stream<RawSite> rawSites() {
+        return Stream.of(
+            new RawSite("depth peel", GEN_DEPTH, () -> peel(DepthPeel.Pass.DEPTH), () -> drawThen(() -> DepthPeel.setPass(DepthPeel.Pass.OFF, false)), () -> GLSMDepthStencilAlpha.getDepthState().getFunc(), () -> driverInteger(GL11.GL_DEPTH_FUNC), true),
+            new RawSite("depth echo", GEN_FRAMEBUFFER, () -> armEcho(0), () -> drawThen(DepthEcho::disarm), GLSMFramebuffer::getDrawFramebuffer, () -> driverInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING), true),
+            new RawSite("depth echo replay", GEN_DEPTH, () -> armReplay(), () -> drawThen(DepthEcho::disarm), () -> GLSMDepthStencilAlpha.getDepthState().isEnabled() ? 1 : 0, () -> GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK) ? 1 : 0, true),
+            new RawSite("quad index buffer", GEN_VERTEX_INPUT, () -> bindDrawArrays(), () -> GLSMDraws.glDrawArrays(GL11.GL_QUADS, 0, 4), () -> GLStateManager.ctx().vaos.boundEBO, () -> driverInteger(GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING), true),
+            new RawSite("unaligned quad index buffer", GEN_VERTEX_INPUT, () -> bindDrawArrays(), () -> GLSMDraws.glDrawArrays(GL11.GL_QUADS, 1, 4), () -> GLStateManager.ctx().vaos.boundEBO, () -> driverInteger(GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING), true),
+            new RawSite("bind-for-edit texture upload", GEN_TEXTURE, () -> bindTexture(texture), () -> new DSAUnsupported().textureImage2D(scratchTexture, GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, 1, 1, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (ByteBuffer) null), () -> boundTexture2D(), () -> GlTestSupport.driverTextureBinding(GLSMTextures.getActiveTextureUnit()), true),
+            new RawSite("bind-for-edit draw buffers", GEN_FRAMEBUFFER, () -> GLSMFramebuffer.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, 0), () -> new DSAUnsupported().drawBuffers(framebufferB, colorAttachment0()), GLSMFramebuffer::getDrawFramebuffer, () -> driverInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING), true),
+            new RawSite("texture delete off the active unit", GEN_TEXTURE, () -> bindDoomedTextureOnUnit(2), () -> GLSMTextures.glDeleteTextures(doomedTexture), GLSMTextures::getActiveTextureUnit, () -> driverInteger(GL13.GL_ACTIVE_TEXTURE) - GL13.GL_TEXTURE0, true),
+            new RawSite("deferred texture release", GEN_TEXTURE, () -> deleteDoomedTextureUnder(scratchTexture), () -> framesPass(RELEASE_DELAY_FRAMES), () -> boundTexture2D(), () -> GlTestSupport.driverTextureBinding(GLSMTextures.getActiveTextureUnit()), true),
+            new RawSite("framebuffer texture readback", GEN_FRAMEBUFFER, () -> bindTexture(scratchTexture), () -> Reflect.invokeStatic(GLSMTextures.class, "getTexImageViaFboReadPixels", new Class<?>[] {int.class, int.class, int.class, int.class, Buffer.class}, GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, BufferUtils.createByteBuffer(4)), GLSMFramebuffer::getReadFramebuffer, () -> driverInteger(GL30.GL_READ_FRAMEBUFFER_BINDING), true),
+            new RawSite("pixel unpack suspend", NO_GROUP, () -> uploadSource(), () -> GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, 1, 1, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, BufferUtils.createByteBuffer(4)), () -> GLStateManager.ctx().boundPixelUnpackBuffer, () -> driverInteger(GL21.GL_PIXEL_UNPACK_BUFFER_BINDING), true),
+            new RawSite("pixel pack suspend", NO_GROUP, () -> GLSMBuffers.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, buffer), () -> GLSMFramebuffer.glReadPixels(0, 0, 1, 1, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, BufferUtils.createByteBuffer(4)), () -> GLStateManager.ctx().boundPixelPackBuffer, () -> driverInteger(GL21.GL_PIXEL_PACK_BUFFER_BINDING), true),
+            new RawSite("bound framebuffer attach", GEN_FRAMEBUFFER, () -> GLSMFramebuffer.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, framebufferB), () -> GLSMFramebuffer.glFramebufferTexture2D(GL30.GL_DRAW_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, scratchTexture, 0), GLSMFramebuffer::getDrawFramebuffer, () -> driverInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING), true),
+            new RawSite("named framebuffer attach", GEN_FRAMEBUFFER, () -> GLSMFramebuffer.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, 0), () -> GLSMFramebuffer.glNamedFramebufferTexture2DEXT(framebufferB, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, scratchTexture, 0), GLSMFramebuffer::getDrawFramebuffer, () -> driverInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING), true),
+            new RawSite("bound framebuffer delete", GEN_FRAMEBUFFER, () -> bindDoomedReadFramebuffer(), () -> GLSMFramebuffer.glDeleteFramebuffers(doomedFramebuffer), GLSMFramebuffer::getReadFramebuffer, () -> driverInteger(GL30.GL_READ_FRAMEBUFFER_BINDING), false),
+            new RawSite("converted quad arrays suspend variable restart", GEN_RASTER, () -> restartArrays(), () -> GLSMDraws.glDrawArrays(GL11.GL_QUADS, 0, 4), () -> cachedRestart(), () -> driverRestart(), true),
+            new RawSite("converted quad elements suspend variable restart", GEN_RASTER, () -> restartElements(), () -> GLSMDraws.glDrawElements(GL11.GL_QUADS, 4, GL11.GL_UNSIGNED_SHORT, 0L), () -> cachedRestart(), () -> driverRestart(), true)
+        );
+    }
+
+    private static void restartInputs(boolean restart, boolean fixedIndex, int index) {
+        GLSMDraws.glPrimitiveRestartIndex(index);
+        if (restart) GLSMEnable.glEnable(GL31.GL_PRIMITIVE_RESTART);
+        else GLSMEnable.glDisable(GL31.GL_PRIMITIVE_RESTART);
+        if (fixedIndex) GLSMEnable.glEnable(GL43.GL_PRIMITIVE_RESTART_FIXED_INDEX);
+        else if (hasGL43()) GLSMEnable.glDisable(GL43.GL_PRIMITIVE_RESTART_FIXED_INDEX);
+    }
+
+    private static void restartArrays() {
+        bindDrawArrays();
+        restartInputs(true, false, 2);
+    }
+
+    private static void restartElements() {
+        restartArrays();
+        GLSMBuffers.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, buffer);
+    }
+
+    private static int cachedRestart() {
+        return GLStateManager.ctx().primitiveRestartState.isEnabled() ? 1 : 0;
+    }
+
+    private static int driverRestart() {
+        return GL11.glIsEnabled(GL31.GL_PRIMITIVE_RESTART) ? 1 : 0;
+    }
+
+    private record RestartDerivation(String label, Runnable inputs, int activeMask, int ushortIndex, BooleanSupplier supported) {
+        RestartDerivation(String label, Runnable inputs, int activeMask, int ushortIndex) {
+            this(label, inputs, activeMask, ushortIndex, () -> true);
+        }
+
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
+
+    static Stream<RestartDerivation> restartDerivations() {
+        return Stream.of(
+            new RestartDerivation("index 0xFF", () -> restartInputs(true, false, 0xFF), 0b111, 0xFF),
+            new RestartDerivation("index 0xFFFF", () -> restartInputs(true, false, 0xFFFF), 0b110, 0xFFFF),
+            new RestartDerivation("index 0xFFFFFFFF", () -> restartInputs(true, false, 0xFFFFFFFF), 0b100, 0xFFFFFFFF),
+            new RestartDerivation("restart disabled", () -> restartInputs(false, false, 7), 0, 7),
+            new RestartDerivation("fixed index", () -> restartInputs(false, true, 7), 0b111, 0xFFFF, GLSM_DirtyTracking_UnitTest::hasGL43),
+            new RestartDerivation("fixed index over variable", () -> restartInputs(true, true, 7), 0b111, 0xFFFF, GLSM_DirtyTracking_UnitTest::hasGL43),
+            new RestartDerivation("client attrib pop", () -> popRestartInputs(), 0b111, 7),
+            new RestartDerivation("display list replay", () -> replayRestartEnable(), 0b111, 7),
+            new RestartDerivation("converted quad draw", () -> drawQuadsUnderRestart(), 0b111, 2)
+        );
+    }
+
+    private static void popRestartInputs() {
+        restartInputs(true, false, 7);
+        GLSMAttribStack.glPushClientAttrib(GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
+        restartInputs(false, false, 0xFFFFFFFF);
+        GLSMAttribStack.glPopClientAttrib();
+    }
+
+    private static void replayRestartEnable() {
+        restartInputs(false, false, 7);
+        final int list = GLSMDraws.glGenLists(1);
+        try {
+            GLSMDraws.glNewList(list, GL11.GL_COMPILE);
+            GLSMEnable.glEnable(GL31.GL_PRIMITIVE_RESTART);
+            GLSMDraws.glEndList();
+            GLSMDraws.glCallList(list);
+        } finally {
+            GLSMDraws.glDeleteLists(list, 1);
+        }
+    }
+
+    private static void drawQuadsUnderRestart() {
+        restartArrays();
+        GLSMDraws.glDrawArrays(GL11.GL_QUADS, 0, 4);
+    }
+
+    private static String derivedRestart(int activeMask, int ushortIndex) {
+        return "active 0b" + Integer.toBinaryString(activeMask) + " ushort index 0x" + Integer.toHexString(ushortIndex);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("restartDerivations")
+    void derivedRestartStateFollowsItsInputs(RestartDerivation row) {
+        assumeTrue(row.supported().getAsBoolean(), () -> row.label() + " is not supported on this context");
+        isolated(() -> {
+            row.inputs().run();
+            final GLContextState glCtx = GLStateManager.ctx();
+            int active = 0;
+            for (int slot = 0; slot < GLTypes.INDEX_TYPE_SLOTS; slot++) {
+                if (glCtx.restartActive(GLTypes.indexTypeOfSlot(slot))) active |= 1 << slot;
+            }
+            assertEquals(derivedRestart(row.activeMask(), row.ushortIndex()), derivedRestart(active, glCtx.restartIndex(GL11.GL_UNSIGNED_SHORT)), row.label());
+        });
+    }
+
+    private static void bindDrawArrays() {
+        GLSMPrograms.glUseProgram(0);
+        GLSMVertexInput.glBindVertexArray(vao);
+        GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, buffer);
+        GLSMVertexInput.glVertexAttribPointer(POSITION_LOC, 3, GL11.GL_FLOAT, false, 12, 0L);
+        GLSMVertexInput.glEnableVertexAttribArray(POSITION_LOC);
+        GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
+    }
+
+    private static void drawThen(Runnable cleanup) {
+        try {
+            GLSMDraws.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
+        } finally {
+            cleanup.run();
+        }
+    }
+
+    private static void peel(DepthPeel.Pass pass) {
+        bindDrawArrays();
+        GLSMDepthStencilAlpha.glDepthFunc(GL11.GL_LESS);
+        DepthPeel.setPass(pass, false);
+    }
+
+    private static void armEcho(int drawFramebuffer) {
+        bindDrawArrays();
+        GLSMFramebuffer.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, drawFramebuffer);
+        GLSMEnable.glEnable(GL11.GL_DEPTH_TEST);
+        GLSMEnable.glEnable(GL11.GL_BLEND);
+        GLSMDepthStencilAlpha.glDepthFunc(GL11.GL_LESS);
+        GLSMDepthStencilAlpha.glDepthMask(false);
+        GLSMBlend.glColorMask(true, true, true, true);
+        DepthEcho.arm(framebuffer, 0);
+    }
+
+    private static void armReplay() {
+        armEcho(framebuffer);
+        DepthEcho.beginReplay();
+    }
+
+    private static int boundTexture2D() {
+        return GLSMTextures.getTextures().getTextureUnitBindings(GLSMTextures.getActiveTextureUnit()).getBinding(GL11.GL_TEXTURE_2D);
+    }
+
+    private static IntBuffer colorAttachment0() {
+        final IntBuffer bufs = BufferUtils.createIntBuffer(1);
+        bufs.put(0, GL30.GL_COLOR_ATTACHMENT0);
+        return bufs;
+    }
+
+    private static void bindDoomedTextureOnUnit(int unit) {
+        doomedTexture = GLSMTextures.glGenTextures();
+        GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0 + unit);
+        GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, doomedTexture);
+        GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
+    }
+
+    private static void deleteDoomedTextureUnder(int previous) {
+        doomedTexture = GLSMTextures.glGenTextures();
+        bindTexture(doomedTexture);
+        GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, 1, 1, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (ByteBuffer) null);
+        bindTexture(previous);
+        GLSMTextures.glDeleteTextures(doomedTexture);
+    }
+
+    private static void framesPass(int frames) {
+        for (int i = 0; i < frames; i++) GLSMTextureLifetime.onFrameEnd();
+    }
+
+    private static void uploadSource() {
+        bindTexture(scratchTexture);
+        GLSMBuffers.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, buffer);
+    }
+
+    private static void bindDoomedReadFramebuffer() {
+        doomedFramebuffer = GLSMFramebuffer.glGenFramebuffers();
+        GLSMFramebuffer.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, doomedFramebuffer);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("rawSites")
+    void internalStateChangesMoveTheGroupAndKeepTheCacheOnTheDriver(RawSite site) {
+        isolated(() -> {
+            site.setup().run();
+            final int cached = site.cached().getAsInt();
+            final int before = site.group() == NO_GROUP ? 0 : generation(site.group());
+            site.operation().run();
+            if (site.group() != NO_GROUP) assertNotEquals(before, generation(site.group()), site.label() + ": the group generation moved");
+            if (site.restores()) assertEquals(cached, site.cached().getAsInt(), site.label() + ": the cache is back at its pre-operation value");
+            assertEquals(site.driver().getAsInt(), site.cached().getAsInt(), site.label() + ": the cache matches the driver");
+        });
+    }
+
+    @Test
+    void nonTexture2DEditBindKeepsTheUnitLastTarget() {
+        isolated(() -> {
+            final int volume = GLSMTextures.glGenTextures();
+            try {
+                bindTexture(scratchTexture);
+                final TextureBindingStack unit = GLSMTextures.getTextures().getTextureUnitBindings(0);
+                final int before = generation(GEN_TEXTURE);
+                new DSAUnsupported().texParameteri(volume, GL12.GL_TEXTURE_3D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
+                assertNotEquals(before, generation(GEN_TEXTURE), "the edit bind moved the texture generation");
+                assertEquals(scratchTexture, unit.getBinding(), "the unit still answers its last-bound texture");
+                assertEquals(GL11.GL_TEXTURE_2D, unit.getTarget(), "the edit bind leaves the unit's last target");
+                assertEquals(0, unit.getBinding(GL12.GL_TEXTURE_3D), "the edited target slot is restored");
+            } finally {
+                GLSMTextures.glDeleteTextures(volume);
+            }
+        });
+    }
+
+    @Test
+    void effectiveProgramFollowsTheCommittedFfpVariant() {
+        isolated(() -> {
+            bindDrawArrays();
+            GLSMPrograms.glUseProgram(programA);
+            GLSMPrograms.glUseProgram(0);
+            final GLContextState glCtx = GLStateManager.ctx();
+            assertEquals(programA, glCtx.effectiveProgram, "glUseProgram(0) leaves the user program bound until an FFP draw");
+            final int before = glCtx.generations[GEN_SHADER];
+            GLSMDraws.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
+            assertNotEquals(programA, glCtx.effectiveProgram, "the FFP draw committed a variant");
+            assertEquals(driverInteger(GL20.GL_CURRENT_PROGRAM), glCtx.effectiveProgram, "the effective program is the one the driver draws with");
+            assertEquals(0, GLSMPrograms.getActiveProgram(), "the user-visible program stays 0");
+            assertEquals(before + 1, glCtx.generations[GEN_SHADER], "committing the variant bumps the shader generation once");
+        });
+    }
+
+    @Test
+    void clientArrayDrawRecordsTheUploadedAttribSource() {
+        isolated(() -> {
+            final FloatBuffer vertices = BufferUtils.createFloatBuffer(9);
+            GLSMPrograms.glUseProgram(0);
+            GLSMVertexInput.glBindVertexArray(vao);
+            GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
+            GLSMVertexInput.glVertexPointer(3, 0, vertices);
+            GLSMVertexInput.glEnableClientState(GL11.GL_VERTEX_ARRAY);
+            final GLContextState glCtx = GLStateManager.ctx();
+            final VAOManager vaos = glCtx.vaos;
+            final int before = glCtx.generations[GEN_VERTEX_INPUT];
+            GLSMDraws.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
+            assertNotEquals(before, glCtx.generations[GEN_VERTEX_INPUT], "the upload moved the vertex input generation");
+            assertEquals(0, vaos.attrib(POSITION_LOC).vboId, "the user pointer stays client-side");
+            assertEquals(0, vaos.attribVBO(POSITION_LOC), "the user-visible attrib source stays the client array");
+            assertNotEquals(0, vaos.effectiveBuffer(POSITION_LOC), "the effective source is the upload buffer");
+            assertEquals(driverAttrib(POSITION_LOC, GL15.GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING), vaos.effectiveBuffer(POSITION_LOC), "the effective buffer is the one the driver reads");
+            assertEquals(0L, vaos.effectiveOffset(POSITION_LOC), "a single client array uploads at offset 0");
+            GLSMVertexInput.glDisableClientState(GL11.GL_VERTEX_ARRAY);
+        });
+    }
+
+    private static int driverAttrib(int index, int pname) {
+        final IntBuffer out = BufferUtils.createIntBuffer(16);
+        GL20.glGetVertexAttrib(index, pname, out);
+        return out.get(0);
     }
 
     @Test

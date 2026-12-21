@@ -169,6 +169,7 @@ public final class GLSMAttribStack {
         final int depthBefore = glCtx.attribDepth;
         glCtx.attribSets[depthBefore] = set;
         glCtx.savedBatchStateGen[depthBefore] = glCtx.batchStateGeneration;
+        glCtx.saveGenerations(depthBefore);
 
         snapshotGenerations(glCtx, set.bump);
 
@@ -356,7 +357,9 @@ public final class GLSMAttribStack {
             final int[] restoreBitById = glCtx.restoreBitById;
             final int[] restoreUnitById = glCtx.restoreUnitById;
             final byte[] kindById = glCtx.kindById;
+            final int[] genMaskById = glCtx.genMaskById;
             int changed = 0;
+            int gens = 0;
             long unitsChanged = 0L;
             final boolean blendBefore = glCtx.blendMode.isEnabled();
             final boolean scissorBefore = glCtx.scissorTest.isEnabled();
@@ -373,8 +376,10 @@ public final class GLSMAttribStack {
                     if (unit >= 0) unitsChanged |= 1L << Math.min(unit, 63);
                 }
                 CowDispatch.restoreSlot(kind, cow, RETAINED_SLOT);
+                gens |= genMaskById[id];
                 if (id == alphaFuncId || id == alphaTestId) alphaChanged = true;
             }
+            glCtx.bumpGenerations(gens);
             glCtx.restoreChangedMask = changed;
             glCtx.restoreUnitChangedMask = unitsChanged;
             issueRestoredBackendState(glCtx, -1, capabilityClobbers(blendBefore, glCtx.blendMode.isEnabled(), false, scissorBefore, glCtx.scissorTest.isEnabled()));
@@ -475,6 +480,7 @@ public final class GLSMAttribStack {
         if (!glCtx.vaos.isInitialized()) glCtx.vaos.init(glCtx.defaultVAO);
         RENDER_BACKEND.bindVertexArray(glCtx.boundVAO != 0 ? glCtx.boundVAO : glCtx.defaultVAO);
         RENDER_BACKEND.useProgram(glCtx.activeProgram);
+        glCtx.setEffectiveProgram(glCtx.activeProgram);
         glCtx.ffp.invalidateProgram();
         RENDER_BACKEND.bindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, glCtx.drawFramebuffer);
         RENDER_BACKEND.bindFramebuffer(GL30.GL_READ_FRAMEBUFFER, glCtx.readFramebuffer);
@@ -865,6 +871,7 @@ public final class GLSMAttribStack {
             attribValueRestores++;
             attribBackendCalls++;
         }
+        glCtx.bumpMovedGenerations(depth, set.genMask);
     }
 
     public static void glPushAttrib(int mask) {

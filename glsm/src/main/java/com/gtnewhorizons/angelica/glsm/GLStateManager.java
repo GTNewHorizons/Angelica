@@ -412,6 +412,7 @@ public class GLStateManager {
         glCtx.drawBuffer.setCurrent(glCtx.defaultFramebufferState);
         glCtx.readBuffer.setCurrent(glCtx.defaultFramebufferState);
         glCtx.drawFramebufferGeneration++;
+        glCtx.bumpGenerations(GLContextState.GEN_ALL);
 
         if (RENDER_BACKEND != null) {
             RENDER_BACKEND.invalidateStateMirror();

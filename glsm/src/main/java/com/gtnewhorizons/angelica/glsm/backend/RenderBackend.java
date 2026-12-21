@@ -353,7 +353,7 @@ public abstract class RenderBackend {
     public abstract void provokingVertex(int provokeMode);
 
     public final void drawArrays(int mode, int first, int count) {
-        if (DepthEcho.skipsDraw() || !DepthPeel.begin()) return;
+        if (!beginDraw()) return;
         try {
             issueDrawArrays(mode, first, count);
         } finally {
@@ -369,7 +369,7 @@ public abstract class RenderBackend {
     }
 
     public final void drawElements(int mode, int count, int type, long indices) {
-        if (DepthEcho.skipsDraw() || !DepthPeel.begin()) return;
+        if (!beginDraw()) return;
         try {
             issueDrawElements(mode, count, type, indices);
         } finally {
@@ -385,7 +385,7 @@ public abstract class RenderBackend {
     }
 
     public final void drawElements(int mode, ByteBuffer indices) {
-        if (DepthEcho.skipsDraw() || !DepthPeel.begin()) return;
+        if (!beginDraw()) return;
         try {
             issueDrawElements(mode, indices);
         } finally {
@@ -401,7 +401,7 @@ public abstract class RenderBackend {
     }
 
     public final void drawElements(int mode, IntBuffer indices) {
-        if (DepthEcho.skipsDraw() || !DepthPeel.begin()) return;
+        if (!beginDraw()) return;
         try {
             issueDrawElements(mode, indices);
         } finally {
@@ -417,7 +417,7 @@ public abstract class RenderBackend {
     }
 
     public final void drawElements(int mode, ShortBuffer indices) {
-        if (DepthEcho.skipsDraw() || !DepthPeel.begin()) return;
+        if (!beginDraw()) return;
         try {
             issueDrawElements(mode, indices);
         } finally {
@@ -433,7 +433,7 @@ public abstract class RenderBackend {
     }
 
     public final void drawElements(int mode, int count, int type, ByteBuffer indices) {
-        if (DepthEcho.skipsDraw() || !DepthPeel.begin()) return;
+        if (!beginDraw()) return;
         try {
             issueDrawElements(mode, count, type, indices);
         } finally {
@@ -449,7 +449,7 @@ public abstract class RenderBackend {
     }
 
     public final void multiDrawElementsIndirect(int mode, int type, long indirect, int drawcount, int stride) {
-        if (DepthEcho.skipsDraw() || !DepthPeel.begin()) return;
+        if (!beginDraw()) return;
         try {
             issueMultiDrawElementsIndirect(mode, type, indirect, drawcount, stride);
         } finally {
@@ -465,7 +465,7 @@ public abstract class RenderBackend {
     }
 
     public final void drawElementsInstanced(int mode, int count, int type, long indices, int primcount) {
-        if (DepthEcho.skipsDraw() || !DepthPeel.begin()) return;
+        if (!beginDraw()) return;
         try {
             issueDrawElementsInstanced(mode, count, type, indices, primcount);
         } finally {
@@ -481,7 +481,7 @@ public abstract class RenderBackend {
     }
 
     public final void drawArraysInstanced(int mode, int first, int count, int primcount) {
-        if (DepthEcho.skipsDraw() || !DepthPeel.begin()) return;
+        if (!beginDraw()) return;
         try {
             issueDrawArraysInstanced(mode, first, count, primcount);
         } finally {
@@ -497,7 +497,7 @@ public abstract class RenderBackend {
     }
 
     public final void drawElementsBaseVertex(int mode, int count, int type, long indices, int baseVertex) {
-        if (DepthEcho.skipsDraw() || !DepthPeel.begin()) return;
+        if (!beginDraw()) return;
         try {
             issueDrawElementsBaseVertex(mode, count, type, indices, baseVertex);
         } finally {
@@ -513,7 +513,7 @@ public abstract class RenderBackend {
     }
 
     public final void multiDrawElementsBaseVertex(int mode, long pCount, int type, long pIndices, int drawcount, long pBaseVertex) {
-        if (DepthEcho.skipsDraw() || !DepthPeel.begin()) return;
+        if (!beginDraw()) return;
         try {
             issueMultiDrawElementsBaseVertex(mode, pCount, type, pIndices, drawcount, pBaseVertex);
         } finally {
@@ -529,7 +529,7 @@ public abstract class RenderBackend {
     }
 
     public final void multiDrawArrays(int mode, IntBuffer firsts, IntBuffer counts) {
-        if (DepthEcho.skipsDraw() || !DepthPeel.begin()) return;
+        if (!beginDraw()) return;
         try {
             issueMultiDrawArrays(mode, firsts, counts);
         } finally {

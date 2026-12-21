@@ -46,6 +46,13 @@ public class TextureBinding implements ISettableState<TextureBinding> {
         setBindingAt(TextureTargets.TEXTURE_BUFFER, bufferBinding);
     }
 
+    public void storeBindingAt(int index, int binding) {
+        bindings[index] = binding;
+        if (binding != 0) backendTargets |= 1 << index;
+        else backendTargets &= ~(1 << index);
+        if (index == targetIndex) this.info = null;
+    }
+
     private void setBindingAt(int index, int binding) {
         storeBindingAt(index, binding);
         this.info = null;

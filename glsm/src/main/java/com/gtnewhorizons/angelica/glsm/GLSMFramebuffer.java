@@ -10,6 +10,7 @@ import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 
+import static com.gtnewhorizons.angelica.glsm.GLContextState.GEN_FRAMEBUFFER;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.MainThread;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.beforeUncapturedStateChange;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.ctx;
@@ -136,12 +137,7 @@ public final class GLSMFramebuffer {
             beforeUncapturedStateChange();
             mod(glCtx.drawBuffer);
         }
-        if (same) return false;
-        if (state == glCtx.drawBuffer.current()) mod(glCtx.drawBuffer);
-        for (int i = 0; i < buffers.length; i++) {
-            buffers[i] = i >= count ? GL11.GL_NONE : bufs == null ? single : bufs.get(pos + i);
-        }
-        return true;
+        for (int i = 0; i < buffers.length; i++) buffers[i] = drawBufferAt(bufs, single, count, pos, i);
     }
 
     static boolean validDrawBufferIndex(int buf) {
@@ -384,11 +380,7 @@ public final class GLSMFramebuffer {
         }
         final GLContextState glCtx = ctx();
         if (!validReadBuffer(glCtx.readFramebuffer, mode)) return;
-        if (isCachingEnabled()) {
-            final FramebufferState state = glCtx.readBuffer.current();
-            if (state.readBuffer != mode) mod(glCtx.readBuffer);
-            state.readBuffer = mode;
-        }
+        storeReadBuffer(glCtx, glCtx.readFramebuffer, mode);
         RENDER_BACKEND.readBuffer(mode);
     }
 
@@ -442,12 +434,7 @@ public final class GLSMFramebuffer {
     public static void glNamedFramebufferReadBuffer(int framebuffer, int mode) {
         rejectExitCapture();
         if (!validReadBuffer(framebuffer, mode)) return;
-        if (isCachingEnabled()) {
-            final GLContextState glCtx = ctx();
-            final FramebufferState state = framebufferState(glCtx, framebuffer);
-            if (state == glCtx.readBuffer.current() && state.readBuffer != mode) mod(glCtx.readBuffer);
-            state.readBuffer = mode;
-        }
+        storeReadBuffer(ctx(), framebuffer, mode);
         RENDER_BACKEND.namedFramebufferReadBuffer(framebuffer, mode);
     }
 
@@ -457,24 +444,20 @@ public final class GLSMFramebuffer {
         final GLContextState glCtx = ctx();
         changeDrawBuffers(glCtx, framebuffer, bufs, 0);
         final int bound = glCtx.drawFramebuffer;
-        if (bound != framebuffer) RENDER_BACKEND.bindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, framebuffer);
+        if (bound != framebuffer) bindFramebufferInternal(glCtx, GL30.GL_DRAW_FRAMEBUFFER, framebuffer);
         RENDER_BACKEND.drawBuffers(bufs);
-        if (bound != framebuffer) RENDER_BACKEND.bindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, bound);
+        if (bound != framebuffer) bindFramebufferInternal(glCtx, GL30.GL_DRAW_FRAMEBUFFER, bound);
     }
 
     public static void editFramebufferReadBuffer(int framebuffer, int mode) {
         rejectExitCapture();
         if (!validReadBuffer(framebuffer, mode)) return;
         final GLContextState glCtx = ctx();
-        if (isCachingEnabled()) {
-            final FramebufferState state = framebufferState(glCtx, framebuffer);
-            if (state == glCtx.readBuffer.current() && state.readBuffer != mode) mod(glCtx.readBuffer);
-            state.readBuffer = mode;
-        }
+        storeReadBuffer(glCtx, framebuffer, mode);
         final int bound = glCtx.readFramebuffer;
-        if (bound != framebuffer) RENDER_BACKEND.bindFramebuffer(GL30.GL_READ_FRAMEBUFFER, framebuffer);
+        if (bound != framebuffer) bindFramebufferInternal(glCtx, GL30.GL_READ_FRAMEBUFFER, framebuffer);
         RENDER_BACKEND.readBuffer(mode);
-        if (bound != framebuffer) RENDER_BACKEND.bindFramebuffer(GL30.GL_READ_FRAMEBUFFER, bound);
+        if (bound != framebuffer) bindFramebufferInternal(glCtx, GL30.GL_READ_FRAMEBUFFER, bound);
     }
 
     public static void glNamedFramebufferDrawBuffers(int framebuffer, IntBuffer bufs) {
@@ -492,23 +475,41 @@ public final class GLSMFramebuffer {
         if (target == GL30.GL_FRAMEBUFFER) {
             if (glCtx.drawFramebuffer == framebuffer && glCtx.readFramebuffer == framebuffer) return;
             if (glCtx.drawFramebuffer != framebuffer) glCtx.drawFramebufferGeneration++;
+            glCtx.generations[GEN_FRAMEBUFFER]++;
             glCtx.drawFramebuffer = framebuffer;
             glCtx.readFramebuffer = framebuffer;
         } else if (target == GL30.GL_DRAW_FRAMEBUFFER) {
             if (glCtx.drawFramebuffer == framebuffer) return;
             glCtx.drawFramebufferGeneration++;
+            glCtx.generations[GEN_FRAMEBUFFER]++;
             glCtx.drawFramebuffer = framebuffer;
         } else if (target == GL30.GL_READ_FRAMEBUFFER) {
             if (glCtx.readFramebuffer == framebuffer) return;
+            glCtx.generations[GEN_FRAMEBUFFER]++;
             glCtx.readFramebuffer = framebuffer;
         }
         syncBoundFramebufferStates(glCtx, target != GL30.GL_READ_FRAMEBUFFER, target != GL30.GL_DRAW_FRAMEBUFFER);
         RENDER_BACKEND.bindFramebuffer(target, framebuffer);
     }
 
+    static void bindFramebufferInternal(GLContextState glCtx, int target, int framebuffer) {
+        if (isCachingEnabled()) {
+            final boolean draw = target == GL30.GL_FRAMEBUFFER || target == GL30.GL_DRAW_FRAMEBUFFER;
+            final boolean read = target == GL30.GL_FRAMEBUFFER || target == GL30.GL_READ_FRAMEBUFFER;
+            if ((draw && glCtx.drawFramebuffer != framebuffer) || (read && glCtx.readFramebuffer != framebuffer)) {
+                if (draw) glCtx.drawFramebuffer = framebuffer;
+                if (read) glCtx.readFramebuffer = framebuffer;
+                glCtx.generations[GEN_FRAMEBUFFER]++;
+                syncBoundFramebufferStates(glCtx, draw, read);
+            }
+        }
+        RENDER_BACKEND.bindFramebuffer(target, framebuffer);
+    }
+
     public static void glDeleteFramebuffers(int framebuffer) {
         rejectExitCapture();
         final GLContextState glCtx = ctx();
+        if (framebuffer != 0 && (glCtx.drawFramebuffer == framebuffer || glCtx.readFramebuffer == framebuffer)) glCtx.generations[GEN_FRAMEBUFFER]++;
         if (glCtx.drawFramebuffer == framebuffer) { glCtx.drawFramebuffer = 0; glCtx.drawFramebufferGeneration++; }
         if (glCtx.readFramebuffer == framebuffer) glCtx.readFramebuffer = 0;
         if (framebuffer != 0) glCtx.framebufferStates.remove(framebuffer);
@@ -586,9 +587,7 @@ public final class GLSMFramebuffer {
     private static int swapDrawFramebuffer(int framebuffer) {
         final GLContextState glCtx = ctx();
         final int previous = glCtx.drawFramebuffer;
-        glCtx.drawFramebuffer = framebuffer;
-        syncBoundFramebufferStates(glCtx);
-        RENDER_BACKEND.bindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, framebuffer);
+        bindFramebufferInternal(glCtx, GL30.GL_DRAW_FRAMEBUFFER, framebuffer);
         return previous;
     }
 
@@ -636,6 +635,7 @@ public final class GLSMFramebuffer {
         if (GLSMTextureLifetime.isDeferredDelete(texture)) return;
         final GLContextState glCtx = ctx();
         GLSMTextureLifetime.trackFramebufferAttachment(glCtx, glCtx.readFramebuffer, attachment, texture);
+        if (glCtx.readFramebuffer != 0) glCtx.generations[GEN_FRAMEBUFFER]++;
         RENDER_BACKEND.framebufferTexture2D(GL30.GL_READ_FRAMEBUFFER, attachment, GL11.GL_TEXTURE_2D, texture, 0);
     }
 

@@ -675,7 +675,7 @@ public final class GLSMQueries {
     }
 
     static final int GL_POLYGON_OFFSET_CLAMP = 0x8E1B;
-    private static final int GL_PARAMETER_BUFFER = 0x80EE;
+    static final int GL_PARAMETER_BUFFER = 0x80EE;
     static final int GL_PARAMETER_BUFFER_BINDING = 0x80EF;
     private static final int INDEXED_ERROR = -1;
     private static final int INDEXED_UNCACHED = 0;

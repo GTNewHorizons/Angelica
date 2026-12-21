@@ -167,13 +167,13 @@ public final class ShaderManager {
         final long vkPacked = VertexKey.packFromState(hasColor, hasNormal, hasTexCoord, hasLightmap, fragMask, glCtx);
 
         if (vkPacked != currentVertexKeyPacked || !Arrays.equals(currentFKScratch, 0, fkLen, currentFKPacked, 0, currentFKLen)) {
-            commitVariant(vkPacked, fkLen);
+            commitVariant(glCtx, vkPacked, fkLen);
         }
 
         uploadUniforms(glCtx);
     }
 
-    private void commitVariant(long vkPacked, int fkLen) {
+    private void commitVariant(GLContextState glCtx, long vkPacked, int fkLen) {
         System.arraycopy(currentFKScratch, 0, currentFKPacked, 0, fkLen);
         currentFKLen = fkLen;
         currentProgram = cache.getOrCreate(vkPacked, currentFKPacked, currentFKLen);
@@ -183,6 +183,7 @@ public final class ShaderManager {
         if (programId != lastBoundProgramId) {
             if (Tracy.ENABLED) variantSwitches++;
             RENDER_BACKEND.useProgram(programId);
+            glCtx.setEffectiveProgram(programId);
             lastBoundProgramId = programId;
         }
     }

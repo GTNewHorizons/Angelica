@@ -64,6 +64,7 @@ public final class GLSMBlend {
             glCtx.blendState.setBlendColorG(green);
             glCtx.blendState.setBlendColorB(blue);
             glCtx.blendState.setBlendColorA(alpha);
+            glCtx.generations[GEN_BLEND]++;
             RENDER_BACKEND.blendColor(red, green, blue, alpha);
         }
     }
@@ -392,6 +393,7 @@ public final class GLSMBlend {
         }
         issueBlendFunc(blend);
         blend.clearFuncUnknownState();
+        glCtx.generations[GEN_BLEND]++;
         if (glCtx.bufferBlendFuncs.isSplit()) {
             for (int i = 1; i < MAX_DRAW_BUFFERS; i++) issueBufferBlendFunc(glCtx, i);
         }
@@ -411,6 +413,7 @@ public final class GLSMBlend {
             beforeUncapturedStateChange();
             glCtx.blendState.setEquationRgb(mode);
             glCtx.blendState.setEquationAlpha(mode);
+            glCtx.generations[GEN_BLEND]++;
             RENDER_BACKEND.blendEquation(mode);
         }
     }
@@ -429,6 +432,7 @@ public final class GLSMBlend {
             beforeUncapturedStateChange();
             glCtx.blendState.setEquationRgb(modeRGB);
             glCtx.blendState.setEquationAlpha(modeAlpha);
+            glCtx.generations[GEN_BLEND]++;
             RENDER_BACKEND.blendEquationSeparate(modeRGB, modeAlpha);
         }
     }
@@ -458,6 +462,7 @@ public final class GLSMBlend {
             glCtx.bufferBlendFuncs.unsplit();
             glCtx.blendState.setAll(srcRgb, dstRgb, srcAlpha, dstAlpha);
             glCtx.blendState.clearFuncUnknownState();
+            glCtx.generations[GEN_BLEND]++;
             issueBlendFunc(glCtx.blendState);
             if (GLSMHooks.BLEND_FUNC_CHANGE.hasListeners()) {
                 GLSMHooks.blendFuncChangeEvent.srcRgb = srcRgb;
@@ -496,7 +501,39 @@ public final class GLSMBlend {
             mod(glCtx.colorMask);
             glCtx.bufferColorMasks.unsplit();
             glCtx.colorMask.setAll(red, green, blue, alpha);
+            glCtx.generations[GEN_COLOR_MASK]++;
             RENDER_BACKEND.colorMask(red, green, blue, alpha);
+        }
+    }
+
+    static void setColorMaskInternal(GLContextState glCtx, boolean red, boolean green, boolean blue, boolean alpha) {
+        final ColorMaskStack mask = glCtx.colorMask;
+        if (isCachingEnabled() && (glCtx.bufferColorMasks.isSplit() || red != mask.red || green != mask.green || blue != mask.blue || alpha != mask.alpha)) {
+            glCtx.bufferColorMasks.unsplit();
+            mask.setAll(red, green, blue, alpha);
+            glCtx.generations[GEN_COLOR_MASK]++;
+        }
+        RENDER_BACKEND.colorMask(red, green, blue, alpha);
+    }
+
+    private static boolean bufferColorMasksMatch(GLContextState glCtx, int[] bits) {
+        for (int i = 1; i < MAX_DRAW_BUFFERS; i++) {
+            if (bufferColorMask(glCtx, i) != bits[i]) return false;
+        }
+        return true;
+    }
+
+    static void setBufferColorMasksInternal(GLContextState glCtx, int[] bits) {
+        final ArrayStateStack masks = glCtx.bufferColorMasks;
+        if (isCachingEnabled() && !bufferColorMasksMatch(glCtx, bits)) {
+            if (masks.prepareWrite(1)) {
+                masks.setInt(0, bufferColorMask(glCtx, 0));
+                masks.splitFromFirst(1);
+            }
+            for (int i = 1; i < MAX_DRAW_BUFFERS; i++) masks.setInt(i, bits[i]);
+        }
+        for (int i = 1; i < MAX_DRAW_BUFFERS; i++) {
+            RENDER_BACKEND.colorMaski(i, (bits[i] & MASK_RED) != 0, (bits[i] & MASK_GREEN) != 0, (bits[i] & MASK_BLUE) != 0, (bits[i] & MASK_ALPHA) != 0);
         }
     }
 
@@ -530,8 +567,14 @@ public final class GLSMBlend {
                 return;
             }
         }
-        if (!isCachingEnabled() || ctx().logicOpMode.getValue() != opcode) beforeUncapturedStateChange();
-        if (isCachingEnabled()) mod(ctx().logicOpMode).setValue(opcode);
+        final GLContextState glCtx = ctx();
+        final boolean caching = isCachingEnabled();
+        final boolean changed = !caching || glCtx.logicOpMode.getValue() != opcode;
+        if (changed) beforeUncapturedStateChange();
+        if (caching) {
+            mod(glCtx.logicOpMode).setValue(opcode);
+            if (changed) glCtx.generations[GEN_LOGIC_OP]++;
+        }
         RENDER_BACKEND.logicOp(opcode);
     }
 

@@ -617,6 +617,7 @@ public final class GLSMVertexInput {
         try {
             if (glCtx.boundVAO != array) {
                 glCtx.boundVAO = array;
+                glCtx.generations[GLContextState.GEN_VERTEX_INPUT]++;
                 glCtx.vaos.onBindVertexArrayPre(array);
                 RENDER_BACKEND.bindVertexArray(array);
             }

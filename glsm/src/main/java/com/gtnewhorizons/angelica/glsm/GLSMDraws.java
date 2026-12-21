@@ -26,6 +26,7 @@ import java.nio.ShortBuffer;
 import java.nio.CharBuffer;
 import java.nio.charset.CharsetDecoder;
 
+import static com.gtnewhorizons.angelica.glsm.GLContextState.GEN_RASTER;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.LOGGER;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.acquireDrawLock;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.beforeUncapturedStateChange;
@@ -466,6 +467,8 @@ public final class GLSMDraws {
         if (glCtx.primitiveRestartIndex == index) return;
         beforeUncapturedStateChange();
         glCtx.primitiveRestartIndex = index;
+        glCtx.updatePrimitiveRestart();
+        glCtx.generations[GEN_RASTER]++;
         RENDER_BACKEND.primitiveRestartIndex(index);
     }
 
@@ -488,6 +491,7 @@ public final class GLSMDraws {
         if (glCtx.provokingVertex == mode) return;
         beforeUncapturedStateChange();
         glCtx.provokingVertex = mode;
+        glCtx.rasterGeneration++;
         if (!glCtx.lineStippleActive) RENDER_BACKEND.provokingVertex(mode);
     }
 
@@ -515,7 +519,10 @@ public final class GLSMDraws {
         if (caching && glCtx.patchVertices == value) return;
         beforeUncapturedStateChange();
         RENDER_BACKEND.patchParameteri(pname, value);
-        if (caching) glCtx.patchVertices = value;
+        if (caching) {
+            glCtx.patchVertices = value;
+            glCtx.generations[GEN_RASTER]++;
+        }
     }
 
     private static float[] patchLevels(GLContextState glCtx, int pname) {
@@ -546,6 +553,7 @@ public final class GLSMDraws {
         if (caching) {
             final int pos = values.position();
             for (int i = 0; i < levels.length; i++) levels[i] = values.get(pos + i);
+            glCtx.generations[GEN_RASTER]++;
         }
     }
 
@@ -755,6 +763,7 @@ public final class GLSMDraws {
     private static void setLineStippleActive(GLContextState glCtx, boolean active) {
         if (glCtx.lineStippleActive == active) return;
         glCtx.lineStippleActive = active;
+        glCtx.generations[GEN_RASTER]++;
         issueProvokingVertex(glCtx);
     }
 

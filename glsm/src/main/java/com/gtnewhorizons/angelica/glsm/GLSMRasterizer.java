@@ -24,6 +24,8 @@ import java.nio.DoubleBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 
+import static com.gtnewhorizons.angelica.glsm.GLContextState.GEN_RASTER;
+import static com.gtnewhorizons.angelica.glsm.GLContextState.GEN_VIEWPORT;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.LOGGER;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.MAX_CLIP_PLANES;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.MAX_VIEWPORTS;
@@ -167,14 +169,21 @@ public final class GLSMRasterizer {
         final PointStateStack point = glCtx.pointState;
         switch (pname) {
             case GL14.GL_POINT_SIZE_MIN -> {
-                if (!(v0 < 0.0f) && point.getMinSize() != v0) mod(point).setMinSize(v0);
+                if (!(v0 < 0.0f) && point.getMinSize() != v0) {
+                    mod(point).setMinSize(v0);
+                    glCtx.generations[GEN_RASTER]++;
+                }
             }
             case GL14.GL_POINT_SIZE_MAX -> {
-                if (!(v0 < 0.0f) && point.getMaxSize() != v0) mod(point).setMaxSize(v0);
+                if (!(v0 < 0.0f) && point.getMaxSize() != v0) {
+                    mod(point).setMaxSize(v0);
+                    glCtx.generations[GEN_RASTER]++;
+                }
             }
             case GL14.GL_POINT_FADE_THRESHOLD_SIZE -> {
                 if (!(v0 < 0.0f) && point.getFadeThreshold() != v0) {
                     mod(point).setFadeThreshold(v0);
+                    glCtx.generations[GEN_RASTER]++;
                     RENDER_BACKEND.pointParameterf(pname, v0);
                 }
             }
@@ -184,11 +193,13 @@ public final class GLSMRasterizer {
                 point.setAttenuationConstant(v0);
                 point.setAttenuationLinear(v1);
                 point.setAttenuationQuadratic(v2);
+                glCtx.generations[GEN_RASTER]++;
             }
             case GL20.GL_POINT_SPRITE_COORD_ORIGIN -> {
                 final int origin = (int) v0;
                 if ((origin == GL20.GL_LOWER_LEFT || origin == GL20.GL_UPPER_LEFT) && point.getSpriteCoordOrigin() != origin) {
                     mod(point).setSpriteCoordOrigin(origin);
+                    glCtx.generations[GEN_RASTER]++;
                     RENDER_BACKEND.pointParameteri(pname, origin);
                 }
             }
@@ -307,6 +318,9 @@ public final class GLSMRasterizer {
     }
 
     static void storeViewport(GLContextState glCtx, int x, int y, int width, int height) {
+        final ViewportState viewport = glCtx.viewportState;
+        if (viewport.x != x || viewport.y != y || viewport.width != width || viewport.height != height
+            || !viewportFloatsIntegral(glCtx) || glCtx.viewportRects.isSplit()) glCtx.generations[GEN_VIEWPORT]++;
         mod(glCtx.viewportState).setViewPort(x, y, width, height);
         storeViewportFloats(glCtx, x, y, width, height);
         glCtx.viewportRects.unsplit();
@@ -401,8 +415,7 @@ public final class GLSMRasterizer {
 
     private static void storeViewport(GLContextState glCtx, int index, float x, float y, float width, float height) {
         final ArrayStateStack rects = glCtx.viewportRects;
-        if (!rects.isSplit() || index != 0) mod(rects);
-        if (!rects.isSplit()) {
+        if (rects.prepareWrite(index)) {
             final ArrayStateStack floats = glCtx.viewportFloats;
             for (int field = 0; field < 4; field++) rects.setFloat(field, floats.getFloat(field));
             rects.splitFromFirst(4);
@@ -507,8 +520,7 @@ public final class GLSMRasterizer {
 
     private static void storeScissor(GLContextState glCtx, int index, int x, int y, int width, int height) {
         final ArrayStateStack rects = glCtx.scissorRects;
-        if (!rects.isSplit() || index != 0) mod(rects);
-        if (!rects.isSplit()) {
+        if (rects.prepareWrite(index)) {
             final ScissorState scissor = glCtx.scissorState;
             rects.setInt(0, scissor.x);
             rects.setInt(1, scissor.y);
@@ -629,6 +641,7 @@ public final class GLSMRasterizer {
         if (caching) {
             mod(clip).setInt(0, origin);
             clip.setInt(1, depth);
+            glCtx.generations[GEN_RASTER]++;
         }
     }
 
@@ -643,7 +656,10 @@ public final class GLSMRasterizer {
         if (caching && glCtx.sampleMaskValue == mask) return;
         beforeUncapturedStateChange();
         RENDER_BACKEND.sampleMaski(maskNumber, mask);
-        if (caching) glCtx.sampleMaskValue = mask;
+        if (caching) {
+            glCtx.sampleMaskValue = mask;
+            glCtx.generations[GEN_RASTER]++;
+        }
     }
 
     public static void glMinSampleShading(float value) {
@@ -654,7 +670,10 @@ public final class GLSMRasterizer {
         if (caching && Float.compare(glCtx.minSampleShadingValue, clamped) == 0) return;
         beforeUncapturedStateChange();
         RENDER_BACKEND.minSampleShading(clamped);
-        if (caching) glCtx.minSampleShadingValue = clamped;
+        if (caching) {
+            glCtx.minSampleShadingValue = clamped;
+            glCtx.generations[GEN_RASTER]++;
+        }
     }
 
     public static void glLineWidth(float width) {
@@ -670,6 +689,7 @@ public final class GLSMRasterizer {
         final boolean caching = isCachingEnabled();
         if (!caching || glCtx.lineState.getWidth() != width) {
             mod(glCtx.lineState).setWidth(width);
+            glCtx.generations[GEN_RASTER]++;
             RENDER_BACKEND.lineWidth(Math.clamp(width, lineWidthMin, lineWidthMax));
         }
     }
@@ -687,6 +707,7 @@ public final class GLSMRasterizer {
         final boolean caching = isCachingEnabled();
         if (!caching || glCtx.polygonState.getCullFaceMode() != mode) {
             mod(glCtx.polygonState).setCullFaceMode(mode);
+            glCtx.generations[GEN_RASTER]++;
             RENDER_BACKEND.cullFace(mode);
         }
     }
@@ -704,6 +725,7 @@ public final class GLSMRasterizer {
         final boolean caching = isCachingEnabled();
         if (!caching || glCtx.polygonState.getFrontFace() != mode) {
             mod(glCtx.polygonState).setFrontFace(mode);
+            glCtx.generations[GEN_RASTER]++;
             RENDER_BACKEND.frontFace(mode);
         }
     }
@@ -760,6 +782,7 @@ public final class GLSMRasterizer {
         final boolean caching = isCachingEnabled();
         if (!caching || glCtx.pointState.getSize() != size) {
             mod(glCtx.pointState).setSize(size);
+            glCtx.generations[GEN_RASTER]++;
             RENDER_BACKEND.pointSize(size);
         }
     }
@@ -787,6 +810,7 @@ public final class GLSMRasterizer {
             mod(glCtx.polygonState);
             if (front) glCtx.polygonState.setFrontMode(polygonMode);
             if (back) glCtx.polygonState.setBackMode(polygonMode);
+            glCtx.generations[GEN_RASTER]++;
         }
         RENDER_BACKEND.polygonMode(GL11.GL_FRONT_AND_BACK, polygonMode);
     }
@@ -808,6 +832,7 @@ public final class GLSMRasterizer {
             glCtx.polygonState.setOffsetFactor(factor);
             glCtx.polygonState.setOffsetUnits(units);
             glCtx.polygonState.setOffsetClamp(0.0f);
+            glCtx.generations[GEN_RASTER]++;
             RENDER_BACKEND.polygonOffset(factor, units);
         }
     }
@@ -828,6 +853,7 @@ public final class GLSMRasterizer {
             glCtx.polygonState.setOffsetFactor(factor);
             glCtx.polygonState.setOffsetUnits(units);
             glCtx.polygonState.setOffsetClamp(clamp);
+            glCtx.generations[GEN_RASTER]++;
             RENDER_BACKEND.polygonOffsetClamp(factor, units, clamp);
         }
     }
@@ -844,6 +870,8 @@ public final class GLSMRasterizer {
         RENDER_BACKEND.scissor(x, y, width, height);
         if (isCachingEnabled()) {
             final GLContextState glCtx = ctx();
+            final ScissorState scissor = glCtx.scissorState;
+            if (scissor.x != x || scissor.y != y || scissor.width != width || scissor.height != height || glCtx.scissorRects.isSplit()) glCtx.generations[GEN_VIEWPORT]++;
             mod(glCtx.scissorState).setScissor(x, y, width, height);
             glCtx.scissorRects.unsplit();
         }
@@ -888,10 +916,12 @@ public final class GLSMRasterizer {
         }
         final float clamped = Math.clamp(value, 0.0f, 1.0f);
         if (isCachingEnabled()) {
-            final ArrayStateStack coverage = ctx().sampleCoverage;
+            final GLContextState glCtx = ctx();
+            final ArrayStateStack coverage = glCtx.sampleCoverage;
             if (Float.compare(coverage.getFloat(0), clamped) == 0 && (coverage.getInt(1) != 0) == invert) return;
             mod(coverage).setFloat(0, clamped);
             coverage.setInt(1, invert ? 1 : 0);
+            glCtx.generations[GEN_RASTER]++;
         }
         beforeUncapturedStateChange();
         RENDER_BACKEND.sampleCoverage(clamped, invert);

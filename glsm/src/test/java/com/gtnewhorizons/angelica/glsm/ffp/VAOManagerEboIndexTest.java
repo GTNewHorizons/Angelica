@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.glsm.ffp;
 
+import com.gtnewhorizons.angelica.glsm.GLContextState;
 import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
@@ -21,7 +22,9 @@ public class VAOManagerEboIndexTest {
     private static final int NO_VAO = -1;
     private static final VAOManager.ClientArrays[] NO_SAVED = new VAOManager.ClientArrays[0];
 
-    private final VAOManager vaos = new VAOManager();
+    private static final GLContextState CONTEXT = Reflect.allocate(GLContextState.class);
+
+    private final VAOManager vaos = new VAOManager(CONTEXT);
     private final Int2IntOpenHashMap expectedEbo = new Int2IntOpenHashMap();
     private int currentVao;
 
@@ -141,8 +144,8 @@ public class VAOManagerEboIndexTest {
     private static final int MAX_VAOS = 8;
     private static final int MAX_LIVE_BUFFERS = 24;
 
-    private final VAOManager pruned = new VAOManager(PRUNE_INTERVAL);
-    private final VAOManager oracle = new VAOManager(OPS + 1);
+    private final VAOManager pruned = new VAOManager(generations, PRUNE_INTERVAL);
+    private final VAOManager oracle = new VAOManager(generations, OPS + 1);
     private final VAOManager[] pair = {pruned, oracle};
     private final VAOManager.ClientArrays[][] stacks = new VAOManager.ClientArrays[pair.length][STACK_DEPTH];
     private int deadSlotChecks;

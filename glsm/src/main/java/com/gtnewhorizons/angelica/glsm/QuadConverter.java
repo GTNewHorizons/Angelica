@@ -37,7 +37,7 @@ public final class QuadConverter {
 
     private QuadConverter() {}
 
-    private static void ensureCapacity(int quadCount) {
+    private static void ensureCapacity(GLContextState glCtx, int quadCount) {
         if (quadCount <= maxQuads) return;
 
         // Round up to power of 2 for amortized growth
@@ -67,7 +67,7 @@ public final class QuadConverter {
             ptr += 24;
         }
 
-        RENDER_BACKEND.bindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, eboId);
+        GLSMBuffers.bindBufferInternal(glCtx, GL15.GL_ELEMENT_ARRAY_BUFFER, eboId);
         RENDER_BACKEND.bufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, indexData, GL15.GL_STATIC_DRAW);
 
         memFree(indexData);
@@ -115,8 +115,8 @@ public final class QuadConverter {
         }
         GLSMDraws.preDraw(glCtx, GL11.GL_TRIANGLES);
         final int prevEbo = glCtx.vaos.boundEBO;
-        ensureCapacity(first / 4 + quadCount);
-        RENDER_BACKEND.bindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, eboId);
+        ensureCapacity(glCtx, first / 4 + quadCount);
+        GLSMBuffers.bindBufferInternal(glCtx, GL15.GL_ELEMENT_ARRAY_BUFFER, eboId);
         // Index offset: first vertex / 4 quads * 6 indices * 4 bytes per int
         final long indexOffset = (long) (first / 4) * 6 * 4;
         if (instanced) {
@@ -124,7 +124,7 @@ public final class QuadConverter {
         } else {
             RENDER_BACKEND.drawElements(GL11.GL_TRIANGLES, quadCount * 6, INDEX_TYPE, indexOffset);
         }
-        RENDER_BACKEND.bindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, prevEbo);
+        GLSMBuffers.bindBufferInternal(glCtx, GL15.GL_ELEMENT_ARRAY_BUFFER, prevEbo);
     }
 
     /**
@@ -148,7 +148,7 @@ public final class QuadConverter {
             scratchEboId = RENDER_BACKEND.genBuffers();
         }
 
-        RENDER_BACKEND.bindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, scratchEboId);
+        GLSMBuffers.bindBufferInternal(glCtx, GL15.GL_ELEMENT_ARRAY_BUFFER, scratchEboId);
 
         RENDER_BACKEND.bufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, dst, GL15.GL_STREAM_DRAW);
 
@@ -158,7 +158,7 @@ public final class QuadConverter {
             RENDER_BACKEND.drawElements(GL11.GL_TRIANGLES, triIndexCount, indexType, 0L);
         }
 
-        RENDER_BACKEND.bindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, prevEbo);
+        GLSMBuffers.bindBufferInternal(glCtx, GL15.GL_ELEMENT_ARRAY_BUFFER, prevEbo);
         memFree(dst);
     }
 

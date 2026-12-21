@@ -91,6 +91,61 @@ public class GLContextState {
 
     public int programGeneration;
     public int drawFramebufferGeneration;
+
+    public static final int GEN_BLEND = 0;
+    public static final int GEN_DEPTH = 1;
+    public static final int GEN_STENCIL = 2;
+    public static final int GEN_RASTER = 3;
+    public static final int GEN_VIEWPORT = 4;
+    public static final int GEN_COLOR_MASK = 5;
+    public static final int GEN_LOGIC_OP = 6;
+    public static final int GEN_VERTEX_INPUT = 7;
+    public static final int GEN_TEXTURE = 8;
+    public static final int GEN_BUFFER = 9;
+    public static final int GEN_FRAMEBUFFER = 10;
+    public static final int GEN_SHADER = 11;
+    public static final int GEN_COUNT = 12;
+    public static final int GEN_ALL = (1 << GEN_COUNT) - 1;
+
+    public final int[] generations = new int[GEN_COUNT];
+    private final int[] savedGenerations = new int[GLStateManager.MAX_ATTRIB_STACK_DEPTH * GEN_COUNT];
+    int[] genMaskById;
+
+    public void bumpGenerations(int mask) {
+        for (int bits = mask; bits != 0; bits &= bits - 1) generations[Integer.numberOfTrailingZeros(bits)]++;
+    }
+
+    void saveGenerations(int depth) {
+        System.arraycopy(generations, 0, savedGenerations, depth * GEN_COUNT, GEN_COUNT);
+    }
+
+    void bumpMovedGenerations(int depth, int mask) {
+        final int base = depth * GEN_COUNT;
+        for (int bits = mask; bits != 0; bits &= bits - 1) {
+            final int group = Integer.numberOfTrailingZeros(bits);
+            if (generations[group] != savedGenerations[base + group]) generations[group]++;
+        }
+    }
+
+    int generationMask(long[] members) {
+        int mask = 0;
+        for (int word = 0; word < members.length; word++) {
+            for (long bits = members[word]; bits != 0; bits &= bits - 1) {
+                final int id = (word << 6) + Long.numberOfTrailingZeros(bits);
+                if (id < genMaskById.length) mask |= genMaskById[id];
+            }
+        }
+        return mask;
+    }
+
+    public int effectiveProgram;
+
+    public void setEffectiveProgram(int program) {
+        if (effectiveProgram == program) return;
+        effectiveProgram = program;
+        shaderGeneration++;
+    }
+
     public boolean poppingAttributes;
     // modelview matrix changes (any: translation, rotation, scale)
     public int mvGeneration;
@@ -296,6 +351,8 @@ public class GLContextState {
     public int boundVAO;
     public int boundPixelUnpackBuffer;
     public int boundPixelPackBuffer;
+    int suspendedPixelUnpackBuffer;
+    int suspendedPixelPackBuffer;
     public int boundCopyReadBuffer;
     public int boundCopyWriteBuffer;
     public final Int2IntMap boundOtherBuffers = new Int2IntOpenHashMap();
@@ -329,7 +386,7 @@ public class GLContextState {
     public final Int2ObjectOpenHashMap<int[]> framebufferTextures = new Int2ObjectOpenHashMap<>();
     public int texGenGeneration;
     public int defaultVAO;
-    public final VAOManager vaos = new VAOManager();
+    public final VAOManager vaos = new VAOManager(generations);
     public final StreamingVaos streamingVaos = new StreamingVaos();
     public int fontVao;
     public boolean lockBindCallback;
@@ -396,7 +453,73 @@ public class GLContextState {
             kindById[id] = CowDispatch.kindOf(s);
         }
 
+        genMaskById = new int[capacity];
+        group(GEN_BLEND, blendState, blendMode, bufferBlendFuncs, bufferBlendEquations);
+        group(GEN_COLOR_MASK, colorMask, bufferColorMasks);
+        group(GEN_DEPTH, depthState, depthTest, depthClampState, depthRanges);
+        group(GEN_VIEWPORT, viewportFloats, viewportRects, scissorState, scissorTest, scissorRects);
+        group(GEN_STENCIL, stencilState, stencilTest);
+        group(GEN_RASTER, polygonState, cullState, polygonOffsetPointState, polygonOffsetLineState, polygonOffsetFillState,
+            lineState, pointState, programPointSizeState, rasterizerDiscard, clipControl, sampleCoverage, multisampleState,
+            sampleAlphaToCoverageState, sampleAlphaToOneState, sampleCoverageState, ditherState, lineSmoothState, polygonSmoothState);
+        group(GEN_LOGIC_OP, logicOpMode, colorLogicOpState);
+        for (int i = 0; i < GLStateManager.MAX_ACTIVE_TEXTURE_UNITS; i++) group(GEN_TEXTURE, textures.getTextureUnitBindings(i));
+        group(GEN_FRAMEBUFFER, drawBuffer, readBuffer, framebufferSrgbState);
+        genMaskById[viewportState.stackId()] = 1 << GEN_VIEWPORT | 1 << GEN_DEPTH;
+        // No trackGeneration: index 0 is stored in blendMode/scissorTest, which already bump.
+        genMaskById[bufferBlendEnables.stackId()] = 1 << GEN_BLEND;
+        genMaskById[scissorEnables.stackId()] = 1 << GEN_VIEWPORT;
+        sampleShadingState.trackGeneration(generations, GEN_RASTER);
+        sampleMaskState.trackGeneration(generations, GEN_RASTER);
+        primitiveRestartState.trackGeneration(generations, GEN_RASTER);
+        primitiveRestartFixedIndexState.trackGeneration(generations, GEN_RASTER);
+        cubeMapSeamlessState.trackGeneration(generations, GEN_TEXTURE);
+
         modifiedIds = new int[GLStateManager.MAX_ATTRIB_STACK_DEPTH][allStacks.length];
         modifiedCount = new int[GLStateManager.MAX_ATTRIB_STACK_DEPTH];
+    }
+
+    void updatePrimitiveRestart() {
+        final boolean fixed = primitiveRestartFixedIndexState.isEnabled();
+        final boolean on = fixed || primitiveRestartState.isEnabled();
+        int active = 0;
+        for (int slot = 0; slot < GLTypes.INDEX_TYPE_SLOTS; slot++) {
+            final int type = GLTypes.indexTypeOfSlot(slot);
+            final int index = PrimitiveConverter.restartIndex(fixed, primitiveRestartIndex, type);
+            restartIndexBySize[slot] = index;
+            if (on && PrimitiveConverter.restartReachable(index, type)) active |= 1 << slot;
+        }
+        restartActiveMask = active;
+    }
+
+    public boolean restartEnabled() {
+        return restartActiveMask != 0;
+    }
+
+    public boolean restartActive(int indexType) {
+        return (restartActiveMask & (1 << GLTypes.indexTypeSlot(indexType))) != 0;
+    }
+
+    public int restartIndex(int indexType) {
+        return restartIndexBySize[GLTypes.indexTypeSlot(indexType)];
+    }
+
+    private final class RestartCap extends BooleanState {
+        RestartCap(int glCap) {
+            super(glCap);
+        }
+
+        @Override
+        protected void onEnabledChanged() {
+            updatePrimitiveRestart();
+        }
+    }
+
+    private void group(int group, CowStateStack<?>... stacks) {
+        for (final CowStateStack<?> s : stacks) {
+            genMaskById[s.stackId()] = 1 << group;
+            if (s instanceof BooleanState b) b.trackGeneration(generations, group);
+            else if (s instanceof ArrayStateStack a) a.trackGeneration(generations, group);
+        }
     }
 }

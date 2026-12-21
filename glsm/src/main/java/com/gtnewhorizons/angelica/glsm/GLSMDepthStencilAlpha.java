@@ -53,8 +53,17 @@ public final class GLSMDepthStencilAlpha {
         if (!caching || func != glCtx.depthState.getFunc()) {
             mod(glCtx.depthState);
             glCtx.depthState.setFunc(func);
+            glCtx.generations[GEN_DEPTH]++;
             RENDER_BACKEND.depthFunc(func);
         }
+    }
+
+    static void setDepthFuncInternal(GLContextState glCtx, int func) {
+        if (isCachingEnabled() && glCtx.depthState.getFunc() != func) {
+            glCtx.depthState.setFunc(func);
+            glCtx.generations[GEN_DEPTH]++;
+        }
+        RENDER_BACKEND.depthFunc(func);
     }
 
     public static void glDepthMask(boolean mask) {
@@ -77,8 +86,17 @@ public final class GLSMDepthStencilAlpha {
         if (!caching || mask != glCtx.depthState.isEnabled()) {
             mod(glCtx.depthState);
             glCtx.depthState.setEnabled(mask);
+            glCtx.generations[GEN_DEPTH]++;
             RENDER_BACKEND.depthMask(mask);
         }
+    }
+
+    static void setDepthMaskInternal(GLContextState glCtx, boolean mask) {
+        if (isCachingEnabled() && glCtx.depthState.isEnabled() != mask) {
+            glCtx.depthState.setEnabled(mask);
+            glCtx.generations[GEN_DEPTH]++;
+        }
+        RENDER_BACKEND.depthMask(mask);
     }
 
     public static void glClearDepth(double depth) {
@@ -224,8 +242,11 @@ public final class GLSMDepthStencilAlpha {
         final double near = Math.clamp(nearVal, 0.0, 1.0);
         final double far = Math.clamp(farVal, 0.0, 1.0);
         final GLContextState glCtx = ctx();
-        if (!isCachingEnabled() || glCtx.viewportState.depthRangeNear != near || glCtx.viewportState.depthRangeFar != far) beforeUncapturedStateChange();
-        if (isCachingEnabled()) {
+        final boolean caching = isCachingEnabled();
+        final boolean changed = !caching || glCtx.viewportState.depthRangeNear != near || glCtx.viewportState.depthRangeFar != far;
+        if (changed) beforeUncapturedStateChange();
+        if (caching) {
+            if (changed || glCtx.depthRanges.isSplit()) glCtx.generations[GEN_DEPTH]++;
             mod(glCtx.viewportState).setDepthRange(near, far);
             glCtx.depthRanges.unsplit();
         }
@@ -247,8 +268,7 @@ public final class GLSMDepthStencilAlpha {
         if (isCachingEnabled()) {
             if (depthRangeMatches(glCtx, index, n, f)) return;
             final ArrayStateStack ranges = glCtx.depthRanges;
-            if (!ranges.isSplit() || index != 0) mod(ranges);
-            if (!ranges.isSplit()) {
+            if (ranges.prepareWrite(index)) {
                 ranges.setDouble(0, glCtx.viewportState.depthRangeNear);
                 ranges.setDouble(1, glCtx.viewportState.depthRangeFar);
                 ranges.splitFromFirst(2);
@@ -326,6 +346,7 @@ public final class GLSMDepthStencilAlpha {
         if (!caching || glCtx.stencilState.getFuncFront() != func || glCtx.stencilState.getRefFront() != ref || glCtx.stencilState.getValueMaskFront() != clampedMask) {
             beforeUncapturedStateChange();
             mod(glCtx.stencilState).setFunc(func, ref, clampedMask);
+            glCtx.generations[GEN_STENCIL]++;
             RENDER_BACKEND.stencilFunc(func, ref, clampedMask);
         }
     }
@@ -345,6 +366,7 @@ public final class GLSMDepthStencilAlpha {
         if (!caching || glCtx.stencilState.getWriteMaskFront() != clampedMask) {
             beforeUncapturedStateChange();
             mod(glCtx.stencilState).setWriteMask(clampedMask);
+            glCtx.generations[GEN_STENCIL]++;
             RENDER_BACKEND.stencilMask(clampedMask);
         }
     }
@@ -363,6 +385,7 @@ public final class GLSMDepthStencilAlpha {
         if (!caching || glCtx.stencilState.getFailOpFront() != fail || glCtx.stencilState.getZFailOpFront() != zfail || glCtx.stencilState.getZPassOpFront() != zpass) {
             beforeUncapturedStateChange();
             mod(glCtx.stencilState).setOp(fail, zfail, zpass);
+            glCtx.generations[GEN_STENCIL]++;
             RENDER_BACKEND.stencilOp(fail, zfail, zpass);
         }
     }
@@ -417,6 +440,7 @@ public final class GLSMDepthStencilAlpha {
                 glCtx.stencilState.setRefBack(ref);
                 glCtx.stencilState.setValueMaskBack(clampedMask);
             }
+            glCtx.generations[GEN_STENCIL]++;
             RENDER_BACKEND.stencilFuncSeparate(face, func, ref, clampedMask);
         }
     }
@@ -450,6 +474,7 @@ public final class GLSMDepthStencilAlpha {
             if (face == GL11.GL_BACK || face == GL11.GL_FRONT_AND_BACK) {
                 glCtx.stencilState.setWriteMaskBack(clampedMask);
             }
+            glCtx.generations[GEN_STENCIL]++;
             RENDER_BACKEND.stencilMaskSeparate(face, clampedMask);
         }
     }
@@ -486,6 +511,7 @@ public final class GLSMDepthStencilAlpha {
                 glCtx.stencilState.setZFailOpBack(dpfail);
                 glCtx.stencilState.setZPassOpBack(dppass);
             }
+            glCtx.generations[GEN_STENCIL]++;
             RENDER_BACKEND.stencilOpSeparate(face, sfail, dpfail, dppass);
         }
     }

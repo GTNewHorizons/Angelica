@@ -12,13 +12,15 @@ public class ImageUnitBinding implements ISettableState<ImageUnitBinding> {
     @Getter protected int access = GL15.GL_READ_ONLY;
     @Getter protected int format = GL30.GL_R8;
 
-    public void setBinding(int texture, int level, boolean layered, int layer, int access, int format) {
+    public boolean setBinding(int texture, int level, boolean layered, int layer, int access, int format) {
+        if (this.texture == texture && this.level == level && this.layered == layered && this.layer == layer && this.access == access && this.format == format) return false;
         this.texture = texture;
         this.level = level;
         this.layered = layered;
         this.layer = layer;
         this.access = access;
         this.format = format;
+        return true;
     }
 
     public void reset() {

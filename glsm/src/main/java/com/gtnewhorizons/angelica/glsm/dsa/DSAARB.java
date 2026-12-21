@@ -114,6 +114,7 @@ public class DSAARB extends DSAUnsupported {
             RENDER_BACKEND.bindTextureUnit(unit, texture);
             binding.beforeModify();
             binding.setBinding(texture, resolved);
+            GLStateManager.ctx().generations[GLContextState.GEN_TEXTURE]++;
             GLSMTextures.trackMaxBoundTextureUnit(unit);
         }
     }
