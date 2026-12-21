@@ -4,10 +4,11 @@ import com.gtnewhorizon.gtnhlib.client.renderer.CallbackTessellator;
 import com.gtnewhorizon.gtnhlib.client.renderer.DirectTessellator;
 import com.gtnewhorizon.gtnhlib.client.renderer.TessellatorManager;
 import com.gtnewhorizon.gtnhlib.client.renderer.vertex.VertexFormatElement.Usage;
+import com.gtnewhorizons.angelica.glsm.DisplayListManager;
 import com.gtnewhorizons.angelica.glsm.GLSMCurrentAttribs;
 import com.gtnewhorizons.angelica.glsm.GLStateManager;
 import com.gtnewhorizons.angelica.glsm.GLTypes;
-import com.gtnewhorizons.angelica.glsm.QuadConverter;
+import com.gtnewhorizons.angelica.glsm.backend.convert.PrimitiveConverter;
 import com.gtnewhorizons.angelica.glsm.ffp.VAOManager;
 import org.lwjgl.opengl.GL11;
 
@@ -202,6 +203,7 @@ public final class ImmediateModeRecorder {
     }
 
     private static final AttribReader[] readers = new AttribReader[NUM_ATTRIBS];
+    private static final PrimitiveConverter.IndexRange indexRange = new PrimitiveConverter.IndexRange();
     private static int nonPositionCount;
     private static final int[] nonPositionIndices = new int[NUM_ATTRIBS - 1];
     private static int positionReaderIndex = -1;
@@ -229,11 +231,8 @@ public final class ImmediateModeRecorder {
     }
 
     public static DirectTessellator processDrawElementsFromAttribs(int mode, int count, int indexType, long indices) {
-        final long minMax = QuadConverter.scanMinMaxIndex(indices, indexType, count);
-        if (minMax == -1L) return null;
-        final int minVertex = (int) (minMax & 0xFFFFFFFFL);
-        final int maxVertex = (int) (minMax >>> 32);
-        final AttribSnapshot snap = AttribSnapshot.snapshot(minVertex, maxVertex - minVertex + 1);
+        if (!PrimitiveConverter.scanMinMax(indices, indexType, count, indexRange)) return null;
+        final AttribSnapshot snap = AttribSnapshot.snapshot(indexRange.min, indexRange.max - indexRange.min + 1);
         if (snap == null) return null;
         try {
             prepareReaders(snap);

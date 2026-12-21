@@ -28,6 +28,7 @@ import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL31;
 import org.lwjgl.opengl.GL40;
 import org.lwjgl.opengl.GL43;
+import org.lwjgl.opengl.GL46;
 import org.lwjgl.sdl.SDL_FColor;
 import org.lwjgl.sdl.SDL_GPUBufferBinding;
 import org.lwjgl.sdl.SDL_GPUTextureSamplerBinding;
@@ -139,8 +140,6 @@ public final class ContextState extends ThreadRegistry.Owned {
     public int stencilRef;
     public float depthClearValue = 1.0f;
     public int stencilClearValue;
-    public boolean primitiveRestartEnabled;
-    public int primitiveRestartSentinel;
 
     public boolean viewportDirty = true;
     public boolean scissorDirty = true;
@@ -262,6 +261,7 @@ public final class ContextState extends ThreadRegistry.Owned {
     public int boundArrayBuffer;
     public int boundIndirectBuffer;
     public int boundDispatchIndirectBuffer;
+    public int boundParameterBuffer;
     public int boundUniformBuffer;
     public int boundCopyReadBuffer;
     public int boundCopyWriteBuffer;
@@ -278,6 +278,7 @@ public final class ContextState extends ThreadRegistry.Owned {
             case GL30.GL_PIXEL_PACK_BUFFER -> boundPixelPackBuffer;
             case GL40.GL_DRAW_INDIRECT_BUFFER -> boundIndirectBuffer;
             case GL43.GL_DISPATCH_INDIRECT_BUFFER -> boundDispatchIndirectBuffer;
+            case GL46.GL_PARAMETER_BUFFER -> boundParameterBuffer;
             case GL31.GL_COPY_READ_BUFFER -> boundCopyReadBuffer;
             case GL31.GL_COPY_WRITE_BUFFER -> boundCopyWriteBuffer;
             case GL43.GL_SHADER_STORAGE_BUFFER -> boundSSBO;
@@ -406,10 +407,6 @@ public final class ContextState extends ThreadRegistry.Owned {
     public int boundVAO;
     public final VAOState defaultVaoState = new VAOState();
     public VAOState currentVao = defaultVaoState;
-
-    public long fanIndexBuffer;
-    public int fanIndexBufferCapacity;
-    public int fanIndexBufferOffset;
 
     public int[] eboSplitFirsts = new int[16];
     public int[] eboSplitCounts = new int[16];

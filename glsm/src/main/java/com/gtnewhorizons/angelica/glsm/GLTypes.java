@@ -8,6 +8,8 @@ import org.lwjgl.opengl.GL41;
 
 public final class GLTypes {
 
+    public static final int INDEX_TYPE_SLOTS = 3;
+
     private GLTypes() {}
 
     public static int indexTypeSlot(int glType) {

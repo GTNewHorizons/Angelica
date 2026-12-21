@@ -7,6 +7,7 @@ import com.gtnewhorizons.angelica.glsm.GLESFormatRemap;
 import com.gtnewhorizons.angelica.glsm.GLSMAttribStack;
 import com.gtnewhorizons.angelica.glsm.GLStateManager;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
+import com.gtnewhorizons.angelica.glsm.backend.convert.PrimitiveSupport;
 import com.gtnewhorizons.angelica.glsm.texture.TextureStaging;
 import org.lwjgl.LWJGLException;
 import org.lwjgl.opengl.Display;
@@ -75,6 +76,7 @@ public abstract class RenderBackend {
     public boolean supportsOcclusionQueries() { return true; }
     public boolean supportsSeparateVertexFormat() { return false; }
     public boolean vertexIdIncludesBaseVertex() { return true; }
+    public int primitiveSupport() { return PrimitiveSupport.ALL; }
 
     public boolean framebufferCompletenessIsMeaningful() { return true; }
     public void onPersistentBufferWrite(int glId, long offset, long size) {}
@@ -353,6 +355,13 @@ public abstract class RenderBackend {
     public abstract void copyBufferSubData(int readTarget, int writeTarget, long readOffset, long writeOffset, long size);
     public abstract void provokingVertex(int provokeMode);
 
+    private static boolean beginDraw() {
+        if (DepthEcho.skipsDraw()) return false;
+        if (DepthPeel.begin()) return true;
+        DepthEcho.restoreReplayDepthMask();
+        return false;
+    }
+
     public final void drawArrays(int mode, int first, int count) {
         if (!beginDraw()) return;
         try {
@@ -465,6 +474,22 @@ public abstract class RenderBackend {
         }
     }
 
+    public final void drawElementsInstancedBaseVertexBaseInstance(int mode, int count, int type, long indices, int primcount, int basevertex, int baseinstance) {
+        if (!beginDraw()) return;
+        try {
+            issueDrawElementsInstancedBaseVertexBaseInstance(mode, count, type, indices, primcount, basevertex, baseinstance);
+        } finally {
+            DepthPeel.end();
+        }
+        if (DepthEcho.begin()) {
+            try {
+                issueDrawElementsInstancedBaseVertexBaseInstance(mode, count, type, indices, primcount, basevertex, baseinstance);
+            } finally {
+                DepthEcho.end();
+            }
+        }
+    }
+
     public final void drawElementsInstanced(int mode, int count, int type, long indices, int primcount) {
         if (!beginDraw()) return;
         try {
@@ -557,6 +582,13 @@ public abstract class RenderBackend {
     protected abstract void issueDrawElementsBaseVertex(int mode, int count, int type, long indices, int baseVertex);
     protected abstract void issueMultiDrawElementsBaseVertex(int mode, long pCount, int type, long pIndices, int drawcount, long pBaseVertex);
     protected abstract void issueMultiDrawArrays(int mode, IntBuffer firsts, IntBuffer counts);
+    protected abstract void issueDrawElementsInstancedBaseVertexBaseInstance(int mode, int count, int type, long indices, int primcount, int basevertex, int baseinstance);
+
+    @FunctionalInterface
+    protected interface InstancedBaseVertexDraw {
+        void draw(int mode, int count, int type, long indices, int primcount, int basevertex, int baseinstance);
+    }
+
     public void drawRangeElements(int mode, int start, int end, int count, int type, long indices) {
         drawElements(mode, count, type, indices);
     }

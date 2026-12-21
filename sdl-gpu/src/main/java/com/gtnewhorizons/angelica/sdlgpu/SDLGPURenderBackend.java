@@ -20,6 +20,7 @@ import org.lwjglx.Lwjgl3ifyEventLoop;
 import com.gtnewhorizons.angelica.glsm.backend.VSyncMode;
 import com.gtnewhorizons.angelica.glsm.backend.RenderBackend;
 import com.gtnewhorizons.angelica.glsm.backend.ScreenCapture;
+import com.gtnewhorizons.angelica.glsm.backend.convert.PrimitiveSupport;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMConfig;
 import com.gtnewhorizons.angelica.glsm.shader.GlslVulkanPreprocess;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
@@ -195,7 +196,7 @@ public class SDLGPURenderBackend extends RenderBackend {
     private final AttachmentClear attachmentClear = new AttachmentClear(frameManager, pipelineStore, fullscreenPass);
     private final DepthStencilReadback depthStencilReadback = new DepthStencilReadback(frameManager, resourceManager, pipelineStore, fullscreenPass, fboClearTracker);
     private final DepthMipChain depthMipChain = new DepthMipChain(frameManager, resourceManager, pipelineStore, fullscreenPass);
-    private final DrawDispatch drawDispatch = new DrawDispatch(device, frameManager, resourceManager, pipelineApplier, this::enqueuePreCopied);
+    private final DrawDispatch drawDispatch = new DrawDispatch(frameManager, resourceManager, pipelineApplier);
     private final FFPTrace ffpTrace = SystemProperties.FFP_TRACE ? new FFPTrace(resourceManager) : null;
 
     private final IntOpenHashSet missingProgramWarned = new IntOpenHashSet();
@@ -542,10 +543,6 @@ public class SDLGPURenderBackend extends RenderBackend {
         frameManager.releaseAllRegisteredFrames();
         resourceManager.shutdownTexSamplerStates();
         for (ContextState st : registeredStates.snapshot()) {
-            if (st.fanIndexBuffer != 0) {
-                resourceManager.releaseBufferHandle(st.fanIndexBuffer);
-                st.fanIndexBuffer = 0;
-            }
             if (st.vboBindingsAddr != 0) { MemoryUtil.nmemFree(st.vboBindingsAddr); st.vboBindingsAddr = 0; }
             if (st.eboBinding != null) { st.eboBinding.free(); st.eboBinding = null; }
             if (st.cachedViewport != null) { st.cachedViewport.free(); st.cachedViewport = null; }
@@ -747,7 +744,6 @@ public class SDLGPURenderBackend extends RenderBackend {
         st.pendingSwapchainStencilClear = false;
         st.uniformBlocks[0].flushedThisFrame = false;
         st.uniformBlocks[1].flushedThisFrame = false;
-        st.fanIndexBufferOffset = 0;
         st.deferUploads = true;
         st.clearBufferUses();
         st.frameHighestEnqueuedSeq = TransferThread.currentSeq();
@@ -971,7 +967,6 @@ public class SDLGPURenderBackend extends RenderBackend {
                     cs.pipeline.markOutputDirty();
                 }
             }
-            case GL31.GL_PRIMITIVE_RESTART -> cs.primitiveRestartEnabled = on;
             case GL30.GL_RASTERIZER_DISCARD -> cs.rasterizerDiscard = on;
         }
     }
@@ -1363,6 +1358,8 @@ public class SDLGPURenderBackend extends RenderBackend {
         return false;
     }
 
+    @Override public int primitiveSupport() { return PrimitiveSupport.ANY_RESTART_INDEX; }
+
     @Override public void lineWidth(float width) { /* no-op */ }
     @Override public void pointSize(float size) { /* no-op */ }
     @Override public void logicOp(int opcode) { s().logicOpMode = opcode; }
@@ -1382,12 +1379,6 @@ public class SDLGPURenderBackend extends RenderBackend {
         final FrameState f = frameManager.frame();
         if (!f.frameActive) { f.droppedDrawsThisFrame++; return; }
         prepareVertexWrites(st);
-        if (mode == GL11.GL_TRIANGLE_FAN && count >= 3) {
-            if (!drawDispatch.drawTriangleFanAsTriangleList(st, first, count)) { f.droppedDrawsThisFrame++; return; }
-            if (SystemProperties.FFP_TRACE) ffpTrace.trace(st, "arraysFan", mode, count, 0, first, 0);
-            captureVertexWrites(st, first, count, 1, 0, 0, 0);
-            return;
-        }
         drawDispatch.setPrimitiveTypeForDraw(st, FormatMap.mapPrimitiveType(mode));
         pipelineApplier.ensureDrawRenderPass(st, f);
         if (f.renderPass == 0) { f.droppedDrawsThisFrame++; drawDispatch.warnDrawArraysNoRenderPass(mode, st.boundFboId); return; }
@@ -1403,7 +1394,7 @@ public class SDLGPURenderBackend extends RenderBackend {
         if (rp == 0) return;
         final int firstIndex = (int) (indices / FormatMap.indexElementSize(type));
         if (SystemProperties.FFP_TRACE) ffpTrace.trace(st, "elements", mode, count, type, firstIndex, 0);
-        drawDispatch.issueIndexedDraw(st, rp, st.currentVao.elementBuffer, type, count, 1, firstIndex, 0);
+        drawDispatch.issueIndexedDraw(st, rp, st.currentVao.elementBuffer, type, count, 1, firstIndex, 0, 0);
         captureVertexWrites(st, 0, count, 1, type, indices, 0);
     }
 
@@ -1414,7 +1405,7 @@ public class SDLGPURenderBackend extends RenderBackend {
         final int firstIndex = (int) (indices / FormatMap.indexElementSize(type));
         if (SystemProperties.FFP_TRACE) ffpTrace.trace(st, "elementsInstanced", mode, count, type, firstIndex, 0);
         pipelineApplier.bindInstancedConstants(st, rp, primcount);
-        drawDispatch.issueIndexedDraw(st, rp, st.currentVao.elementBuffer, type, count, primcount, firstIndex, 0);
+        drawDispatch.issueIndexedDraw(st, rp, st.currentVao.elementBuffer, type, count, primcount, firstIndex, 0, 0);
         captureVertexWrites(st, 0, count, primcount, type, indices, 0);
     }
 
@@ -1425,8 +1416,19 @@ public class SDLGPURenderBackend extends RenderBackend {
         if (rp == 0) return;
         final int firstIndex = (int) (indices / FormatMap.indexElementSize(type));
         if (SystemProperties.FFP_TRACE) ffpTrace.trace(st, "elementsBaseVertex", mode, count, type, firstIndex, baseVertex);
-        drawDispatch.issueIndexedDraw(st, rp, st.currentVao.elementBuffer, type, count, 1, firstIndex, baseVertex);
+        drawDispatch.issueIndexedDraw(st, rp, st.currentVao.elementBuffer, type, count, 1, firstIndex, baseVertex, 0);
         captureVertexWrites(st, 0, count, 1, type, indices, baseVertex);
+    }
+
+    @Override protected void issueDrawElementsInstancedBaseVertexBaseInstance(int mode, int count, int type, long indices, int primcount, int basevertex, int baseinstance) {
+        final ContextState st = s();
+        final long rp = prepareIndexedDrawBind(st, mode, type, "drawElementsInstancedBaseVertexBaseInstance");
+        if (rp == 0) return;
+        final int firstIndex = (int) (indices / FormatMap.indexElementSize(type));
+        if (SystemProperties.FFP_TRACE) ffpTrace.trace(st, "elementsInstancedBaseVertexBaseInstance", mode, count, type, firstIndex, basevertex);
+        pipelineApplier.bindInstancedConstants(st, rp, primcount);
+        drawDispatch.issueIndexedDraw(st, rp, st.currentVao.elementBuffer, type, count, primcount, firstIndex, basevertex, baseinstance);
+        captureVertexWrites(st, 0, count, primcount, type, indices, basevertex);
     }
 
     private long prepareIndexedDrawBind(ContextState st, int mode, int type, String opName) {
@@ -1459,7 +1461,7 @@ public class SDLGPURenderBackend extends RenderBackend {
             final int firstIndex = (int) (indices / elementSize);
             final int baseVertex = MemoryUtil.memGetInt(pBaseVertex + offset);
             if (SystemProperties.FFP_TRACE) ffpTrace.trace(st, "multiElementsBaseVertex", mode, count, type, firstIndex, baseVertex);
-            drawDispatch.issueIndexedDraw(st, rp, ebo, type, count, 1, firstIndex, baseVertex);
+            drawDispatch.issueIndexedDraw(st, rp, ebo, type, count, 1, firstIndex, baseVertex, 0);
             captureVertexWrites(st, 0, count, 1, type, indices, baseVertex);
         }
     }
@@ -1480,7 +1482,7 @@ public class SDLGPURenderBackend extends RenderBackend {
             if (stride != 0 && stride != 20) {
                 LOG.warn("multiDrawElementsIndirect: non-standard stride {} (expected 0 or 20)", stride);
             }
-            if (cs.primitiveRestartEnabled && !drawDispatch.restartMultiDrawWarned) {
+            if (GLStateManager.ctx().restartActive(type) && !drawDispatch.restartMultiDrawWarned) {
                 LOG.warn("multiDrawElementsIndirect with primitive restart is not supported on the SDL backend; "
                     + "sentinel indices in the EBO will be drawn as regular indices.");
                 drawDispatch.restartMultiDrawWarned = true;
@@ -1533,8 +1535,7 @@ public class SDLGPURenderBackend extends RenderBackend {
             warnInvalidBufferOp("glCopyBufferSubData out of range", dstGlId);
             return;
         }
-        resourceManager.dropArrayShadow(dstGlId);
-        resourceManager.dropEboShadow(dstGlId);
+        resourceManager.dropShadows(dstGlId);
         onBufferContentsWritten(dstGlId);
 
         final ByteBuffer dstUboShadow = resourceManager.getUboShadow(dstGlId);
@@ -2565,6 +2566,7 @@ public class SDLGPURenderBackend extends RenderBackend {
         if (handle == 0 || frameManager.getCommandBuffer() == 0) return;
         final ByteBuffer region = textureOps.readbackStagingRegion(stagingOffset, size);
         try {
+            resourceManager.mirrorShadowRegions(pbo, region, pboOffset + firstByte);
             resourceManager.uploadToBuffer(frameManager.ensureCopyPass(), region, handle, pboOffset + firstByte, false);
         } finally {
             region.clear();
@@ -3232,6 +3234,7 @@ public class SDLGPURenderBackend extends RenderBackend {
         if (st.boundArrayBuffer == buffer) st.boundArrayBuffer = 0;
         if (st.boundIndirectBuffer == buffer) st.boundIndirectBuffer = 0;
         if (st.boundDispatchIndirectBuffer == buffer) st.boundDispatchIndirectBuffer = 0;
+        if (st.boundParameterBuffer == buffer) st.boundParameterBuffer = 0;
         if (st.boundCopyReadBuffer == buffer) st.boundCopyReadBuffer = 0;
         if (st.boundCopyWriteBuffer == buffer) st.boundCopyWriteBuffer = 0;
         if (st.boundUniformBuffer == buffer) st.boundUniformBuffer = 0;
@@ -3272,6 +3275,7 @@ public class SDLGPURenderBackend extends RenderBackend {
             case GL30.GL_PIXEL_PACK_BUFFER -> st.boundPixelPackBuffer = buffer;
             case GL40.GL_DRAW_INDIRECT_BUFFER -> st.boundIndirectBuffer = buffer;
             case GL43.GL_DISPATCH_INDIRECT_BUFFER -> st.boundDispatchIndirectBuffer = buffer;
+            case GL46.GL_PARAMETER_BUFFER -> st.boundParameterBuffer = buffer;
             case GL31.GL_COPY_READ_BUFFER -> st.boundCopyReadBuffer = buffer;
             case GL31.GL_COPY_WRITE_BUFFER -> st.boundCopyWriteBuffer = buffer;
             case GL43.GL_SHADER_STORAGE_BUFFER -> {
@@ -3413,10 +3417,29 @@ public class SDLGPURenderBackend extends RenderBackend {
         }
         final int sdlUsage = attachedUsage(glId) | FormatMap.mapBufferUsage(target);
         readbackShadows.release(glId);
+        final boolean shadowed = wantsEboShadow(target, glId, size);
         resourceManager.deleteBuffer(glId);
         resourceManager.createBuffer(glId, sdlUsage, size);
         resourceManager.recordBufferGlParams(glId, usage, BufferParams.MUTABLE_STORE);
         rebindReplacedStore(cs, glId);
+        if (shadowed) allocZeroedEboShadow(glId, size);
+    }
+
+    private boolean wantsEboShadow(int target, int glId, long size) {
+        if (size <= 0 || size > Integer.MAX_VALUE) return false;
+        return resourceManager.hasEboShadow(glId) || target == GL15.GL_ELEMENT_ARRAY_BUFFER && GLStateManager.ctx().restartEnabled();
+    }
+
+    private void allocZeroedEboShadow(int glId, long size) {
+        MemoryUtil.memSet(resourceManager.getOrAllocEboShadow(glId, (int) size), 0);
+    }
+
+    // An index shadow covers the whole store, so a partial write never creates one.
+    private void shadowStoreWrite(int target, int glId, ByteBuffer data, long offset) {
+        if (resourceManager.mirrorShadowRegions(glId, data, offset)) return;
+        if (offset == 0 && data.remaining() == resourceManager.getBufferSize(glId) && resourceManager.getPersistentMapping(glId) == null && wantsEboShadow(target, glId, data.remaining())) {
+            resourceManager.mirrorEboShadowFull(glId, data);
+        }
     }
 
     private static void rebindReplacedStore(ContextState cs, int glId) {
@@ -3482,14 +3505,12 @@ public class SDLGPURenderBackend extends RenderBackend {
         final int sdlUsage = attachedUsage(glId) | FormatMap.mapBufferUsage(target);
         readbackShadows.release(glId);
         final ByteBuffer previous = target == GL30.GL_PIXEL_UNPACK_BUFFER ? resourceManager.takePboStagingBytes(glId) : null;
+        final boolean shadowed = wantsEboShadow(target, glId, dataSize);
         resourceManager.deleteBuffer(glId);
         final long handle = resourceManager.createBuffer(glId, sdlUsage, dataSize);
         resourceManager.recordBufferGlParams(glId, usage, BufferParams.MUTABLE_STORE);
         rebindReplacedStore(cs, glId);
-        if (target == GL15.GL_ELEMENT_ARRAY_BUFFER && dataSize > 0
-                && (cs.primitiveRestartEnabled || resourceManager.hasEboShadow(glId))) {
-            persistentSync.mirrorEboShadow(glId, data, 0, (int) dataSize);
-        }
+        if (shadowed) resourceManager.mirrorEboShadowFull(glId, data);
         if (target == GL15.GL_ARRAY_BUFFER && dataSize > 0 && resourceManager.hasArrayShadow(glId)) {
             resourceManager.mirrorArrayShadowFull(glId, data);
         }
@@ -3577,13 +3598,7 @@ public class SDLGPURenderBackend extends RenderBackend {
                 return;
             }
         }
-        if (target == GL15.GL_ELEMENT_ARRAY_BUFFER
-                && (cs.primitiveRestartEnabled || resourceManager.hasEboShadow(glId))) {
-            persistentSync.mirrorEboShadow(glId, data, (int) offset, data.remaining());
-        }
-        if (target == GL15.GL_ARRAY_BUFFER && resourceManager.hasArrayShadow(glId)) {
-            resourceManager.mirrorArrayShadowRegion(glId, data, (int) offset);
-        }
+        shadowStoreWrite(target, glId, data, offset);
         final long handle = resourceManager.getBufferHandle(glId);
         if (handle != 0) {
             drainMappedWrites(cs, glId);
@@ -3664,6 +3679,7 @@ public class SDLGPURenderBackend extends RenderBackend {
             staging.position(0).limit((int) m.length);
             final long gpuHandle = resourceManager.getBufferHandle(glId);
             if (writeMap && gpuHandle != 0) {
+                resourceManager.mirrorShadowRegions(glId, staging, m.offset);
                 writeStore(cs, staging, gpuHandle, m.offset, unordered);
                 onBufferContentsWritten(glId);
             }
@@ -3699,26 +3715,16 @@ public class SDLGPURenderBackend extends RenderBackend {
             final long glSize = Math.max(resourceManager.getBufferSize(glId), m.length);
             final int glUsage = resourceManager.getBufferGlUsage(glId);
             final int storageFlags = resourceManager.getBufferStorageFlags(glId);
+            final boolean shadowed = wantsEboShadow(target, glId, glSize);
             resourceManager.deleteBuffer(glId);
             gpuHandle = resourceManager.createBuffer(glId, sdlUsage, glSize);
             resourceManager.recordBufferGlParams(glId, glUsage, storageFlags);
             rebindReplacedStore(cs, glId);
+            if (shadowed) allocZeroedEboShadow(glId, glSize);
         } else {
             gpuHandle = resourceManager.getBufferHandle(glId);
         }
-        if (target == GL15.GL_ELEMENT_ARRAY_BUFFER
-                && (cs.primitiveRestartEnabled || resourceManager.hasEboShadow(glId))) {
-            final int len = (int) m.length;
-            staging.position(0).limit(len);
-            persistentSync.mirrorEboShadow(glId, staging, (int) m.offset, len);
-            staging.position(0).limit(len);
-        }
-        if (target == GL15.GL_ARRAY_BUFFER && resourceManager.hasArrayShadow(glId)) {
-            final int len = (int) m.length;
-            staging.position(0).limit(len);
-            resourceManager.mirrorArrayShadowRegion(glId, staging, (int) m.offset);
-            staging.position(0).limit(len);
-        }
+        shadowStoreWrite(target, glId, staging, m.offset);
         if (gpuHandle != 0) {
             writeStore(cs, staging, gpuHandle, m.offset, unordered);
             onBufferContentsWritten(glId);
@@ -3748,7 +3754,7 @@ public class SDLGPURenderBackend extends RenderBackend {
                 warnInvalidBufferOp("glMapBufferRange on mapped buffer", glId);
                 return null;
             }
-            if (target == GL15.GL_ARRAY_BUFFER) resourceManager.dropArrayShadow(glId);
+            resourceManager.dropShadows(glId);
             return staging;
         }
 
@@ -3806,6 +3812,7 @@ public class SDLGPURenderBackend extends RenderBackend {
     }
 
     private boolean readBufferRangeCpuFirst(int target, int glId, long handle, long offset, ByteBuffer dst, int rem) {
+        if (resourceManager.getPersistentMapping(glId) != null) return false;
         if (target == GL15.GL_ARRAY_BUFFER) {
             final ByteBuffer shadow = resourceManager.getArrayShadow(glId);
             if (shadow != null && offset >= 0 && offset + rem <= shadow.capacity()) {
@@ -3838,7 +3845,6 @@ public class SDLGPURenderBackend extends RenderBackend {
                     full.position(0).limit(fullSize);
                     downloadBufferBlocking(handle, 0, fullSize, full);
                     full.position(0).limit(fullSize);
-                    resourceManager.bumpEboShadowVersion(glId);
                     resourceManager.invalidateSplitCacheFor(glId);
                     serveFromShadow(full, (int) offset, dst, rem);
                     return true;
@@ -4503,10 +4509,12 @@ public class SDLGPURenderBackend extends RenderBackend {
         final int sdlUsage = attachedUsage != 0 ? attachedUsage : FormatMap.mapBufferUsage(GL15.GL_ARRAY_BUFFER);
         freePlainMappingFor(buffer, true);
         readbackShadows.release(buffer);
+        final boolean shadowed = wantsEboShadow(GL15.GL_ARRAY_BUFFER, buffer, size);
         resourceManager.deleteBuffer(buffer);
         resourceManager.createBuffer(buffer, sdlUsage, size);
         resourceManager.recordBufferGlParams(buffer, usage, BufferParams.MUTABLE_STORE);
         rebindReplacedStore(s(), buffer);
+        if (shadowed) allocZeroedEboShadow(buffer, size);
     }
     @Override public void namedBufferData(int buffer, ByteBuffer data, int usage) {
         if (buffer == 0 || data == null) return;
@@ -4515,11 +4523,13 @@ public class SDLGPURenderBackend extends RenderBackend {
         final int sdlUsage = attachedUsage != 0 ? attachedUsage : FormatMap.mapBufferUsage(GL15.GL_ARRAY_BUFFER);
         freePlainMappingFor(buffer, true);
         readbackShadows.release(buffer);
+        final boolean shadowed = wantsEboShadow(GL15.GL_ARRAY_BUFFER, buffer, data.remaining());
         resourceManager.deleteBuffer(buffer);
         final long handle = resourceManager.createBuffer(buffer, sdlUsage, data.remaining());
         resourceManager.recordBufferGlParams(buffer, usage, BufferParams.MUTABLE_STORE);
         final ContextState cs = s();
         rebindReplacedStore(cs, buffer);
+        if (shadowed) resourceManager.mirrorEboShadowFull(buffer, data);
         if (handle != 0) {
             writeStore(cs, data, handle, 0, false);
             onBufferContentsWritten(buffer);
@@ -4530,7 +4540,7 @@ public class SDLGPURenderBackend extends RenderBackend {
     }
     @Override public void namedBufferSubData(int buffer, long offset, ByteBuffer data) {
         if (buffer == 0 || data == null) return;
-        final int target = resourceManager.getUboShadow(buffer) != null ? GL31.GL_UNIFORM_BUFFER : resourceManager.hasEboShadow(buffer) ? GL15.GL_ELEMENT_ARRAY_BUFFER : GL15.GL_ARRAY_BUFFER;
+        final int target = resourceManager.getUboShadow(buffer) != null ? GL31.GL_UNIFORM_BUFFER : GL15.GL_ARRAY_BUFFER;
         writeSubData(s(), target, buffer, offset, data);
     }
     @Override public void copyTextureSubImage2D(int texture, int target, int level, int xoffset, int yoffset, int x, int y, int width, int height) {
@@ -4809,6 +4819,7 @@ public class SDLGPURenderBackend extends RenderBackend {
         final long handle = resourceManager.getBufferHandle(glId);
         if (handle == 0 || frameManager.getCommandBuffer() == 0) return;
 
+        resourceManager.dropShadows(glId);
         final ContextState cs = s();
         drainMappedWrites(cs, glId);
         final boolean defer = cs.deferUploads && target != GL43.GL_SHADER_STORAGE_BUFFER && !cs.frameUses.contains(handle);
@@ -5136,9 +5147,6 @@ public class SDLGPURenderBackend extends RenderBackend {
 
     @Override
     public void primitiveRestartIndex(int index) {
-        final ContextState cs = s();
-        if (cs.primitiveRestartSentinel == index) return;
-        cs.primitiveRestartSentinel = index;
         resourceManager.clearSplitCache();
     }
 

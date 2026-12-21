@@ -40,6 +40,7 @@ import com.gtnewhorizons.angelica.glsm.states.PixelStoreState;
 import com.gtnewhorizons.angelica.glsm.states.ImageUnitArray;
 import com.gtnewhorizons.angelica.glsm.states.SamplerUnitArray;
 import com.gtnewhorizons.angelica.glsm.states.TextureUnitArray;
+import com.gtnewhorizons.angelica.glsm.backend.convert.PrimitiveConverter;
 import com.gtnewhorizons.angelica.glsm.ffp.InstancedAttribs;
 import com.gtnewhorizons.angelica.glsm.ffp.Instancing;
 import com.gtnewhorizons.angelica.glsm.ffp.ShaderManager;
@@ -338,7 +339,9 @@ public class GLContextState {
     private final int[] restartIndexBySize = new int[GLTypes.INDEX_TYPE_SLOTS];
     private int restartActiveMask;
     public int provokingVertex = GL32.GL_LAST_VERTEX_CONVENTION;
-    public int sampleMaskValue = 0xFFFFFFFF;
+    final ConvertedDraws.Scratch convertedDraws = new ConvertedDraws.Scratch();
+    public static final int ALL_SAMPLES_MASK = ~0;
+    public int sampleMaskValue = ALL_SAMPLES_MASK;
     public float minSampleShadingValue;
     public int patchVertices = 3;
     public final float[] patchDefaultOuterLevel = {1.0f, 1.0f, 1.0f, 1.0f};

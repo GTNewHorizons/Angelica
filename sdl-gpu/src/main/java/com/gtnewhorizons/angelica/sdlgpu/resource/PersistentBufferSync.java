@@ -98,20 +98,4 @@ public final class PersistentBufferSync {
         if (!src.covers(readOffset, size) || !dst.covers(writeOffset, size)) return;
         ByteRegionCopy.copyByteRegion(src.staging, (int) src.stagingIndex(readOffset), dst.staging, (int) dst.stagingIndex(writeOffset), (int) size);
     }
-
-    public void mirrorEboShadow(int glId, ByteBuffer src, int dstOffset, int len) {
-        ByteBuffer shadow = resourceManager.getEboShadow(glId);
-        final int requiredCap = dstOffset + len;
-        if (shadow == null || shadow.capacity() < requiredCap) {
-            final int growHint;
-            if (dstOffset == 0) growHint = len;
-            else if (shadow == null) growHint = requiredCap;
-            else growHint = shadow.capacity() * 2;
-            shadow = resourceManager.getOrAllocEboShadow(glId, Math.max(requiredCap, growHint));
-        }
-        ByteRegionCopy.copyByteRegion(src, src.position(), shadow, dstOffset, len);
-        shadow.position(0);
-        resourceManager.bumpEboShadowVersion(glId);
-        resourceManager.invalidateSplitCacheFor(glId);
-    }
 }

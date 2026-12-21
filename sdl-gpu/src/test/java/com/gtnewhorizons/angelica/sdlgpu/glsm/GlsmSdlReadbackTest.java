@@ -9,6 +9,8 @@ import com.gtnewhorizons.angelica.glsm.GLSMEnable;
 import com.gtnewhorizons.angelica.glsm.GLSMFramebuffer;
 import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
 import com.gtnewhorizons.angelica.glsm.GLSMRasterizer;
+import com.gtnewhorizons.angelica.glsm.GLTypes;
+import com.gtnewhorizons.angelica.glsm.GLSMQueries;
 import com.gtnewhorizons.angelica.glsm.GLSMTextureLifetime;
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
 import com.gtnewhorizons.angelica.glsm.GLSMVertexInput;
@@ -33,12 +35,14 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL20;
+import org.lwjgl.opengl.GL21;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL31;
 import org.lwjgl.opengl.GL32;
@@ -1218,6 +1222,265 @@ class GlsmSdlReadbackTest {
             GLSMVertexInput.glDeleteVertexArrays(vao);
             GLSMPrograms.glDeleteProgram(program);
         }
+    }
+
+    private static final String POSITION_VERT = """
+        #version 330 core
+        layout(location = 0) in vec2 a_Pos;
+        void main() { gl_Position = vec4(a_Pos, 0.0, 1.0); }
+        """;
+
+    private static final int WHITE = 0xFFFFFFFF;
+    private static final float HALF = 0.5f;
+    private static final float PIXEL_CENTER_EDGE = 0.484375f;
+    private static final float[] SQUARE = {-HALF, -HALF, HALF, -HALF, HALF, HALF, -HALF, HALF};
+    private static final float[] LADDER = {-0.75f, -HALF, -0.75f, HALF, 0.0f, -HALF, 0.0f, HALF, 0.75f, -HALF, 0.75f, HALF};
+
+    private static ByteBuffer indexBytes(int type, int... values) {
+        final int size = GLTypes.sizeBytes(type);
+        final ByteBuffer data = BufferUtils.createByteBuffer(values.length * size).order(ByteOrder.nativeOrder());
+        for (int value : values) {
+            if (size == 1) data.put((byte) value); else data.putShort((short) value);
+        }
+        return data.flip();
+    }
+
+    private static int[] drawPositions(float[] positions, int mode, int count, ByteBuffer indices, int indexType, long offset) {
+        return drawPositions(positions, mode, count, indices, indexType, offset, () -> GLSMBuffers.glBufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, indices, GL15.GL_STATIC_DRAW));
+    }
+
+    private static int[] drawPositions(float[] positions, int mode, int count, ByteBuffer indices, int indexType, long offset, Runnable indexUpload) {
+        GlsmSdlHeadlessRig.bindTarget();
+        GlsmSdlHeadlessRig.clearTo(0.0f, 0.0f, 0.0f, 1.0f);
+        final int program = GlTestSupport.program(POSITION_VERT, WHITE_FRAG);
+        final int vao = GLSMVertexInput.glGenVertexArrays();
+        final int vbo = GLSMBuffers.glGenBuffers();
+        final int ebo = indices == null ? 0 : GLSMBuffers.glGenBuffers();
+        try {
+            GLSMPrograms.glUseProgram(program);
+            GLSMVertexInput.glBindVertexArray(vao);
+            GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, vbo);
+            GLSMBuffers.glBufferData(GL15.GL_ARRAY_BUFFER, BufferUtils.createFloatBuffer(positions.length).put(positions).flip(), GL15.GL_STATIC_DRAW);
+            GLSMVertexInput.glVertexAttribPointer(0, 2, GL11.GL_FLOAT, false, 0, 0L);
+            GLSMVertexInput.glEnableVertexAttribArray(0);
+            if (indices == null) {
+                GLSMDraws.glDrawArrays(mode, 0, count);
+            } else {
+                GLSMBuffers.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, ebo);
+                indexUpload.run();
+                GLSMDraws.glDrawElements(mode, count, indexType, offset);
+            }
+            assertEquals(GL11.GL_NO_ERROR, GLSMQueries.glGetError(), "the draw must raise no GL error");
+            return GlsmSdlHeadlessRig.readTarget();
+        } finally {
+            GLSMVertexInput.glBindVertexArray(0);
+            GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
+            GLSMPrograms.glUseProgram(0);
+            GLSMVertexInput.glDeleteVertexArrays(vao);
+            GLSMBuffers.glDeleteBuffers(vbo);
+            if (ebo != 0) GLSMBuffers.glDeleteBuffers(ebo);
+            GLSMPrograms.glDeleteProgram(program);
+        }
+    }
+
+    private static void assertLit(int[] pixels, String what, int... xy) {
+        for (int i = 0; i < xy.length; i += 2) GlsmSdlHeadlessRig.assertPixel(pixels, GlsmSdlHeadlessRig.SIZE, xy[i], xy[i + 1], WHITE, what);
+    }
+
+    private static void assertDark(int[] pixels, String what, int... xy) {
+        for (int i = 0; i < xy.length; i += 2) GlsmSdlHeadlessRig.assertPixel(pixels, GlsmSdlHeadlessRig.SIZE, xy[i], xy[i + 1], GlsmSdlHeadlessRig.BLACK, what);
+    }
+
+    private static void assertFilledSquare(int[] pixels, String what) {
+        assertLit(pixels, what + " corners and center", 20, 20, 44, 20, 20, 44, 44, 44, 32, 32);
+        assertDark(pixels, what + " outside", 4, 4, 60, 60, 4, 60, 60, 4);
+    }
+
+    @Test
+    void lineLoopClosesBackToItsFirstVertex() {
+        final float e = PIXEL_CENTER_EDGE;
+        final int[] pixels = drawPositions(new float[] {-e, -e, e, -e, e, e, -e, e}, GL11.GL_LINE_LOOP, 4, null, 0, 0L);
+
+        assertLit(pixels, "line loop closing edge", 16, 24, 16, 32, 16, 40);
+        assertLit(pixels, "line loop explicit edges", 24, 16, 32, 16, 47, 32, 32, 47);
+        assertDark(pixels, "line loop interior", 32, 32, 24, 24);
+    }
+
+    @Test
+    void indexedTriangleFanFillsItsQuad() {
+        assertFilledSquare(drawPositions(SQUARE, GL11.GL_TRIANGLE_FAN, 4, indexBytes(GL11.GL_UNSIGNED_SHORT, 0, 1, 2, 3), GL11.GL_UNSIGNED_SHORT, 0L), "indexed fan");
+    }
+
+    @Test
+    void indexedQuadStripFillsBothQuads() {
+        final int[] pixels = drawPositions(LADDER, GL11.GL_QUAD_STRIP, 6, indexBytes(GL11.GL_UNSIGNED_SHORT, 0, 1, 2, 3, 4, 5), GL11.GL_UNSIGNED_SHORT, 0L);
+
+        assertLit(pixels, "quad strip first quad", 12, 20, 12, 44, 28, 20, 28, 44);
+        assertLit(pixels, "quad strip second quad", 36, 20, 36, 44, 52, 20, 52, 44);
+        assertDark(pixels, "quad strip outside", 4, 32, 60, 32, 32, 4, 32, 60);
+    }
+
+    private static final float[] TWO_QUADS = {-0.75f, -0.5f, -0.25f, -0.5f, -0.25f, 0.5f, -0.75f, 0.5f, 0.25f, -0.5f, 0.75f, -0.5f, 0.75f, 0.5f, 0.25f, 0.5f};
+    private static final int BRIDGE_VERTEX = 8;
+    // Vertex 8 is high on the right: drawn without the restart cut, fan triangle (0, 8, 4) covers the gap probes.
+    private static final float[] TWO_QUADS_AND_BRIDGE = plusVertex(TWO_QUADS, 0.75f, 0.9f);
+
+    private static void assertTwoQuads(int[] pixels, String label) {
+        assertLit(pixels, label + " A", 10, 18, 22, 18, 10, 46, 22, 46, 16, 32);
+        assertLit(pixels, label + " B", 42, 18, 54, 18, 42, 46, 54, 46, 48, 32);
+        assertDark(pixels, label + " gap", 28, 32, 32, 32, 35, 32, 37, 32, 32, 20, 32, 44);
+    }
+
+    @Test
+    void primitiveRestartSplitsIndexedTriangleFans() {
+        GLSMEnable.glEnable(GL31.GL_PRIMITIVE_RESTART);
+        GLSMDraws.glPrimitiveRestartIndex(BRIDGE_VERTEX);
+        final int[] pixels;
+        try {
+            pixels = drawPositions(TWO_QUADS_AND_BRIDGE, GL11.GL_TRIANGLE_FAN, 9, indexBytes(GL11.GL_UNSIGNED_SHORT, 0, 1, 2, 3, BRIDGE_VERTEX, 4, 5, 6, 7), GL11.GL_UNSIGNED_SHORT, 0L);
+        } finally {
+            GLSMEnable.glDisable(GL31.GL_PRIMITIVE_RESTART);
+            GLSMDraws.glPrimitiveRestartIndex(0);
+        }
+
+        assertTwoQuads(pixels, "restart fan");
+    }
+
+    private static final Map<String, Consumer<ByteBuffer>> SPLIT_INDEX_UPLOADS = Map.of(
+        "two halves of an empty store", indices -> {
+            final int half = Integer.BYTES * 6;
+            GLSMBuffers.glBufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, indices.capacity(), GL15.GL_STATIC_DRAW);
+            GLSMBuffers.glBufferSubData(GL15.GL_ELEMENT_ARRAY_BUFFER, 0, slice(indices, 0, half));
+            GLSMBuffers.glBufferSubData(GL15.GL_ELEMENT_ARRAY_BUFFER, half, slice(indices, half, indices.capacity()));
+        },
+        "re-upload while restart is off", indices -> {
+            GLSMBuffers.glBufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, indices, GL15.GL_STATIC_DRAW);
+            GLSMEnable.glDisable(GL31.GL_PRIMITIVE_RESTART);
+            GLSMBuffers.glBufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, indices, GL15.GL_STATIC_DRAW);
+            GLSMEnable.glEnable(GL31.GL_PRIMITIVE_RESTART);
+        },
+        "write through the array target", indices -> {
+            GLSMBuffers.glBufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, indexBytes(GL11.GL_UNSIGNED_INT, new int[indices.capacity() / Integer.BYTES]), GL15.GL_STATIC_DRAW);
+            GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, GLSMQueries.glGetInteger(GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING));
+            GLSMBuffers.glBufferSubData(GL15.GL_ARRAY_BUFFER, 0, indices);
+        },
+        "invalidating map of the first half", indices -> {
+            final int half = Integer.BYTES * 6;
+            GLSMBuffers.glBufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, indices.capacity(), GL15.GL_STATIC_DRAW);
+            writeMapped(GL15.GL_ELEMENT_ARRAY_BUFFER, 0, slice(indices, 0, half), GL30.GL_MAP_INVALIDATE_BUFFER_BIT);
+            writeMapped(GL15.GL_ELEMENT_ARRAY_BUFFER, half, slice(indices, half, indices.capacity()), 0);
+        },
+        "map through the unpack target", indices -> {
+            GLSMBuffers.glBufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, indices.capacity(), GL15.GL_STATIC_DRAW);
+            GLSMBuffers.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, GLSMQueries.glGetInteger(GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING));
+            writeMapped(GL21.GL_PIXEL_UNPACK_BUFFER, 0, indices, 0);
+            GLSMBuffers.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, 0);
+        },
+        "re-upload by name", indices -> {
+            GLSMBuffers.glBufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, indices, GL15.GL_STATIC_DRAW);
+            GLSMBuffers.glNamedBufferData(GLSMQueries.glGetInteger(GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING), indices, GL15.GL_STATIC_DRAW);
+        },
+        "empty store by name, then a write", indices -> {
+            GLSMBuffers.glBufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, indices, GL15.GL_STATIC_DRAW);
+            GLSMBuffers.glNamedBufferData(GLSMQueries.glGetInteger(GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING), (long) indices.capacity(), GL15.GL_STATIC_DRAW);
+            GLSMBuffers.glBufferSubData(GL15.GL_ELEMENT_ARRAY_BUFFER, 0, slice(indices, 0, Integer.BYTES * 6));
+            GLSMBuffers.glBufferSubData(GL15.GL_ELEMENT_ARRAY_BUFFER, Integer.BYTES * 6, slice(indices, Integer.BYTES * 6, indices.capacity()));
+        });
+
+    private static void writeMapped(int target, long offset, ByteBuffer data, int extraAccess) {
+        GLSMBuffers.glMapBufferRange(target, offset, data.remaining(), GL30.GL_MAP_WRITE_BIT | extraAccess).put(data.duplicate());
+        GLSMBuffers.glUnmapBuffer(target);
+    }
+
+    @Test
+    void readPixelsIntoAnIndexBufferReplacesItsShadow() {
+        final int buffer = GLSMBuffers.glGenBuffers();
+        GLSMEnable.glEnable(GL31.GL_PRIMITIVE_RESTART);
+        try {
+            GLSMBuffers.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, buffer);
+            GLSMBuffers.glBufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, indexBytes(GL11.GL_UNSIGNED_INT, 7), GL15.GL_STATIC_DRAW);
+            GLSMBlend.glClearColor(1f, 1f, 1f, 1f);
+            GLSMFramebuffer.glClear(GL11.GL_COLOR_BUFFER_BIT);
+            GLSMBuffers.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, buffer);
+            GLSMFramebuffer.glReadPixels(0, 0, 1, 1, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, 0L);
+            GLSMBuffers.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, 0);
+            final ByteBuffer read = BufferUtils.createByteBuffer(Integer.BYTES);
+            GLSMBuffers.glGetBufferSubData(GL15.GL_ELEMENT_ARRAY_BUFFER, 0, read);
+            assertEquals(-1, read.getInt(0));
+        } finally {
+            GLSMBuffers.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, 0);
+            GLSMBuffers.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, 0);
+            GLSMBuffers.glDeleteBuffers(buffer);
+            GLSMEnable.glDisable(GL31.GL_PRIMITIVE_RESTART);
+        }
+    }
+
+    private static ByteBuffer slice(ByteBuffer data, int from, int to) {
+        return data.duplicate().position(from).limit(to).slice();
+    }
+
+    private static Set<String> splitIndexUploads() {
+        return new TreeSet<>(SPLIT_INDEX_UPLOADS.keySet());
+    }
+
+    @ParameterizedTest
+    @MethodSource("splitIndexUploads")
+    void primitiveRestartSplitsIndicesUploadedAs(String upload) {
+        final ByteBuffer indices = indexBytes(GL11.GL_UNSIGNED_INT, 0, 1, 2, BRIDGE_VERTEX, 0, 2, 3, 4, 5, 6, 4, 6, 7);
+        GLSMEnable.glEnable(GL31.GL_PRIMITIVE_RESTART);
+        GLSMDraws.glPrimitiveRestartIndex(BRIDGE_VERTEX);
+        final int[] pixels;
+        try {
+            pixels = drawPositions(TWO_QUADS_AND_BRIDGE, GL11.GL_TRIANGLES, 13, indices, GL11.GL_UNSIGNED_INT, 0L, () -> SPLIT_INDEX_UPLOADS.get(upload).accept(indices));
+        } finally {
+            GLSMEnable.glDisable(GL31.GL_PRIMITIVE_RESTART);
+            GLSMDraws.glPrimitiveRestartIndex(0);
+        }
+
+        assertTwoQuads(pixels, upload);
+    }
+
+    // Without the cut, (4, R, 4) is degenerate and shifts quad B's triangles so (4, 6, 7) is dropped.
+    @ParameterizedTest
+    @ValueSource(ints = {GL11.GL_UNSIGNED_BYTE, GL11.GL_UNSIGNED_SHORT})
+    void fixedRestartIndexSplitsTriangleLists(int type) {
+        final int r = type == GL11.GL_UNSIGNED_BYTE ? 0xFF : 0xFFFF;
+        GLSMEnable.glEnable(GL43.GL_PRIMITIVE_RESTART_FIXED_INDEX);
+        final int[] pixels;
+        try {
+            pixels = drawPositions(TWO_QUADS, GL11.GL_TRIANGLES, 14, indexBytes(type, 0, 1, 2, 0, 2, 3, 4, r, 4, 5, 6, 4, 6, 7), type, 0L);
+        } finally {
+            GLSMEnable.glDisable(GL43.GL_PRIMITIVE_RESTART_FIXED_INDEX);
+        }
+
+        assertTwoQuads(pixels, "fixed restart triangles");
+    }
+
+    @Test
+    void convertedQuadArraysIgnoreAVariableRestartIndex() {
+        GLSMEnable.glEnable(GL31.GL_PRIMITIVE_RESTART);
+        GLSMDraws.glPrimitiveRestartIndex(2);
+        final int[] pixels;
+        try {
+            pixels = drawPositions(TWO_QUADS, GL11.GL_QUADS, 8, null, 0, 0L);
+        } finally {
+            GLSMEnable.glDisable(GL31.GL_PRIMITIVE_RESTART);
+            GLSMDraws.glPrimitiveRestartIndex(0);
+        }
+
+        assertTwoQuads(pixels, "restart-free quads");
+    }
+
+    @Test
+    void unsignedByteIndexedTrianglesDraw() {
+        assertFilledSquare(drawPositions(SQUARE, GL11.GL_TRIANGLES, 6, indexBytes(GL11.GL_UNSIGNED_BYTE, 0, 1, 2, 0, 2, 3), GL11.GL_UNSIGNED_BYTE, 0L), "ubyte indexed triangles");
+    }
+
+    @Test
+    void misalignedIndexOffsetDrawsNothingAndRaisesNoError() {
+        final int[] pixels = drawPositions(SQUARE, GL11.GL_TRIANGLES, 3, indexBytes(GL11.GL_UNSIGNED_SHORT, 0, 1, 2, 0, 2, 3), GL11.GL_UNSIGNED_SHORT, 1L);
+
+        GlsmSdlHeadlessRig.assertUniform(pixels, GlsmSdlHeadlessRig.BLACK, "an offset that is not a multiple of the index size skips the draw");
     }
 
     @Test

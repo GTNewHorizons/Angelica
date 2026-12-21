@@ -70,8 +70,8 @@ public final class PipelineApplier {
     private final StorageBufferBinder storageBufferBinder;
     private final LogicOpEmulator logicOpEmulator;
 
-    private DrawDispatch.FanUploadSink deferredUploadSink;
-    public void setDeferredUploadSink(DrawDispatch.FanUploadSink sink) { this.deferredUploadSink = sink; }
+    private DrawDispatch.UploadSink deferredUploadSink;
+    public void setDeferredUploadSink(DrawDispatch.UploadSink sink) { this.deferredUploadSink = sink; }
     private final InstancedConstantBuffers instancedConstants;
     private boolean ringOverflowWarned;
 

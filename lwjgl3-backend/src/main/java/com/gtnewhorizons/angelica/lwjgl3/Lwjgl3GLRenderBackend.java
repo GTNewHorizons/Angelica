@@ -75,6 +75,7 @@ public final class Lwjgl3GLRenderBackend extends RenderBackend {
     private static final Logger LOGGER = LogManager.getLogger("Lwjgl3GLRenderBackend");
 
     private GLCapabilities caps;
+    private InstancedBaseVertexDraw instancedBaseVertexDraw;
     private GLDebugMessageCallback debugCallback;
     private boolean debugOutputActive;
     private boolean amdShaderSourceWorkaround;
@@ -84,6 +85,9 @@ public final class Lwjgl3GLRenderBackend extends RenderBackend {
     @Override
     public void init() {
         caps = GL.getCapabilities();
+        instancedBaseVertexDraw = !RenderSystem.isGLES() && (caps.OpenGL42 || caps.GL_ARB_base_instance)
+            ? GL42C::glDrawElementsInstancedBaseVertexBaseInstance
+            : Lwjgl3GLRenderBackend::drawElementsInstancedBaseVertexWithoutBaseInstance;
         if (GLStateManager.isWindows()) {
             final String vendor = GL11C.glGetString(GL11C.GL_VENDOR);
             if (vendor != null) {
@@ -572,6 +576,16 @@ public final class Lwjgl3GLRenderBackend extends RenderBackend {
     @Override
     protected void issueMultiDrawElementsBaseVertex(int mode, long pCount, int type, long pIndices, int drawcount, long pBaseVertex) {
         GL32C.nglMultiDrawElementsBaseVertex(mode, pCount, type, pIndices, drawcount, pBaseVertex);
+    }
+
+    @Override
+    protected void issueDrawElementsInstancedBaseVertexBaseInstance(int mode, int count, int type, long indices, int primcount, int basevertex, int baseinstance) {
+        instancedBaseVertexDraw.draw(mode, count, type, indices, primcount, basevertex, baseinstance);
+    }
+
+    private static void drawElementsInstancedBaseVertexWithoutBaseInstance(int mode, int count, int type, long indices, int primcount, int basevertex, int baseinstance) {
+        if (baseinstance != 0) throw new UnsupportedOperationException("A nonzero base instance needs GL 4.2 or ARB_base_instance");
+        GL32C.glDrawElementsInstancedBaseVertex(mode, count, type, indices, primcount, basevertex);
     }
 
     @Override

@@ -295,13 +295,14 @@ public final class VertexWriteReplayer {
 
         if (indexType != 0) {
             c.indexBuffer = resourceManager.getBufferHandle(st.currentVao.elementBuffer);
-            c.indexSize = indexType == GL11.GL_UNSIGNED_BYTE ? 1 : indexType == GL11.GL_UNSIGNED_SHORT ? 2 : 4;
+            c.indexSize = indexType == GL11.GL_UNSIGNED_SHORT ? 2 : 4;
             c.indexOffset = (int) indexOffset;
             if (c.indexBuffer == 0) return;
             final long indexBytes = resourceManager.getBufferSize(st.currentVao.elementBuffer);
             c.indexCount = indexBytes <= 0 ? -1 : (int) Math.min(Math.max(0L, indexBytes - indexOffset) / c.indexSize, Integer.MAX_VALUE);
-            c.restart = st.primitiveRestartEnabled && indexType != GL11.GL_UNSIGNED_BYTE;
-            c.restartIndex = indexType == GL11.GL_UNSIGNED_SHORT ? st.primitiveRestartSentinel & 0xFFFF : st.primitiveRestartSentinel;
+            final GLContextState glCtx = GLStateManager.ctx();
+            c.restart = glCtx.restartActive(indexType);
+            c.restartIndex = glCtx.restartIndex(indexType);
         } else {
             c.indexBuffer = 0;
             c.indexSize = 0;

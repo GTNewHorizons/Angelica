@@ -166,6 +166,37 @@ public final class GLSMDraws {
         GLSMVertexInput.prepareClientArrays(glCtx);
     }
 
+    private static boolean drawsConvertedClientElements(GLContextState glCtx, int mode, int count, int type, long indices) {
+        if (!ConvertedDraws.convertsClientElements(mode, type)) return false;
+        preDraw(glCtx, ConvertedDraws.drawMode(mode));
+        ConvertedDraws.drawClientElements(glCtx, ConvertedDraws.PLAIN, mode, count, type, indices, 0, 1, 0);
+        return true;
+    }
+
+    private static boolean drawsConvertedElements(GLContextState glCtx, int kind, int mode, int count, int type, long indices, int baseVertex, int primcount) {
+        final int plan = ConvertedDraws.planElements(mode, type, indices);
+        if (plan == ConvertedDraws.FORWARD) return false;
+        if (plan == ConvertedDraws.CLIENT) {
+            recordError(GL11.GL_INVALID_OPERATION);
+        } else if (plan != ConvertedDraws.SKIP) {
+            preDraw(glCtx, ConvertedDraws.drawMode(mode));
+            ConvertedDraws.drawElements(glCtx, kind, mode, count, type, indices, baseVertex, primcount, 0);
+        }
+        return true;
+    }
+
+    // GL 3.2+ entries must not run preDraw (see MultiDrawCompatStompTest).
+    private static boolean drawsConvertedElementsWithoutPreDraw(int kind, int mode, int count, int type, long indices, int baseVertex) {
+        final int plan = ConvertedDraws.planElements(mode, type, indices);
+        if (plan == ConvertedDraws.FORWARD) return false;
+        if (plan == ConvertedDraws.CLIENT) {
+            recordError(GL11.GL_INVALID_OPERATION);
+        } else if (plan != ConvertedDraws.SKIP) {
+            ConvertedDraws.drawElements(ctx(), kind, mode, count, type, indices, baseVertex, 1, 0);
+        }
+        return true;
+    }
+
     public static void glDrawElements(int mode, ByteBuffer indices) {
         if (DepthEcho.skipsCall()) return;
         rejectExitCapture();
@@ -184,14 +215,11 @@ public final class GLSMDraws {
         final GLContextState glCtx = ctx();
         final boolean locked = acquireDrawLock();
         try {
-            if (mode == GL11.GL_QUADS) {
-                QuadConverter.drawQuadElementsAsTriangles(glCtx, indices.remaining(), GL11.GL_UNSIGNED_BYTE, indices);
-                return;
-            }
             if (widensLineDraw(mode, indices.remaining())) {
                 drawLinesAsQuads(glCtx, ImmediateModeRecorder.processDrawElementsFromAttribs(mode, indices.remaining(), GL11.GL_UNSIGNED_BYTE, MemoryUtilities.memAddress(indices)));
                 return;
             }
+            if (drawsConvertedClientElements(glCtx, mode, indices.remaining(), GL11.GL_UNSIGNED_BYTE, MemoryUtilities.memAddress(indices))) return;
             preDraw(glCtx, mode);
             RENDER_BACKEND.drawElements(mode, indices);
         } finally {
@@ -218,14 +246,11 @@ public final class GLSMDraws {
         final GLContextState glCtx = ctx();
         final boolean locked = acquireDrawLock();
         try {
-            if (mode == GL11.GL_QUADS) {
-                QuadConverter.drawQuadElementsAsTriangles(glCtx, indices);
-                return;
-            }
             if (widensLineDraw(mode, indices.remaining())) {
                 drawLinesAsQuads(glCtx, ImmediateModeRecorder.processDrawElementsFromAttribs(mode, indices.remaining(), GL11.GL_UNSIGNED_INT, MemoryUtilities.memAddress(indices)));
                 return;
             }
+            if (drawsConvertedClientElements(glCtx, mode, indices.remaining(), GL11.GL_UNSIGNED_INT, MemoryUtilities.memAddress(indices))) return;
             preDraw(glCtx, mode);
             RENDER_BACKEND.drawElements(mode, indices);
         } finally {
@@ -252,14 +277,11 @@ public final class GLSMDraws {
         final GLContextState glCtx = ctx();
         final boolean locked = acquireDrawLock();
         try {
-            if (mode == GL11.GL_QUADS) {
-                QuadConverter.drawQuadElementsAsTriangles(glCtx, indices);
-                return;
-            }
             if (widensLineDraw(mode, indices.remaining())) {
                 drawLinesAsQuads(glCtx, ImmediateModeRecorder.processDrawElementsFromAttribs(mode, indices.remaining(), GL11.GL_UNSIGNED_SHORT, MemoryUtilities.memAddress(indices)));
                 return;
             }
+            if (drawsConvertedClientElements(glCtx, mode, indices.remaining(), GL11.GL_UNSIGNED_SHORT, MemoryUtilities.memAddress(indices))) return;
             preDraw(glCtx, mode);
             RENDER_BACKEND.drawElements(mode, indices);
         } finally {
@@ -286,14 +308,11 @@ public final class GLSMDraws {
         final GLContextState glCtx = ctx();
         final boolean locked = acquireDrawLock();
         try {
-            if (mode == GL11.GL_QUADS) {
-                QuadConverter.drawQuadElementsAsTriangles(glCtx, count, type, indices);
-                return;
-            }
             if (widensLineDraw(mode, count)) {
                 drawLinesAsQuads(glCtx, ImmediateModeRecorder.processDrawElementsFromAttribs(mode, count, type, MemoryUtilities.memAddress(indices)));
                 return;
             }
+            if (drawsConvertedClientElements(glCtx, mode, count, type, MemoryUtilities.memAddress(indices))) return;
             preDraw(glCtx, mode);
             RENDER_BACKEND.drawElements(mode, count, type, indices);
         } finally {
@@ -332,10 +351,7 @@ public final class GLSMDraws {
             }
             final boolean ffpExt = FfpExtendedAttribs.maybeBindIndexed(glCtx, mode, indices_count, type, indices_buffer_offset);
             try {
-                if (mode == GL11.GL_QUADS) {
-                    QuadConverter.drawQuadElementsAsTriangles(glCtx, indices_count, type, indices_buffer_offset);
-                    return;
-                }
+                if (drawsConvertedElements(glCtx, ConvertedDraws.PLAIN, mode, indices_count, type, indices_buffer_offset, 0, 1)) return;
                 preDraw(glCtx, mode);
                 RENDER_BACKEND.drawElements(mode, indices_count, type, indices_buffer_offset);
             } finally {
@@ -350,12 +366,24 @@ public final class GLSMDraws {
     public static void glMultiDrawElementsIndirect(int mode, int type, long indirect, int drawcount, int stride) {
         rejectExitCapture();
         drawCalls += drawcount;
+        if (ConvertedDraws.convertsElementsIndirect(mode, type, false)) {
+            ConvertedDraws.drawElementsIndirect(ctx(), mode, type, indirect, drawcount, stride);
+            return;
+        }
         RENDER_BACKEND.multiDrawElementsIndirect(mode, type, indirect, drawcount, stride);
     }
 
     public static void glMultiDrawElementsBaseVertex(int mode, long pCount, int type, long pIndices, int drawcount, long pBaseVertex) {
         rejectExitCapture();
         drawCalls += drawcount;
+        multiDrawElementsBaseVertex(mode, pCount, type, pIndices, drawcount, pBaseVertex);
+    }
+
+    private static void multiDrawElementsBaseVertex(int mode, long pCount, int type, long pIndices, int drawcount, long pBaseVertex) {
+        if (ConvertedDraws.splitsMultiElements(mode, type, pIndices, drawcount)) {
+            ConvertedDraws.multiDrawElementsBaseVertex(ctx(), mode, pCount, type, pIndices, drawcount, pBaseVertex);
+            return;
+        }
         RENDER_BACKEND.multiDrawElementsBaseVertex(mode, pCount, type, pIndices, drawcount, pBaseVertex);
     }
 
@@ -363,6 +391,7 @@ public final class GLSMDraws {
         if (DepthEcho.skipsCall()) return;
         rejectExitCapture();
         drawCalls++;
+        if (drawsConvertedElementsWithoutPreDraw(ConvertedDraws.BASE_VERTEX, mode, count, type, indices, basevertex)) return;
         RENDER_BACKEND.drawElementsBaseVertex(mode, count, type, indices, basevertex);
     }
 
@@ -373,11 +402,8 @@ public final class GLSMDraws {
         final GLContextState glCtx = ctx();
         final boolean locked = acquireDrawLock();
         try {
-            if (mode == GL11.GL_QUADS) {
-                QuadConverter.drawQuadElementsAsTrianglesInstanced(glCtx, count, type, indices, primcount);
-                return;
-            }
             warnIfInstancedWideLines(mode);
+            if (drawsConvertedElements(glCtx, ConvertedDraws.INSTANCED, mode, count, type, indices, 0, primcount)) return;
             preDraw(glCtx, mode);
             RENDER_BACKEND.drawElementsInstanced(mode, count, type, indices, primcount);
         } finally {
@@ -392,16 +418,11 @@ public final class GLSMDraws {
         final GLContextState glCtx = ctx();
         final boolean locked = acquireDrawLock();
         try {
-            if (mode == GL11.GL_QUADS) {
-                QuadConverter.drawQuadsAsTrianglesInstanced(glCtx, first, count, primcount);
-            } else if (mode == GL11.GL_QUAD_STRIP) {
-                preDraw(glCtx, GL11.GL_TRIANGLES);
-                RENDER_BACKEND.drawArraysInstanced(GL11.GL_TRIANGLE_STRIP, first, count & ~1, primcount);
-            } else if (mode == GL11.GL_POLYGON) {
-                preDraw(glCtx, GL11.GL_TRIANGLES);
-                RENDER_BACKEND.drawArraysInstanced(GL11.GL_TRIANGLE_FAN, first, count, primcount);
+            warnIfInstancedWideLines(mode);
+            if (ConvertedDraws.convertsMode(mode)) {
+                preDraw(glCtx, ConvertedDraws.drawMode(mode));
+                ConvertedDraws.drawArrays(glCtx, mode, first, count, primcount, 0, true);
             } else {
-                warnIfInstancedWideLines(mode);
                 preDraw(glCtx, mode);
                 RENDER_BACKEND.drawArraysInstanced(mode, first, count, primcount);
             }
@@ -420,6 +441,7 @@ public final class GLSMDraws {
                 drawLinesAsQuads(glCtx, lineElementsFromBuffer(glCtx, mode, count, type, indices));
                 return;
             }
+            if (drawsConvertedElements(glCtx, ConvertedDraws.PLAIN, mode, count, type, indices, 0, 1)) return;
             preDraw(glCtx, mode);
             RENDER_BACKEND.drawRangeElements(mode, start, end, count, type, indices);
         } finally {
@@ -430,6 +452,7 @@ public final class GLSMDraws {
     public static void glDrawRangeElementsBaseVertex(int mode, int start, int end, int count, int type, long indices, int baseVertex) {
         if (DepthEcho.skipsCall()) return;
         rejectExitCapture();
+        if (drawsConvertedElementsWithoutPreDraw(ConvertedDraws.BASE_VERTEX, mode, count, type, indices, baseVertex)) return;
         RENDER_BACKEND.drawRangeElementsBaseVertex(mode, start, end, count, type, indices, baseVertex);
     }
 
@@ -444,6 +467,13 @@ public final class GLSMDraws {
                     final int count = counts.get(counts.position() + i - firsts.position());
                     if (LineQuads.segmentCount(mode, count) == 0) continue;
                     drawLinesAsQuads(glCtx, ImmediateModeRecorder.processDrawArraysFromAttribs(mode, firsts.get(i), count));
+                }
+                return;
+            }
+            if (ConvertedDraws.convertsMode(mode)) {
+                preDraw(glCtx, ConvertedDraws.drawMode(mode));
+                for (int i = firsts.position(); i < firsts.limit(); i++) {
+                    ConvertedDraws.drawArrays(glCtx, mode, firsts.get(i), counts.get(counts.position() + i - firsts.position()), 1, 0, false);
                 }
                 return;
             }
@@ -621,14 +651,9 @@ public final class GLSMDraws {
             }
             final boolean ffpExt = FfpExtendedAttribs.maybeBind(glCtx, mode, first, count);
             try {
-                if (mode == GL11.GL_QUADS) {
-                    QuadConverter.drawQuadsAsTriangles(glCtx, first, count);
-                } else if (mode == GL11.GL_QUAD_STRIP) {
-                    preDraw(glCtx, GL11.GL_TRIANGLES);
-                    RENDER_BACKEND.drawArrays(GL11.GL_TRIANGLE_STRIP, first, count & ~1);
-                } else if (mode == GL11.GL_POLYGON) {
-                    preDraw(glCtx, GL11.GL_TRIANGLES);
-                    RENDER_BACKEND.drawArrays(GL11.GL_TRIANGLE_FAN, first, count);
+                if (ConvertedDraws.convertsMode(mode)) {
+                    preDraw(glCtx, ConvertedDraws.drawMode(mode));
+                    ConvertedDraws.drawArrays(glCtx, mode, first, count, 1, 0, false);
                 } else {
                     preDraw(glCtx, mode);
                     RENDER_BACKEND.drawArrays(mode, first, count);
@@ -778,11 +803,21 @@ public final class GLSMDraws {
 
     public static void glMultiDrawArraysIndirectCount(int mode, long indirect, long drawcount, int maxdrawcount, int stride) {
         rejectExitCapture();
+        if (ConvertedDraws.convertsArraysIndirectCount(mode)) {
+            final GLContextState glCtx = ctx();
+            ConvertedDraws.drawArraysIndirect(glCtx, mode, indirect, ConvertedDraws.readDrawCount(glCtx, drawcount, maxdrawcount), stride);
+            return;
+        }
         RENDER_BACKEND.multiDrawArraysIndirectCount(mode, indirect, drawcount, maxdrawcount, stride);
     }
 
     public static void glMultiDrawElementsIndirectCount(int mode, int type, long indirect, long drawcount, int maxdrawcount, int stride) {
         rejectExitCapture();
+        if (ConvertedDraws.convertsElementsIndirect(mode, type, true)) {
+            final GLContextState glCtx = ctx();
+            ConvertedDraws.drawElementsIndirect(glCtx, mode, type, indirect, ConvertedDraws.readDrawCount(glCtx, drawcount, maxdrawcount), stride);
+            return;
+        }
         RENDER_BACKEND.multiDrawElementsIndirectCount(mode, type, indirect, drawcount, maxdrawcount, stride);
     }
 
@@ -813,7 +848,7 @@ public final class GLSMDraws {
     }
     public static void nglMultiDrawElementsBaseVertex(int mode, long count, int type, long indices, int primcount, long basevertex) {
         rejectExitCapture();
-        RENDER_BACKEND.multiDrawElementsBaseVertex(mode, count, type, indices, primcount, basevertex);
+        multiDrawElementsBaseVertex(mode, count, type, indices, primcount, basevertex);
     }
 
     public static void glObjectLabel(int identifier, int name, CharSequence label) { RENDER_BACKEND.objectLabel(identifier, name, label); }

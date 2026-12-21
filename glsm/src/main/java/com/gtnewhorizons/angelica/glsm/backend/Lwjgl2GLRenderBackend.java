@@ -56,6 +56,7 @@ import static org.taumc.celeritas.lwjgl.LWJGLServiceProvider.LWJGL;
  */
 public final class Lwjgl2GLRenderBackend extends RenderBackend {
     private ContextCapabilities caps;
+    private InstancedBaseVertexDraw instancedBaseVertexDraw;
     private IntBuffer intArrayBuffer = BufferUtils.createIntBuffer(16);
     private FloatBuffer floatArrayBuffer = BufferUtils.createFloatBuffer(16);
 
@@ -85,6 +86,9 @@ public final class Lwjgl2GLRenderBackend extends RenderBackend {
     public void init() {
         caps = GLContext.getCapabilities();
         activeDebugExtension = 0;
+        instancedBaseVertexDraw = caps.OpenGL42 || caps.GL_ARB_base_instance
+            ? GL42::glDrawElementsInstancedBaseVertexBaseInstance
+            : Lwjgl2GLRenderBackend::drawElementsInstancedBaseVertexWithoutBaseInstance;
     }
 
     @Override
@@ -450,6 +454,16 @@ public final class Lwjgl2GLRenderBackend extends RenderBackend {
         for (int i = 0; i < drawcount; i++) {
             GL32.glDrawElementsBaseVertex(mode, memGetInt(pCount + 4L * i), type, memGetAddress(pIndices + (long) i * POINTER_SIZE), memGetInt(pBaseVertex + 4L * i));
         }
+    }
+
+    @Override
+    protected void issueDrawElementsInstancedBaseVertexBaseInstance(int mode, int count, int type, long indices, int primcount, int basevertex, int baseinstance) {
+        instancedBaseVertexDraw.draw(mode, count, type, indices, primcount, basevertex, baseinstance);
+    }
+
+    private static void drawElementsInstancedBaseVertexWithoutBaseInstance(int mode, int count, int type, long indices, int primcount, int basevertex, int baseinstance) {
+        if (baseinstance != 0) throw new UnsupportedOperationException("A nonzero base instance needs GL 4.2 or ARB_base_instance");
+        GL32.glDrawElementsInstancedBaseVertex(mode, count, type, indices, primcount, basevertex);
     }
 
     @Override

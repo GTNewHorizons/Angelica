@@ -122,9 +122,9 @@ public final class GLSMAttribStack {
         }
     }
 
-    private static void restoreClientArrays(GLContextState glCtx, VAOManager.ClientArrays saved) {
+    private static boolean restoreClientArrays(GLContextState glCtx, VAOManager.ClientArrays saved) {
         final VAOManager vaos = glCtx.vaos;
-        if (!vaos.vaoMap.containsKey(saved.boundVAO)) return;
+        if (!vaos.vaoMap.containsKey(saved.boundVAO)) return false;
         GLSMVertexInput.bindVertexArrayInternal(glCtx, saved.boundVAO);
         glCtx.clientActiveTextureUnit = saved.clientActiveTextureUnit;
         if (vaos.isSavedVboLive(saved)) {
@@ -138,6 +138,7 @@ public final class GLSMAttribStack {
             if (glCtx.boundVBO != saved.boundVBO) GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, saved.boundVBO);
         }
         if (vaos.boundEBO != saved.boundEBO && vaos.isSavedEboLive(saved)) GLSMBuffers.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, saved.boundEBO);
+        return true;
     }
 
     public static void pushState(int mask) {

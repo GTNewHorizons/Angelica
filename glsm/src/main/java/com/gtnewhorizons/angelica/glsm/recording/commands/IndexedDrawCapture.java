@@ -5,7 +5,7 @@ import com.gtnewhorizons.angelica.glsm.GLSMBuffers;
 import com.gtnewhorizons.angelica.glsm.GLSMVertexInput;
 import com.gtnewhorizons.angelica.glsm.GLStateManager;
 import com.gtnewhorizons.angelica.glsm.GLTypes;
-import com.gtnewhorizons.angelica.glsm.QuadConverter;
+import com.gtnewhorizons.angelica.glsm.backend.convert.PrimitiveConverter;
 import com.gtnewhorizons.angelica.glsm.ffp.VAOManager;
 import com.gtnewhorizons.angelica.glsm.recording.AttribSnapshot;
 import org.lwjgl.opengl.GL11;
@@ -113,13 +113,13 @@ public final class IndexedDrawCapture {
         ByteBuffer indexData = null;
         boolean success = false;
         try {
-            final long minMax = QuadConverter.scanMinMaxIndex(indexSrcAddr, srcIndexType, indicesCount);
-            if (minMax == -1L) {
+            final PrimitiveConverter.IndexRange range = new PrimitiveConverter.IndexRange();
+            if (!PrimitiveConverter.scanMinMax(indexSrcAddr, srcIndexType, indicesCount, range)) {
                 GLStateManager.warnOnce("min-max", "[IndexedDrawCapture] failed to determine min/max vertex for indexType={}", srcIndexType);
                 return null;
             }
-            final int minVtx = (int) (minMax & 0xFFFFFFFFL);
-            final int maxVtx = (int) (minMax >>> 32);
+            final int minVtx = range.min;
+            final int maxVtx = range.max;
             final int vertexCount = maxVtx - minVtx + 1;
 
             snap = AttribSnapshot.snapshot(minVtx, vertexCount);
@@ -195,15 +195,14 @@ public final class IndexedDrawCapture {
             final int bakedDrawMode;
             final int bakedIndexCount;
             if (mode == GL11.GL_QUADS) {
-                final int quadCount = indicesCount / 4;
-                bakedIndexCount = quadCount * 6;
-                indexData = MemoryUtilities.memAlloc(bakedIndexCount * 4);
-                QuadConverter.triangulateQuads(indexSrcAddr, srcIndexType, MemoryUtilities.memAddress0(indexData), GL11.GL_UNSIGNED_INT, quadCount, minVtx);
+                bakedIndexCount = PrimitiveConverter.outputCount(GL11.GL_QUADS, indicesCount);
+                indexData = MemoryUtilities.memAlloc(bakedIndexCount * GLTypes.sizeBytes(GL11.GL_UNSIGNED_INT));
+                PrimitiveConverter.translate(GL11.GL_QUADS, GLStateManager.ctx().provokingVertex, indexSrcAddr, srcIndexType, indicesCount, minVtx, MemoryUtilities.memAddress0(indexData), GL11.GL_UNSIGNED_INT);
                 bakedDrawMode = GL11.GL_TRIANGLES;
             } else {
                 bakedIndexCount = indicesCount;
-                indexData = MemoryUtilities.memAlloc(bakedIndexCount * 4);
-                QuadConverter.widenIndices(indexSrcAddr, srcIndexType, MemoryUtilities.memAddress0(indexData), GL11.GL_UNSIGNED_INT, indicesCount, minVtx);
+                indexData = MemoryUtilities.memAlloc(bakedIndexCount * GLTypes.sizeBytes(GL11.GL_UNSIGNED_INT));
+                PrimitiveConverter.widen(indexSrcAddr, srcIndexType, indicesCount, minVtx, MemoryUtilities.memAddress0(indexData), GL11.GL_UNSIGNED_INT);
                 bakedDrawMode = mode;
             }
 
