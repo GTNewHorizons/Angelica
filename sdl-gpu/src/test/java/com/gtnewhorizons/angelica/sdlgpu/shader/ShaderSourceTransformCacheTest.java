@@ -15,6 +15,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -94,8 +95,20 @@ class ShaderSourceTransformCacheTest {
         sm.shaderSource(a, FRAG);
         sm.shaderSource(b, FRAG);
 
-        assertEquals(expected, sm.getShaderSource(a));
-        assertSame(sm.getShaderSource(a), sm.getShaderSource(b));
+        assertEquals(expected, sm.getShader(a).source);
+        assertSame(sm.getShader(a).source, sm.getShader(b).source);
+    }
+
+    @Test
+    void clearingTheSourceCachesDropsTheTransform() {
+        final ShaderManager sm = new ShaderManager(new Device());
+        final int before = sm.createShader(GL20.GL_FRAGMENT_SHADER);
+        final int after = sm.createShader(GL20.GL_FRAGMENT_SHADER);
+        sm.shaderSource(before, FRAG);
+        sm.clearSourceCaches();
+        sm.shaderSource(after, FRAG);
+
+        assertNotSame(sm.getShader(before).source, sm.getShader(after).source);
     }
 
     @Test
@@ -107,8 +120,8 @@ class ShaderSourceTransformCacheTest {
         final int v = sm.createShader(GL20.GL_VERTEX_SHADER);
         sm.shaderSource(v, VERT);
 
-        assertEquals(expected, sm.getShaderSource(v));
-        assertTrue(sm.getShaderSource(v).contains(CLIP_Z));
+        assertEquals(expected, sm.getShader(v).source);
+        assertTrue(sm.getShader(v).source.contains(CLIP_Z));
     }
 
     @Test
@@ -117,7 +130,7 @@ class ShaderSourceTransformCacheTest {
         final int v = sm.createShader(GL20.GL_VERTEX_SHADER);
         sm.shaderSource(v, CONDITIONAL_MAIN_VERT);
 
-        final String out = sm.getShaderSource(v);
+        final String out = sm.getShader(v).source;
         assertEquals(out.indexOf(CLIP_Z), out.lastIndexOf(CLIP_Z), out);
         assertTrue(out.contains(CLIP_Z), out);
         assertFalse(out.contains("gl_ModelViewProjectionMatrix"), out);
@@ -130,7 +143,7 @@ class ShaderSourceTransformCacheTest {
         final ShaderManager sm = new ShaderManager(new Device());
         final int withBlock = sm.createShader(GL20.GL_FRAGMENT_SHADER);
         sm.shaderSource(withBlock, PFB_FRAG);
-        assertTrue(sm.getShaderSource(withBlock).contains("AngelicaPerFrame"));
+        assertTrue(sm.getShader(withBlock).source.contains("AngelicaPerFrame"));
 
         GLSMHooks.perFrameUniformBlock = null;
         GlslVulkanPreprocess.clearCache();
@@ -140,7 +153,7 @@ class ShaderSourceTransformCacheTest {
         final int withoutBlock = sm.createShader(GL20.GL_FRAGMENT_SHADER);
         sm.shaderSource(withoutBlock, PFB_FRAG);
 
-        assertEquals(expected, sm.getShaderSource(withoutBlock));
-        assertFalse(sm.getShaderSource(withoutBlock).contains("AngelicaPerFrame"));
+        assertEquals(expected, sm.getShader(withoutBlock).source);
+        assertFalse(sm.getShader(withoutBlock).source.contains("AngelicaPerFrame"));
     }
 }

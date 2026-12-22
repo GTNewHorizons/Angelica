@@ -5,7 +5,9 @@ import com.gtnewhorizons.angelica.sdlgpu.device.Device;
 import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager;
 import org.junit.jupiter.api.Test;
 
+import java.util.Arrays;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -17,8 +19,8 @@ class FullscreenPassTest {
         final ShaderManager shaders = new ShaderManager(device);
         final FullscreenPass fullscreen = new FullscreenPass(shaders, device);
         final AtomicInteger loads = new AtomicInteger();
-        final Map<?, ?> programs = Reflect.get(shaders, "programObjects");
-        final Map<?, ?> shaderObjects = Reflect.get(shaders, "shaderObjects");
+        final Object objects = Reflect.get(shaders, "objects");
+        final Map<?, ?> shaderObjects = Reflect.get(objects, "shaders");
         try {
             final FullscreenPass.Fragment fragment = fullscreen.fragment("wrong-ubo-size", 16, () -> {
                 loads.incrementAndGet();
@@ -27,7 +29,7 @@ class FullscreenPassTest {
             assertEquals(0, fragment.shader());
             assertEquals(0, fragment.shader());
             assertEquals(1, loads.get(), "a failed variant must only be attempted once");
-            assertEquals(0, programs.size(), "the temporary link program must be released even on failure");
+            assertEquals(0, programCount(objects), "the temporary link program must be released even on failure");
             assertEquals(1, shaderObjects.size(), "only the reusable vertex shader remains");
             fullscreen.shutdown();
             assertEquals(0, shaderObjects.size(), "shutdown releases the shared vertex shader");
@@ -35,5 +37,9 @@ class FullscreenPassTest {
             fullscreen.shutdown();
             shaders.shutdown();
         }
+    }
+
+    private static long programCount(Object objects) {
+        return Arrays.stream(Reflect.<Object[]>get(objects, "programs")).filter(Objects::nonNull).count();
     }
 }

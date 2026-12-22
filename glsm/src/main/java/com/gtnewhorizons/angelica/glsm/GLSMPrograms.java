@@ -172,13 +172,15 @@ public final class GLSMPrograms {
 
     public static void glLinkProgram(int program) {
         rejectExitCapture();
-        if (ShaderManager.isEnabled()) {
-            generateVertexShaderIfNeeded(program);
-        }
+        final int generatedVertexShader = ShaderManager.isEnabled() ? generateVertexShaderIfNeeded(program) : 0;
         if (ProgramBinaryCache.isEnabled()) {
             ProgramBinaryCache.markRetrievable(program);
         }
-        RENDER_BACKEND.linkProgram(program);
+        try {
+            RENDER_BACKEND.linkProgram(program);
+        } finally {
+            if (generatedVertexShader != 0) RENDER_BACKEND.detachShader(program, generatedVertexShader);
+        }
         ProvokingVertexEmulation.onProgramLinked();
         if (RENDER_BACKEND.getProgrami(program, GL20.GL_LINK_STATUS) == GL11.GL_TRUE) {
             CompatUniformManager.onLinkProgram(program);
@@ -209,10 +211,10 @@ public final class GLSMPrograms {
     /**
      * If a program has a fragment shader but no vertex shader, generate a passthrough vertex shader from the fragment's in declarations and attach it.
      */
-    private static void generateVertexShaderIfNeeded(int program) {
+    private static int generateVertexShaderIfNeeded(int program) {
         final GLContextState glCtx = ctx();
         final int shaderCount = RENDER_BACKEND.getProgrami(program, GL20.GL_ATTACHED_SHADERS);
-        if (shaderCount == 0 || shaderCount > glCtx.shaderBuf.capacity()) return;
+        if (shaderCount == 0 || shaderCount > glCtx.shaderBuf.capacity()) return 0;
 
         glCtx.shaderBuf.clear().limit(shaderCount);
         RENDER_BACKEND.getAttachedShaders(program, null, glCtx.shaderBuf);
@@ -230,7 +232,7 @@ public final class GLSMPrograms {
             }
         }
 
-        if (hasVertex || fragmentShader == 0) return;
+        if (hasVertex || fragmentShader == 0) return 0;
 
         // Fragment-only program - generate a passthrough vertex shader
         final String fragSource = RENDER_BACKEND.getShaderSource(fragmentShader, 65536);
@@ -247,12 +249,13 @@ public final class GLSMPrograms {
             final String log = RENDER_BACKEND.getShaderInfoLog(vertShader, 8192);
             LOGGER.warn("CompatShaderTransformer: Generated passthrough vertex shader failed to compile:\n{}\nSource:\n{}", log, vertSource);
             RENDER_BACKEND.deleteShader(vertShader);
-            return;
+            return 0;
         }
 
         LOGGER.debug("CompatShaderTransformer: Generated passthrough vertex shader for fragment-only program {}", program);
         RENDER_BACKEND.attachShader(program, vertShader);
         RENDER_BACKEND.deleteShader(vertShader);
+        return vertShader;
     }
 
     @Getter

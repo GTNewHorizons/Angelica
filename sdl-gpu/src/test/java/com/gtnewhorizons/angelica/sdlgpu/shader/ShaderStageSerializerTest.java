@@ -4,6 +4,7 @@ import com.gtnewhorizons.angelica.glsm.hooks.PerFrameUniformBlock;
 import com.gtnewhorizons.angelica.glsm.hooks.PerFrameUniformBlock.Member;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderCacheIO;
 import com.gtnewhorizons.angelica.glsm.shader.UniformType;
+import com.gtnewhorizons.angelica.spirv.prewarm.PrewarmCache;
 import com.gtnewhorizons.angelica.spirv.transform.PerFrameBlockInjector;
 import com.gtnewhorizons.angelica.spirv.transform.ShaderTransform;
 import com.gtnewhorizons.angelica.spirv.transform.ShaderTransformChain;
@@ -131,7 +132,7 @@ class ShaderStageSerializerTest {
         assertFalse(s.reflection().blocks()[PerFrameBlockInjector.BLOCK_PER_FRAME].members().isEmpty(), "needs the per-frame block");
 
         final byte[] enc = ShaderStageSerializer.encode(s.spirv(), s.reflection(), s.map(), Set.of("u_flag", "u_other"), src);
-        final ShaderStageSerializer.Stage d = ShaderStageSerializer.decode(enc);
+        final PrewarmCache.Stage<ShaderManager.GraphicsBindingMap> d = ShaderStageSerializer.decode(enc);
         assertNotNull(d);
         assertArrayEquals(s.spirv(), d.spirv());
         assertReflectionEquals(s.reflection(), d.reflection());
@@ -150,7 +151,7 @@ class ShaderStageSerializerTest {
         assertEquals(List.of("", "u_Records"), s.reflection().bufferTextureNames(), "the list index is the slot in the block name");
         assertEquals(1, s.reflection().maxOutputLocation());
 
-        final ShaderStageSerializer.Stage d = ShaderStageSerializer.decode(ShaderStageSerializer.encode(s.spirv(), s.reflection(), s.map(), Set.of(), FRAGMENT));
+        final PrewarmCache.Stage<ShaderManager.GraphicsBindingMap> d = ShaderStageSerializer.decode(ShaderStageSerializer.encode(s.spirv(), s.reflection(), s.map(), Set.of(), FRAGMENT));
         assertNotNull(d);
         assertArrayEquals(s.spirv(), d.spirv());
         assertReflectionEquals(s.reflection(), d.reflection());
@@ -165,7 +166,7 @@ class ShaderStageSerializerTest {
         assertTrue(s.reflection().outputs().stream().anyMatch(v -> v.locationCount() > 1), "needs an array output");
         assertTrue(s.reflection().hasFlatInputs(), "needs a flat input");
 
-        final ShaderStageSerializer.Stage d = ShaderStageSerializer.decode(ShaderStageSerializer.encode(s.spirv(), s.reflection(), s.map(), Set.of(), GEOMETRY));
+        final PrewarmCache.Stage<ShaderManager.GraphicsBindingMap> d = ShaderStageSerializer.decode(ShaderStageSerializer.encode(s.spirv(), s.reflection(), s.map(), Set.of(), GEOMETRY));
         assertNotNull(d);
         assertReflectionEquals(s.reflection(), d.reflection());
     }
@@ -180,7 +181,7 @@ class ShaderStageSerializerTest {
     @Test
     void nullableFieldsSurvive() {
         final byte[] spirv = {1, 2, 3, 4};
-        final ShaderStageSerializer.Stage d = ShaderStageSerializer.decode(ShaderStageSerializer.encode(spirv, StageReflection.EMPTY, ShaderManager.GraphicsBindingMap.EMPTY, null, null));
+        final PrewarmCache.Stage<ShaderManager.GraphicsBindingMap> d = ShaderStageSerializer.decode(ShaderStageSerializer.encode(spirv, StageReflection.EMPTY, ShaderManager.GraphicsBindingMap.EMPTY, null, null));
         assertNotNull(d);
         assertArrayEquals(spirv, d.spirv());
         assertReflectionEquals(StageReflection.EMPTY, d.reflection());

@@ -3,6 +3,7 @@ package com.gtnewhorizons.angelica.spirv.link;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL20;
@@ -30,6 +31,8 @@ public class LinkedProgram {
     public StageProgram[] uniformStages = NO_STAGES;
     public boolean hasReadMovedSamplers;
     public final HashSet<String> allImageNames = new HashSet<>();
+    public final IntArrayList attachedShaders = new IntArrayList();
+    public boolean deletePending;
     public String infoLog = "";
     public boolean linked;
     public final Int2ObjectOpenHashMap<String> locationToName = new Int2ObjectOpenHashMap<>();
@@ -40,6 +43,11 @@ public class LinkedProgram {
     public final UniformMemberInfo[][] blockInfoBySlot = { EMPTY_INFO, EMPTY_INFO };
     public final int[] blockSize = new int[BLOCK_COUNT];
     public final int[] blockBinding = { -1, -1 };
+
+    public void failLink(String reason) {
+        linked = false;
+        infoLog = reason;
+    }
 
     public UniformMemberInfo anyBlockMemberInfo(int loc) {
         final UniformMemberInfo m = blockMemberInfo[BLOCK_PER_FRAME].get(loc);
