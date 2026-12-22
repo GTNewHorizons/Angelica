@@ -19,7 +19,6 @@ import com.gtnewhorizons.angelica.glsm.RenderSystem;
 import net.minecraft.client.Minecraft;
 import org.lwjgl.LWJGLUtil;
 import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
 
 import java.util.ArrayList;
@@ -71,7 +70,7 @@ public class StandardMacros {
 		define(standardDefines, "MC_VERSION", getMcVersion());
 		define(standardDefines, "MC_MIPMAP_LEVEL", String.valueOf(Minecraft.getMinecraft().gameSettings.mipmapLevels));
 		define(standardDefines, "MC_GL_VERSION", getGlVersion(GL11.GL_VERSION));
-		define(standardDefines, "MC_GLSL_VERSION", getGlVersion(GL20.GL_SHADING_LANGUAGE_VERSION));
+		define(standardDefines, "MC_GLSL_VERSION", String.valueOf(RenderSystem.getMaxGlslVersion()));
 		define(standardDefines, getOsString());
 		define(standardDefines, getVendor());
 		define(standardDefines, getRenderer());

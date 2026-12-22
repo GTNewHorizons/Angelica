@@ -173,7 +173,7 @@ public class RenderSystem {
         supportsProgramBinary = RENDER_BACKEND.supportsProgramBinary();
         GLStateManager.LOGGER.info("Program Binary: {}", supportsProgramBinary);
 
-        maxGlslVersion = Integer.parseInt(parseGlVersionString(RENDER_BACKEND.getString(GL20.GL_SHADING_LANGUAGE_VERSION)));
+        maxGlslVersion = parseGlslVersion(RENDER_BACKEND.getString(GL20.GL_SHADING_LANGUAGE_VERSION));
         supportsGpuShader4 = GLStateManager.capabilities.GL_EXT_gpu_shader4;
 
         GLStateManager.LOGGER.info("Max GLSL version: {}, GPU Shader4: {}", maxGlslVersion, supportsGpuShader4);
@@ -738,6 +738,20 @@ public class RenderSystem {
     /** Parse a GL version string (e.g. "4.6.0 NVIDIA ...") into concatenated digits "460". Strips
      *  "OpenGL ES " / "OpenGL ES GLSL ES " prefixes so ES contexts parse too. */
     public static String parseGlVersionString(String info) {
+        final Matcher matcher = semverMatcher(info);
+        String bugfix = matcher.group("bugfix");
+        if (bugfix == null || bugfix.isEmpty()) bugfix = "0";
+        return matcher.group("major") + matcher.group("minor") + bugfix;
+    }
+
+    public static int parseGlslVersion(String info) {
+        final Matcher matcher = semverMatcher(info);
+        String minor = matcher.group("minor");
+        if (minor.length() == 1) minor += "0";
+        return Integer.parseInt(matcher.group("major")) * 100 + Integer.parseInt(minor.substring(0, 2));
+    }
+
+    private static Matcher semverMatcher(String info) {
         Objects.requireNonNull(info);
         String stripped = info;
         if (stripped.startsWith("OpenGL ES GLSL ES ")) {
@@ -749,11 +763,7 @@ public class RenderSystem {
         if (!matcher.matches()) {
             throw new IllegalStateException("Could not parse GL version from \"" + info + "\"");
         }
-        final String major = matcher.group("major");
-        final String minor = matcher.group("minor");
-        String bugfix = matcher.group("bugfix");
-        if (bugfix == null || bugfix.isEmpty()) bugfix = "0";
-        return major + minor + bugfix;
+        return matcher;
     }
 
     /** Parse a GL version string into packed major*10+minor (e.g. "4.3.0 - Build ..." -> 43), or -1 if unparseable. */

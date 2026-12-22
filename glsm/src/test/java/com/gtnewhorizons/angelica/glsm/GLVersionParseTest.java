@@ -1,6 +1,8 @@
 package com.gtnewhorizons.angelica.glsm;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -19,6 +21,19 @@ class GLVersionParseTest {
         assertEquals(-1, RenderSystem.parseMajorMinor(""));
         assertEquals(-1, RenderSystem.parseMajorMinor("garbage"));
         assertEquals(-1, RenderSystem.parseMajorMinor("OpenGL ES 3.2"));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "4.60|460",
+        "4.60 NVIDIA 551.61|460",
+        "4.10|410",
+        "3.30 - Build 31.0.101.2111|330",
+        "OpenGL ES GLSL ES 3.20|320",
+        "4.6|460",
+    })
+    void parseGlslVersion(String info, int expected) {
+        assertEquals(expected, RenderSystem.parseGlslVersion(info));
     }
 
     @Test
