@@ -1702,6 +1702,8 @@ public class SDLGPURenderBackend extends RenderBackend {
 
         if (level == 0) {
             ensureLevel0Storage(st, glId, target, internalFormat, width, height, depth, GL11.GL_NONE, false);
+        } else if (!growForLevel(glId, level)) {
+            return;
         }
         if (pixels == null) return;
         uploadSlices(st, glId, pixels, 0, 0, 0, width, height, depth, level, format, type);
@@ -1747,6 +1749,8 @@ public class SDLGPURenderBackend extends RenderBackend {
 
         if (level == 0) {
             ensureLevel0Storage(st, glId, target, internalFormat, width, 1, 1, GL11.GL_NONE, false);
+        } else if (!growForLevel(glId, level)) {
+            return;
         }
         if (pixels == null) return;
         textureOps.uploadTextureRegion(st, glId, resourceManager.getTextureMeta(glId), resourceManager.getTextureHandle(glId),
@@ -1771,6 +1775,30 @@ public class SDLGPURenderBackend extends RenderBackend {
         final ByteBuffer source = pixelUnpackSource(st, pixelBufferOffset, PixelOps.unpackedBytes(width, height, format, type, st.pixelStore));
         if (source == null) return;
         textureOps.uploadTextureRegion(st, glId, resourceManager.getTextureMeta(glId), resourceManager.getTextureHandle(glId), source, 0, 0, width, height, level, format, type);
+    }
+
+    @Override public void texImage1D(int target, int level, int internalFormat, int width, int border, int format, int type, long pixelBufferOffset) {
+        texImage1D(target, level, internalFormat, width, border, format, type, boundUnpackSource(s(), target, pixelBufferOffset, width, 1, format, type));
+    }
+    @Override public void texImage3D(int target, int level, int internalFormat, int width, int height, int depth, int border, int format, int type, long pixelBufferOffset) {
+        texImage3D(target, level, internalFormat, width, height, depth, border, format, type, boundUnpackSource(s(), target, pixelBufferOffset, width, height * depth, format, type));
+    }
+    @Override public void texSubImage1D(int target, int level, int xoffset, int width, int format, int type, long pboOffset) {
+        texSubImage1D(target, level, xoffset, width, format, type, boundUnpackSource(s(), target, pboOffset, width, 1, format, type));
+    }
+    @Override public void texSubImage1D(int target, int level, int xoffset, int width, int format, int type, ByteBuffer pixels) {
+        final ContextState st = s();
+        final int glId = boundTextureFor(st, target);
+        if (glId == 0 || pixels == null) return;
+        textureOps.uploadTextureRegion(st, glId, resourceManager.getTextureMeta(glId), resourceManager.getTextureHandle(glId), pixels, xoffset, 0, width, 1, level, format, type);
+    }
+    @Override public void texSubImage3D(int target, int level, int xoffset, int yoffset, int zoffset, int width, int height, int depth, int format, int type, long pboOffset) {
+        texSubImage3D(target, level, xoffset, yoffset, zoffset, width, height, depth, format, type, boundUnpackSource(s(), target, pboOffset, width, height * depth, format, type));
+    }
+
+    private ByteBuffer boundUnpackSource(ContextState st, int target, long offset, int width, int rows, int format, int type) {
+        if (isProxyTarget(target) || st.boundPixelUnpackBuffer == 0) return null;
+        return pixelUnpackSource(st, offset, PixelOps.unpackedBytes(width, rows, format, type, st.pixelStore));
     }
 
     @Override public void texSubImage2D(int target, int level, int xoffset, int yoffset, int width, int height, int format, int type, ByteBuffer pixels) {

@@ -1,6 +1,7 @@
 package com.gtnewhorizons.angelica.sdlgpu.glsm;
 
 import com.gtnewhorizons.angelica.glsm.GLSMBlend;
+import com.gtnewhorizons.angelica.glsm.GLSMBuffers;
 import com.gtnewhorizons.angelica.glsm.GLSMDepthStencilAlpha;
 import com.gtnewhorizons.angelica.glsm.GLSMDraws;
 import com.gtnewhorizons.angelica.glsm.GLSMEnable;
@@ -20,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.lwjgl.BufferUtils;
@@ -27,6 +29,7 @@ import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GL21;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.sdl.SDLGPU;
 import org.lwjgl.sdl.SDLProperties;
@@ -355,6 +358,87 @@ class GlsmSdlMipAttachmentTest {
             GLSMTextures.glClearTexImage(texture, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, null);
             assertSlices(target, texture, new int[SLICE_COLORS.length], "glClearTexImage");
         } finally {
+            GLSMTextures.glDeleteTextures(texture);
+        }
+    }
+
+    private enum TextureUpload {
+        TEX_IMAGE_1D(GL11.GL_TEXTURE_1D, 0, false, true),
+        TEX_SUB_IMAGE_1D(GL11.GL_TEXTURE_1D, 0, true, true),
+        TEX_IMAGE_3D(GL12.GL_TEXTURE_3D, 0, false, true),
+        TEX_SUB_IMAGE_3D(GL12.GL_TEXTURE_3D, 0, true, true),
+        SUB_IMAGE_1D_CLIENT(GL11.GL_TEXTURE_1D, 0, true, false),
+        IMAGE_1D_LEVEL_1(GL11.GL_TEXTURE_1D, 1, false, false),
+        IMAGE_3D_LEVEL_1(GL12.GL_TEXTURE_3D, 1, false, false);
+
+        final int target;
+        final int level;
+        final boolean sub;
+        final boolean pixelBuffer;
+
+        TextureUpload(int target, int level, boolean sub, boolean pixelBuffer) {
+            this.target = target;
+            this.level = level;
+            this.sub = sub;
+            this.pixelBuffer = pixelBuffer;
+        }
+    }
+
+    private static int uploadedTexel(int index) {
+        return 0xFF102030 + index * 0x030201;
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(TextureUpload.class)
+    void textureUploadsReachEveryDimension(TextureUpload upload) {
+        final int target = upload.target;
+        final int level = upload.level;
+        final boolean volume = target == GL12.GL_TEXTURE_3D;
+        final int extent = SLICE_SIZE >> level;
+        final int rowTexels = volume ? extent * extent : 1;
+        final int offset = upload.sub ? 1 : 0;
+        final int count = upload.sub ? 2 : extent;
+        final int height = volume ? SLICE_SIZE : 1;
+        final int texture = slicedTexture(target, SLICE_SIZE, height, height, level, slice -> BASE);
+        final int uploadedTexels = count * rowTexels;
+        final int skip = upload.pixelBuffer ? 16 : 0;
+        final ByteBuffer texels = BufferUtils.createByteBuffer(skip + uploadedTexels * 4);
+        for (int i = 0; i < uploadedTexels; i++) GlsmSdlHeadlessRig.putArgb(texels, skip / 4 + i, uploadedTexel(i));
+        int buffer = 0;
+        try {
+            if (upload.pixelBuffer) {
+                buffer = GLSMBuffers.glGenBuffers();
+                GLSMBuffers.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, buffer);
+                GLSMBuffers.glBufferData(GL21.GL_PIXEL_UNPACK_BUFFER, texels, GL15.GL_STREAM_DRAW);
+            }
+            switch (upload) {
+                case TEX_IMAGE_1D -> GLSMTextures.glTexImage1D(target, level, GL11.GL_RGBA8, extent, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (long) skip);
+                case TEX_SUB_IMAGE_1D -> GLSMTextures.glTexSubImage1D(target, level, offset, count, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (long) skip);
+                case TEX_IMAGE_3D -> GLSMTextures.glTexImage3D(target, level, GL11.GL_RGBA8, extent, extent, extent, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (long) skip);
+                case TEX_SUB_IMAGE_3D -> GLSMTextures.glTexSubImage3D(target, level, 0, 0, offset, extent, extent, count, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (long) skip);
+                case SUB_IMAGE_1D_CLIENT -> GLSMTextures.glTexSubImage1D(target, level, offset, count, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, texels);
+                case IMAGE_1D_LEVEL_1 -> GLSMTextures.glTexImage1D(target, level, GL11.GL_RGBA8, extent, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, texels);
+                case IMAGE_3D_LEVEL_1 -> GLSMTextures.glTexImage3D(target, level, GL11.GL_RGBA8, extent, extent, extent, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, texels);
+            }
+            GLSMBuffers.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, 0);
+
+            final int[] expected = new int[extent * rowTexels];
+            for (int i = 0; i < expected.length; i++) {
+                final int uploaded = i - offset * rowTexels;
+                expected[i] = uploaded >= 0 && uploaded < uploadedTexels ? uploadedTexel(uploaded) : BASE;
+            }
+            final int[] actual = new int[expected.length];
+            final int slices = volume ? extent : 1;
+            final int sliceTexels = expected.length / slices;
+            for (int slice = 0; slice < slices; slice++) {
+                final int[] texelsOfSlice = levelTexels(target, texture, SLICE_SIZE, height, level, slice);
+                assertEquals(sliceTexels, texelsOfSlice.length, "texels in slice " + slice);
+                System.arraycopy(texelsOfSlice, 0, actual, slice * sliceTexels, sliceTexels);
+            }
+            assertArrayEquals(expected, actual);
+        } finally {
+            GLSMBuffers.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, 0);
+            if (buffer != 0) GLSMBuffers.glDeleteBuffers(buffer);
             GLSMTextures.glDeleteTextures(texture);
         }
     }

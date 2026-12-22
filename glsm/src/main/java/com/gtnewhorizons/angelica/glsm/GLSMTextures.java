@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.glsm;
 
+import com.gtnewhorizon.gtnhlib.bytebuf.MemoryUtilities;
 import com.gtnewhorizons.angelica.glsm.DisplayListManager.RecordMode;
 import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMHooks;
@@ -32,6 +33,7 @@ import java.nio.ByteOrder;
 import java.nio.DoubleBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
+import java.nio.ShortBuffer;
 
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.LOGGER;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.MAX_TEXTURE_COORDS;
@@ -418,6 +420,10 @@ public final class GLSMTextures {
         GLSMBuffers.restorePixelUnpackBuffer();
         if (mode == RecordMode.NONE && RenderSystem.isLTW()) LTWWorkaround.onTexImage2D(target, level, format, pixels != null);
         maybeGenerateMipmap(target, level);
+    }
+
+    public static void glTexImage2D(int target, int level, int internalformat, int width, int height, int border, int format, int type, ShortBuffer pixels) {
+        glTexImage2D(target, level, internalformat, width, height, border, format, type, pixels == null ? null : MemoryUtilities.memByteBuffer(pixels));
     }
 
     public static void glTexImage2D(int target, int level, int internalformat, int width, int height, int border, int format, int type, long pixels_buffer_offset) {
@@ -1052,6 +1058,33 @@ public final class GLSMTextures {
         GLSMBuffers.restorePixelUnpackBuffer();
     }
 
+    public static void glTexImage1D(int target, int level, int internalformat, int width, int border, int format, int type, ShortBuffer pixels) {
+        glTexImage1D(target, level, internalformat, width, border, format, type, pixels == null ? null : MemoryUtilities.memByteBuffer(pixels));
+    }
+
+    public static void glTexImage1D(int target, int level, int internalformat, int width, int border, int format, int type, IntBuffer pixels) {
+        glTexImage1D(target, level, internalformat, width, border, format, type, pixels == null ? null : MemoryUtilities.memByteBuffer(pixels));
+    }
+
+    public static void glTexImage1D(int target, int level, int internalformat, int width, int border, int format, int type, FloatBuffer pixels) {
+        glTexImage1D(target, level, internalformat, width, border, format, type, pixels == null ? null : MemoryUtilities.memByteBuffer(pixels));
+    }
+
+    public static void glTexImage1D(int target, int level, int internalformat, int width, int border, int format, int type, DoubleBuffer pixels) {
+        glTexImage1D(target, level, internalformat, width, border, format, type, pixels == null ? null : MemoryUtilities.memByteBuffer(pixels));
+    }
+
+    public static void glTexImage1D(int target, int level, int internalformat, int width, int border, int format, int type, long pixels_buffer_offset) {
+        rejectExitCapture();
+        internalformat = changeFormatIfDeprecated(internalformat);
+        type = remapPixelTypeForGLES(format, type);
+        type = remapTypeForRemappedInternalFormat(internalformat, type);
+        if (DisplayListManager.isRecording()) {
+            throw DisplayListManager.unsupportedInList("glTexImage1D with buffer offset");
+        }
+        RENDER_BACKEND.texImage1D(target, level, internalformat, width, border, format, type, pixels_buffer_offset);
+    }
+
     public static void glTexImage3D(int target, int level, int internalformat, int width, int height, int depth, int border, int format, int type, ByteBuffer pixels) {
         rejectExitCapture();
         internalformat = changeFormatIfDeprecated(internalformat);
@@ -1078,6 +1111,29 @@ public final class GLSMTextures {
         GLSMBuffers.restorePixelUnpackBuffer();
     }
 
+    public static void glTexImage3D(int target, int level, int internalformat, int width, int height, int depth, int border, int format, int type, ShortBuffer pixels) {
+        glTexImage3D(target, level, internalformat, width, height, depth, border, format, type, pixels == null ? null : MemoryUtilities.memByteBuffer(pixels));
+    }
+
+    public static void glTexImage3D(int target, int level, int internalformat, int width, int height, int depth, int border, int format, int type, FloatBuffer pixels) {
+        glTexImage3D(target, level, internalformat, width, height, depth, border, format, type, pixels == null ? null : MemoryUtilities.memByteBuffer(pixels));
+    }
+
+    public static void glTexImage3D(int target, int level, int internalformat, int width, int height, int depth, int border, int format, int type, DoubleBuffer pixels) {
+        glTexImage3D(target, level, internalformat, width, height, depth, border, format, type, pixels == null ? null : MemoryUtilities.memByteBuffer(pixels));
+    }
+
+    public static void glTexImage3D(int target, int level, int internalformat, int width, int height, int depth, int border, int format, int type, long pixels_buffer_offset) {
+        rejectExitCapture();
+        internalformat = changeFormatIfDeprecated(internalformat);
+        type = remapPixelTypeForGLES(format, type);
+        type = remapTypeForRemappedInternalFormat(internalformat, type);
+        if (DisplayListManager.isRecording()) {
+            throw DisplayListManager.unsupportedInList("glTexImage3D with buffer offset");
+        }
+        RENDER_BACKEND.texImage3D(target, level, internalformat, width, height, depth, border, format, type, pixels_buffer_offset);
+    }
+
     public static void glTexSubImage1D(int target, int level, int xoffset, int width, int format, int type, ByteBuffer pixels) {
         rejectExitCapture();
         if (DisplayListManager.isRecording()) {
@@ -1086,6 +1142,30 @@ public final class GLSMTextures {
         GLSMBuffers.suspendPixelUnpackBuffer();
         RENDER_BACKEND.texSubImage1D(target, level, xoffset, width, format, type, pixels);
         GLSMBuffers.restorePixelUnpackBuffer();
+    }
+
+    public static void glTexSubImage1D(int target, int level, int xoffset, int width, int format, int type, ShortBuffer pixels) {
+        glTexSubImage1D(target, level, xoffset, width, format, type, pixels == null ? null : MemoryUtilities.memByteBuffer(pixels));
+    }
+
+    public static void glTexSubImage1D(int target, int level, int xoffset, int width, int format, int type, IntBuffer pixels) {
+        glTexSubImage1D(target, level, xoffset, width, format, type, pixels == null ? null : MemoryUtilities.memByteBuffer(pixels));
+    }
+
+    public static void glTexSubImage1D(int target, int level, int xoffset, int width, int format, int type, FloatBuffer pixels) {
+        glTexSubImage1D(target, level, xoffset, width, format, type, pixels == null ? null : MemoryUtilities.memByteBuffer(pixels));
+    }
+
+    public static void glTexSubImage1D(int target, int level, int xoffset, int width, int format, int type, DoubleBuffer pixels) {
+        glTexSubImage1D(target, level, xoffset, width, format, type, pixels == null ? null : MemoryUtilities.memByteBuffer(pixels));
+    }
+
+    public static void glTexSubImage1D(int target, int level, int xoffset, int width, int format, int type, long pixels_buffer_offset) {
+        rejectExitCapture();
+        if (DisplayListManager.isRecording()) {
+            throw DisplayListManager.unsupportedInList("glTexSubImage1D with buffer offset");
+        }
+        RENDER_BACKEND.texSubImage1D(target, level, xoffset, width, format, type, pixels_buffer_offset);
     }
 
     public static void glTexSubImage2D(int target, int level, int xoffset, int yoffset, int width, int height, int format, int type, ByteBuffer pixels) {
@@ -1103,6 +1183,18 @@ public final class GLSMTextures {
         GLSMBuffers.restorePixelUnpackBuffer();
         TextureInfoCache.INSTANCE.onTexSubImage2D(target, level);
         maybeGenerateMipmap(target, level);
+    }
+
+    public static void glTexSubImage2D(int target, int level, int xoffset, int yoffset, int width, int height, int format, int type, ShortBuffer pixels) {
+        glTexSubImage2D(target, level, xoffset, yoffset, width, height, format, type, pixels == null ? null : MemoryUtilities.memByteBuffer(pixels));
+    }
+
+    public static void glTexSubImage2D(int target, int level, int xoffset, int yoffset, int width, int height, int format, int type, FloatBuffer pixels) {
+        glTexSubImage2D(target, level, xoffset, yoffset, width, height, format, type, pixels == null ? null : MemoryUtilities.memByteBuffer(pixels));
+    }
+
+    public static void glTexSubImage2D(int target, int level, int xoffset, int yoffset, int width, int height, int format, int type, DoubleBuffer pixels) {
+        glTexSubImage2D(target, level, xoffset, yoffset, width, height, format, type, pixels == null ? null : MemoryUtilities.memByteBuffer(pixels));
     }
 
     public static void glTexSubImage2D(int target, int level, int xoffset, int yoffset, int width, int height, int format, int type, IntBuffer pixels) {
@@ -1177,6 +1269,30 @@ public final class GLSMTextures {
         GLSMBuffers.suspendPixelUnpackBuffer();
         RENDER_BACKEND.texSubImage3D(target, level, xoffset, yoffset, zoffset, width, height, depth, format, type, pixels);
         GLSMBuffers.restorePixelUnpackBuffer();
+    }
+
+    public static void glTexSubImage3D(int target, int level, int xoffset, int yoffset, int zoffset, int width, int height, int depth, int format, int type, ShortBuffer pixels) {
+        glTexSubImage3D(target, level, xoffset, yoffset, zoffset, width, height, depth, format, type, pixels == null ? null : MemoryUtilities.memByteBuffer(pixels));
+    }
+
+    public static void glTexSubImage3D(int target, int level, int xoffset, int yoffset, int zoffset, int width, int height, int depth, int format, int type, IntBuffer pixels) {
+        glTexSubImage3D(target, level, xoffset, yoffset, zoffset, width, height, depth, format, type, pixels == null ? null : MemoryUtilities.memByteBuffer(pixels));
+    }
+
+    public static void glTexSubImage3D(int target, int level, int xoffset, int yoffset, int zoffset, int width, int height, int depth, int format, int type, FloatBuffer pixels) {
+        glTexSubImage3D(target, level, xoffset, yoffset, zoffset, width, height, depth, format, type, pixels == null ? null : MemoryUtilities.memByteBuffer(pixels));
+    }
+
+    public static void glTexSubImage3D(int target, int level, int xoffset, int yoffset, int zoffset, int width, int height, int depth, int format, int type, DoubleBuffer pixels) {
+        glTexSubImage3D(target, level, xoffset, yoffset, zoffset, width, height, depth, format, type, pixels == null ? null : MemoryUtilities.memByteBuffer(pixels));
+    }
+
+    public static void glTexSubImage3D(int target, int level, int xoffset, int yoffset, int zoffset, int width, int height, int depth, int format, int type, long pixels_buffer_offset) {
+        rejectExitCapture();
+        if (DisplayListManager.isRecording()) {
+            throw DisplayListManager.unsupportedInList("glTexSubImage3D with buffer offset");
+        }
+        RENDER_BACKEND.texSubImage3D(target, level, xoffset, yoffset, zoffset, width, height, depth, format, type, pixels_buffer_offset);
     }
 
     public static void glCopyTexImage1D(int target, int level, int internalFormat, int x, int y, int width, int border) {
