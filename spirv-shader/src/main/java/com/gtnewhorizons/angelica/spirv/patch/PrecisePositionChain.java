@@ -1,6 +1,7 @@
 package com.gtnewhorizons.angelica.spirv.patch;
 
 import com.gtnewhorizons.angelica.glsm.shader.SpirvCompiler;
+import com.gtnewhorizons.angelica.spirv.util.SpirvWords;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import org.lwjgl.util.spvc.Spv;
@@ -16,7 +17,6 @@ import static org.lwjgl.system.MemoryUtil.memFree;
 
 public final class PrecisePositionChain {
 
-    private static final int HEADER_WORDS = 5;
     private static final int DECORATE_WORDS = 3;
     private static final String GLSL_STD_450 = "GLSL.std.450";
 
@@ -29,7 +29,7 @@ public final class PrecisePositionChain {
 
     public static ByteBuffer apply(ByteBuffer spirv) {
         final IntBuffer words = spirv.slice().order(ByteOrder.nativeOrder()).asIntBuffer();
-        if (words.limit() < HEADER_WORDS || words.get(0) != Spv.SpvMagicNumber) throw new IllegalArgumentException("not a SPIR-V module");
+        if (words.limit() < SpirvWords.HEADER_WORDS || words.get(0) != Spv.SpvMagicNumber) throw new IllegalArgumentException("not a SPIR-V module");
         final Module module = new Module(words);
         final IntArrayList marks = module.walk();
         if (marks.isEmpty()) return spirv;
@@ -87,11 +87,11 @@ public final class PrecisePositionChain {
         private void index() {
             final int end = words.limit();
             Function current = null;
-            int off = HEADER_WORDS;
+            int off = SpirvWords.HEADER_WORDS;
             while (off < end) {
                 final int word0 = words.get(off);
-                final int op = word0 & Spv.SpvOpCodeMask;
-                final int len = word0 >>> Spv.SpvWordCountShift;
+                final int op = SpirvWords.opcode(word0);
+                final int len = SpirvWords.length(word0);
                 if (len == 0 || off + len > end) throw new IllegalArgumentException("malformed SPIR-V instruction at word " + off);
                 if (insertAt < 0 && !isPreamble(op)) insertAt = off;
                 switch (op) {
@@ -160,7 +160,7 @@ public final class PrecisePositionChain {
                 final int off = chains.getInt(i);
                 final int result = words.get(off + 2);
                 final int base = words.get(off + 3);
-                final int len = words.get(off) >>> Spv.SpvWordCountShift;
+                final int len = SpirvWords.length(words.get(off));
                 if (len > 4 && isPositionBlock(base) && isConstant(words.get(off + 4), positionMember)) position = join(position, result);
                 else union(result, base);
             }
@@ -172,7 +172,7 @@ public final class PrecisePositionChain {
                 final int off = calls.getInt(i);
                 final Function callee = functions.get(words.get(off + 3));
                 if (callee == null) continue;
-                final int args = (words.get(off) >>> Spv.SpvWordCountShift) - 4;
+                final int args = SpirvWords.length(words.get(off)) - 4;
                 final int n = Math.min(args, callee.params.size());
                 for (int k = 0; k < n; k++) union(words.get(off + 4 + k), callee.params.getInt(k));
             }
@@ -194,8 +194,8 @@ public final class PrecisePositionChain {
                 seen.set(v);
                 final int off = def[v];
                 if (off < 0) continue;
-                final int op = words.get(off) & Spv.SpvOpCodeMask;
-                final int len = words.get(off) >>> Spv.SpvWordCountShift;
+                final int op = SpirvWords.opcode(words.get(off));
+                final int len = SpirvWords.length(words.get(off));
                 if (isFloatArithmetic(op)) {
                     if (!decorated.get(v)) marks.add(v);
                     pushRange(stack, off + 3, off + len);
@@ -267,7 +267,7 @@ public final class PrecisePositionChain {
         }
 
         private boolean definedAs(int id, int op) {
-            return id > 0 && id < bound && def[id] >= 0 && (words.get(def[id]) & Spv.SpvOpCodeMask) == op;
+            return id > 0 && id < bound && def[id] >= 0 && SpirvWords.opcode(words.get(def[id])) == op;
         }
 
         private int join(int rep, int id) {

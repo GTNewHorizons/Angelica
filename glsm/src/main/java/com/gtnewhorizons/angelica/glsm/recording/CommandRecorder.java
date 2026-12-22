@@ -388,6 +388,17 @@ public final class CommandRecorder {
         writeFloat(w);
     }
 
+    public void writeVertexAttribI(int index, boolean unsigned, int x, int y, int z, int w) {
+        ensureCapacity(28);
+        writeInt(GLCommand.VERTEX_ATTRIB_I);
+        writeInt(index);
+        writeInt(unsigned ? 1 : 0);
+        writeInt(x);
+        writeInt(y);
+        writeInt(z);
+        writeInt(w);
+    }
+
     public void writeClearColor(float r, float g, float b, float a) {
         ensureCapacity(20);
         writeInt(GLCommand.CLEAR_COLOR);
@@ -663,6 +674,92 @@ public final class CommandRecorder {
         for (int i = count; i < MAX_DRAW_BUFFERS; i++) {
             writeInt(0);
         }
+    }
+
+    public void writeIndexedCap(boolean enable, int cap, int index) {
+        ensureCapacity(12);
+        writeInt(enable ? GLCommand.ENABLEI : GLCommand.DISABLEI);
+        writeInt(cap);
+        writeInt(index);
+    }
+
+    public void writeBlendFuncSeparatei(int buf, int srcRgb, int dstRgb, int srcAlpha, int dstAlpha) {
+        ensureCapacity(24);
+        writeInt(GLCommand.BLEND_FUNC_SEPARATEI);
+        writeInt(buf);
+        writeInt(srcRgb);
+        writeInt(dstRgb);
+        writeInt(srcAlpha);
+        writeInt(dstAlpha);
+    }
+
+    public void writeBlendEquationSeparatei(int buf, int modeRgb, int modeAlpha) {
+        ensureCapacity(16);
+        writeInt(GLCommand.BLEND_EQUATION_SEPARATEI);
+        writeInt(buf);
+        writeInt(modeRgb);
+        writeInt(modeAlpha);
+    }
+
+    public void writeColorMaski(int buf, boolean r, boolean g, boolean b, boolean a) {
+        ensureCapacity(24);
+        writeInt(GLCommand.COLOR_MASKI);
+        writeInt(buf);
+        writeInt(r ? 1 : 0);
+        writeInt(g ? 1 : 0);
+        writeInt(b ? 1 : 0);
+        writeInt(a ? 1 : 0);
+    }
+
+    public void writeViewportIndexed(int index, float x, float y, float width, float height) {
+        ensureCapacity(24);
+        writeInt(GLCommand.VIEWPORT_INDEXED);
+        writeInt(index);
+        writeFloat(x);
+        writeFloat(y);
+        writeFloat(width);
+        writeFloat(height);
+    }
+
+    public void writeScissorIndexed(int index, int x, int y, int width, int height) {
+        ensureCapacity(24);
+        writeInt(GLCommand.SCISSOR_INDEXED);
+        writeInt(index);
+        writeInt(x);
+        writeInt(y);
+        writeInt(width);
+        writeInt(height);
+    }
+
+    public void writeDepthRangeIndexed(int index, double near, double far) {
+        ensureCapacity(24);
+        writeInt(GLCommand.DEPTH_RANGE_INDEXED);
+        writeInt(index);
+        writeDouble(near);
+        writeDouble(far);
+    }
+
+    public void writeIntCommand(int cmd, int value) {
+        ensureCapacity(8);
+        writeInt(cmd);
+        writeInt(value);
+    }
+
+    public void writeIntPairCommand(int cmd, int first, int second) {
+        ensureCapacity(12);
+        writeInt(cmd);
+        writeInt(first);
+        writeInt(second);
+    }
+
+    public void writePatchParameterfv(int pname, FloatBuffer values) {
+        ensureCapacity(28);
+        writeInt(GLCommand.PATCH_PARAMETERFV);
+        writeInt(pname);
+        final int count = Math.min(values.remaining(), 4);
+        writeInt(count);
+        final int pos = values.position();
+        for (int i = 0; i < 4; i++) writeFloat(i < count ? values.get(pos + i) : 0.0f);
     }
 
     // === Complex object reference ===

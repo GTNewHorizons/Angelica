@@ -7,6 +7,7 @@ import com.gtnewhorizons.angelica.glsm.GLSMBlend;
 import com.gtnewhorizons.angelica.glsm.GLSMBuffers;
 import com.gtnewhorizons.angelica.glsm.GLSMCurrentAttribs;
 import com.gtnewhorizons.angelica.glsm.GLSMDepthStencilAlpha;
+import com.gtnewhorizons.angelica.glsm.GLSMDraws;
 import com.gtnewhorizons.angelica.glsm.GLSMEnable;
 import com.gtnewhorizons.angelica.glsm.GLSMFog;
 import com.gtnewhorizons.angelica.glsm.GLSMFramebuffer;
@@ -16,6 +17,7 @@ import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
 import com.gtnewhorizons.angelica.glsm.GLSMRasterizer;
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
 import com.gtnewhorizons.angelica.glsm.GLSMVertexInput;
+import com.gtnewhorizons.angelica.glsm.GLStateManager;
 import com.gtnewhorizons.angelica.glsm.recording.commands.DisplayListCommand;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL15;
@@ -270,6 +272,15 @@ public final class CommandBufferExecutor {
                     GLSMCurrentAttribs.glVertexAttrib4f(memGetInt(ptr), memGetFloat(ptr + 4), memGetFloat(ptr + 8),
                         memGetFloat(ptr + 12), memGetFloat(ptr + 16));
                     ptr += 20;
+                }
+                case GLCommand.VERTEX_ATTRIB_I -> {
+                    final int index = memGetInt(ptr);
+                    if (memGetInt(ptr + 4) != 0) {
+                        GLSMCurrentAttribs.glVertexAttribI4ui(index, memGetInt(ptr + 8), memGetInt(ptr + 12), memGetInt(ptr + 16), memGetInt(ptr + 20));
+                    } else {
+                        GLSMCurrentAttribs.glVertexAttribI4i(index, memGetInt(ptr + 8), memGetInt(ptr + 12), memGetInt(ptr + 16), memGetInt(ptr + 20));
+                    }
+                    ptr += 24;
                 }
                 case GLCommand.POINT_SIZE -> {
                     GLSMRasterizer.glPointSize(memGetFloat(ptr));
@@ -532,6 +543,67 @@ public final class CommandBufferExecutor {
                     DRAW_BUFFERS_BUFFER.flip();
                     ptr += 4 * MAX_DRAW_BUFFERS;
                     GLSMFramebuffer.glDrawBuffers(DRAW_BUFFERS_BUFFER);
+                }
+                case GLCommand.ENABLEI -> {
+                    GLSMEnable.glEnablei(memGetInt(ptr), memGetInt(ptr + 4));
+                    ptr += 8;
+                }
+                case GLCommand.DISABLEI -> {
+                    GLSMEnable.glDisablei(memGetInt(ptr), memGetInt(ptr + 4));
+                    ptr += 8;
+                }
+                case GLCommand.BLEND_FUNC_SEPARATEI -> {
+                    GLSMBlend.glBlendFuncSeparatei(memGetInt(ptr), memGetInt(ptr + 4), memGetInt(ptr + 8), memGetInt(ptr + 12), memGetInt(ptr + 16));
+                    ptr += 20;
+                }
+                case GLCommand.BLEND_EQUATION_SEPARATEI -> {
+                    GLSMBlend.glBlendEquationSeparatei(memGetInt(ptr), memGetInt(ptr + 4), memGetInt(ptr + 8));
+                    ptr += 12;
+                }
+                case GLCommand.COLOR_MASKI -> {
+                    GLSMBlend.glColorMaski(memGetInt(ptr), memGetInt(ptr + 4) != 0, memGetInt(ptr + 8) != 0, memGetInt(ptr + 12) != 0, memGetInt(ptr + 16) != 0);
+                    ptr += 20;
+                }
+                case GLCommand.VIEWPORT_INDEXED -> {
+                    GLSMRasterizer.glViewportIndexedf(memGetInt(ptr), memGetFloat(ptr + 4), memGetFloat(ptr + 8), memGetFloat(ptr + 12), memGetFloat(ptr + 16));
+                    ptr += 20;
+                }
+                case GLCommand.SCISSOR_INDEXED -> {
+                    GLSMRasterizer.glScissorIndexed(memGetInt(ptr), memGetInt(ptr + 4), memGetInt(ptr + 8), memGetInt(ptr + 12), memGetInt(ptr + 16));
+                    ptr += 20;
+                }
+                case GLCommand.DEPTH_RANGE_INDEXED -> {
+                    GLSMDepthStencilAlpha.glDepthRangeIndexed(memGetInt(ptr), memGetDouble(ptr + 4), memGetDouble(ptr + 12));
+                    ptr += 20;
+                }
+                case GLCommand.PROVOKING_VERTEX -> {
+                    GLSMDraws.glProvokingVertex(memGetInt(ptr));
+                    ptr += 4;
+                }
+                case GLCommand.RECORDED_ERROR -> {
+                    GLStateManager.recordError(memGetInt(ptr));
+                    ptr += 4;
+                }
+                case GLCommand.CLIP_CONTROL -> {
+                    GLSMRasterizer.glClipControl(memGetInt(ptr), memGetInt(ptr + 4));
+                    ptr += 8;
+                }
+                case GLCommand.CLAMP_COLOR -> {
+                    GLSMBlend.glClampColor(memGetInt(ptr), memGetInt(ptr + 4));
+                    ptr += 8;
+                }
+                case GLCommand.PATCH_PARAMETERI -> {
+                    GLSMDraws.glPatchParameteri(memGetInt(ptr), memGetInt(ptr + 4));
+                    ptr += 8;
+                }
+                case GLCommand.PATCH_PARAMETERFV -> {
+                    final int pname = memGetInt(ptr);
+                    final int count = memGetInt(ptr + 4);
+                    PARAMS_BUFFER.clear();
+                    for (int i = 0; i < count; i++) PARAMS_BUFFER.put(memGetFloat(ptr + 8 + i * 4));
+                    PARAMS_BUFFER.flip();
+                    ptr += 24;
+                    GLSMDraws.glPatchParameterfv(pname, PARAMS_BUFFER);
                 }
                 case GLCommand.BIND_VBO -> {
                     GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, memGetInt(ptr));

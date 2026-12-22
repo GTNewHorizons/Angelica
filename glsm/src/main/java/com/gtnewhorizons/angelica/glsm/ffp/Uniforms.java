@@ -12,6 +12,7 @@ import com.gtnewhorizons.angelica.glsm.states.TextureUnitArray;
 import com.gtnewhorizons.angelica.glsm.states.ViewportState;
 import com.gtnewhorizons.angelica.glsm.streaming.UniformRingBuffer;
 import com.gtnewhorizons.angelica.glsm.texture.TextureInfoCache;
+import com.gtnewhorizons.angelica.glsm.texture.TextureTargets;
 import org.joml.Math;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
@@ -173,7 +174,7 @@ public class Uniforms {
             dirty = true;
         }
         if (glCtx.textureSupersamplingSamples > 1 && ffp.isTextureSupersampling()) {
-            final int gutter = TextureInfoCache.INSTANCE.getInfo(glCtx.textures.getTextureUnitBindings(0).getBinding()).getAtlasGutter();
+            final int gutter = TextureInfoCache.INSTANCE.getInfo(glCtx.textures.getTextureUnitBindings(0).getBindingAt(TextureTargets.TEXTURE_2D)).getAtlasGutter();
             if (gutter != atlasGutter) {
                 putFloat(FFPUniformBlock.ATLAS_GUTTER, gutter);
                 atlasGutter = gutter;

@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.sdlgpu.pipeline;
 
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.glsm.texture.TextureInfo;
 import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
 import com.gtnewhorizons.angelica.sdlgpu.frame.FrameManager;
@@ -82,7 +83,7 @@ public final class LogicOpEmulator {
     private void applyVariant(ContextState st, long key) {
         if (key == 0L) {
             final ShaderManager.ProgramObject prog = shaderManager.getProgram(st.boundProgram);
-            st.pipeline.fragmentShader = prog != null ? prog.sdlFragmentShader : 0L;
+            st.pipeline.fragmentShader = prog != null ? prog.sdl(ShaderType.FRAGMENT).sdlShader : 0L;
             st.activeLogicOpVariant = null;
         } else {
             final LogicOpVariant v = shaderManager.getOrBuildLogicOpVariant(st.boundProgram, key);

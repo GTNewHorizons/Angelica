@@ -79,7 +79,7 @@ public final class FFPTrace {
             sb.append(" progObj=null");
         } else {
             sb.append(" ffpUboBinding=").append(prog.externalUboBinding);
-            sb.append(" fragSamplers=").append(prog.fragmentSamplerNames);
+            sb.append(" fragSamplers=").append(prog.fragment.samplerNames);
             sb.append(" vsInputs=[");
             boolean firstName = true;
             for (int i = 0; i < prog.vertexInputName.length; i++) {
@@ -107,8 +107,8 @@ public final class FFPTrace {
         sb.append(" blend=").append(p.blendEnabledPerDrawBuffer[0])
             .append("/src=").append(p.srcColorFactors[0]).append("/dst=").append(p.dstColorFactors[0])
             .append("/srcA=").append(p.srcAlphaFactors[0]).append("/dstA=").append(p.dstAlphaFactors[0])
-            .append("/op=").append(p.colorBlendOp).append('/').append(p.alphaBlendOp);
-        sb.append(" colorMask=0x").append(Integer.toHexString(p.colorWriteMask));
+            .append("/op=").append(p.colorBlendOps[0]).append('/').append(p.alphaBlendOps[0]);
+        sb.append(" colorMask=0x").append(Integer.toHexString(p.colorWriteMasks[0]));
         sb.append(" primitiveType=").append(p.primitiveType);
 
         appendTextureUnit(st, 0);

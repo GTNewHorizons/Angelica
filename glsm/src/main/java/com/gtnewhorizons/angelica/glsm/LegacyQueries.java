@@ -6,6 +6,16 @@ import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL20;
+import org.lwjgl.opengl.GL21;
+import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.GL31;
+import org.lwjgl.opengl.GL32;
+import org.lwjgl.opengl.GL33;
+import org.lwjgl.opengl.GL40;
+import org.lwjgl.opengl.GL42;
+import org.lwjgl.opengl.GL43;
+import org.lwjgl.opengl.GL44;
+import org.lwjgl.opengl.GL45;
 
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
@@ -17,6 +27,7 @@ final class LegacyQueries {
     static final int INT = 2;
     static final int FLOAT = 3;
     static final int FLOATN = 4;
+    static final int INT64 = 5;
 
     private static final int COUNT_SHIFT = 3;
 
@@ -37,25 +48,26 @@ final class LegacyQueries {
                  GL11.GL_TEXTURE_GEN_Q, GL11.GL_LIGHT_MODEL_LOCAL_VIEWER, GL11.GL_LIGHT_MODEL_TWO_SIDE,
                  GL11.GL_VERTEX_ARRAY, GL11.GL_NORMAL_ARRAY, GL11.GL_COLOR_ARRAY, GL11.GL_TEXTURE_COORD_ARRAY,
                  GL11.GL_INDEX_ARRAY, GL11.GL_EDGE_FLAG_ARRAY, GL14.GL_SECONDARY_COLOR_ARRAY, GL14.GL_FOG_COORDINATE_ARRAY,
-                 GL11.GL_EDGE_FLAG, GL20.GL_POINT_SPRITE, GL20.GL_VERTEX_PROGRAM_TWO_SIDE -> BOOL;
-            case GL11.GL_ALPHA_TEST_FUNC, GL11.GL_LIST_BASE, GL11.GL_MATRIX_MODE, GL11.GL_SHADE_MODEL,
-                 GL11.GL_COLOR_MATERIAL_FACE, GL11.GL_COLOR_MATERIAL_PARAMETER, GL12.GL_LIGHT_MODEL_COLOR_CONTROL,
-                 GL11.GL_FOG_MODE, GL11.GL_LINE_STIPPLE_PATTERN, GL11.GL_LINE_STIPPLE_REPEAT, GL13.GL_CLIENT_ACTIVE_TEXTURE,
-                 GL20.GL_MAX_TEXTURE_COORDS, GL11.GL_RENDER_MODE, GL11.GL_FOG_HINT, GL11.GL_PERSPECTIVE_CORRECTION_HINT,
-                 GL11.GL_POINT_SMOOTH_HINT, GL14.GL_GENERATE_MIPMAP_HINT, GL11.GL_LINE_SMOOTH_HINT, GL11.GL_POLYGON_SMOOTH_HINT,
-                 GL13.GL_TEXTURE_COMPRESSION_HINT, GL20.GL_FRAGMENT_SHADER_DERIVATIVE_HINT, GL20.GL_POINT_SPRITE_COORD_ORIGIN,
-                 GL11.GL_VERTEX_ARRAY_SIZE, GL11.GL_VERTEX_ARRAY_TYPE, GL11.GL_VERTEX_ARRAY_STRIDE, GL15.GL_VERTEX_ARRAY_BUFFER_BINDING,
-                 GL11.GL_NORMAL_ARRAY_TYPE, GL11.GL_NORMAL_ARRAY_STRIDE, GL15.GL_NORMAL_ARRAY_BUFFER_BINDING,
-                 GL11.GL_COLOR_ARRAY_SIZE, GL11.GL_COLOR_ARRAY_TYPE, GL11.GL_COLOR_ARRAY_STRIDE, GL15.GL_COLOR_ARRAY_BUFFER_BINDING,
-                 GL11.GL_INDEX_ARRAY_TYPE, GL11.GL_INDEX_ARRAY_STRIDE, GL15.GL_INDEX_ARRAY_BUFFER_BINDING,
-                 GL11.GL_TEXTURE_COORD_ARRAY_SIZE, GL11.GL_TEXTURE_COORD_ARRAY_TYPE, GL11.GL_TEXTURE_COORD_ARRAY_STRIDE,
-                 GL15.GL_TEXTURE_COORD_ARRAY_BUFFER_BINDING, GL11.GL_EDGE_FLAG_ARRAY_STRIDE, GL15.GL_EDGE_FLAG_ARRAY_BUFFER_BINDING,
-                 GL14.GL_SECONDARY_COLOR_ARRAY_SIZE, GL14.GL_SECONDARY_COLOR_ARRAY_TYPE, GL14.GL_SECONDARY_COLOR_ARRAY_STRIDE,
-                 GL15.GL_SECONDARY_COLOR_ARRAY_BUFFER_BINDING, GL14.GL_FOG_COORDINATE_ARRAY_TYPE, GL14.GL_FOG_COORDINATE_ARRAY_STRIDE,
-                 GL15.GL_FOG_COORDINATE_ARRAY_BUFFER_BINDING -> INT;
+                 GL11.GL_EDGE_FLAG, GL20.GL_POINT_SPRITE, GL20.GL_VERTEX_PROGRAM_TWO_SIDE,
+                 GL11.GL_BLEND, GL11.GL_CULL_FACE, GL11.GL_DEPTH_TEST, GL11.GL_DEPTH_WRITEMASK, GL11.GL_DITHER, GL11.GL_COLOR_LOGIC_OP,
+                 GL11.GL_LINE_SMOOTH, GL13.GL_MULTISAMPLE, GL11.GL_POLYGON_OFFSET_POINT, GL11.GL_POLYGON_OFFSET_LINE, GL11.GL_POLYGON_OFFSET_FILL,
+                 GL11.GL_POLYGON_SMOOTH, GL13.GL_SAMPLE_ALPHA_TO_COVERAGE, GL13.GL_SAMPLE_ALPHA_TO_ONE, GL13.GL_SAMPLE_COVERAGE,
+                 GL30.GL_RASTERIZER_DISCARD, GL11.GL_SCISSOR_TEST, GL11.GL_STENCIL_TEST, GL32.GL_DEPTH_CLAMP, GL30.GL_FRAMEBUFFER_SRGB,
+                 GL32.GL_PROGRAM_POINT_SIZE, GL32.GL_TEXTURE_CUBE_MAP_SEAMLESS, GL40.GL_SAMPLE_SHADING, GL32.GL_SAMPLE_MASK,
+                 GL31.GL_PRIMITIVE_RESTART, GL43.GL_PRIMITIVE_RESTART_FIXED_INDEX, GL43.GL_DEBUG_OUTPUT, GL43.GL_DEBUG_OUTPUT_SYNCHRONOUS,
+                 GL13.GL_SAMPLE_COVERAGE_INVERT -> BOOL;
             case GL11.GL_FOG_DENSITY, GL11.GL_FOG_START, GL11.GL_FOG_END, GL14.GL_POINT_SIZE_MIN, GL14.GL_POINT_SIZE_MAX,
-                 GL14.GL_POINT_FADE_THRESHOLD_SIZE -> FLOAT;
-            case GL11.GL_ALPHA_TEST_REF -> FLOATN;
+                 GL14.GL_POINT_FADE_THRESHOLD_SIZE, GL11.GL_LINE_WIDTH, GL11.GL_POINT_SIZE, GL11.GL_POLYGON_OFFSET_FACTOR,
+                 GL11.GL_POLYGON_OFFSET_UNITS, GLSMQueries.GL_POLYGON_OFFSET_CLAMP, GL13.GL_SAMPLE_COVERAGE_VALUE,
+                 GL40.GL_MIN_SAMPLE_SHADING_VALUE -> FLOAT;
+            case GL11.GL_ALPHA_TEST_REF, GL11.GL_DEPTH_CLEAR_VALUE -> FLOATN;
+            case GL11.GL_VIEWPORT, GL11.GL_SCISSOR_BOX -> INT | 3 << COUNT_SHIFT;
+            case GL11.GL_POLYGON_MODE -> INT | 1 << COUNT_SHIFT;
+            case GL11.GL_COLOR_WRITEMASK -> BOOL | 3 << COUNT_SHIFT;
+            case GL11.GL_COLOR_CLEAR_VALUE, GL14.GL_BLEND_COLOR -> FLOATN | 3 << COUNT_SHIFT;
+            case GL11.GL_DEPTH_RANGE -> FLOATN | 1 << COUNT_SHIFT;
+            case GL40.GL_PATCH_DEFAULT_OUTER_LEVEL -> FLOAT | 3 << COUNT_SHIFT;
+            case GL40.GL_PATCH_DEFAULT_INNER_LEVEL -> FLOAT | 1 << COUNT_SHIFT;
             case GL14.GL_POINT_DISTANCE_ATTENUATION -> FLOAT | 2 << COUNT_SHIFT;
             case GL11.GL_CURRENT_TEXTURE_COORDS -> FLOAT | 3 << COUNT_SHIFT;
             case GL11.GL_MODELVIEW_MATRIX, GL11.GL_PROJECTION_MATRIX, GL11.GL_TEXTURE_MATRIX -> FLOATN | 15 << COUNT_SHIFT;
@@ -71,6 +83,14 @@ final class LegacyQueries {
 
     static int count(int desc) {
         return (desc >> COUNT_SHIFT) + 1;
+    }
+
+    static int counted(int count) {
+        return (count - 1) << COUNT_SHIFT;
+    }
+
+    static int doubleToInt(double value) {
+        return (int) (2147483647.0 * value);
     }
 
     static int floatToInt(float value) {
@@ -115,7 +135,6 @@ final class LegacyQueries {
         }
         return switch (type(desc)) {
             case BOOL -> GLSMQueries.glGetBoolean(glCtx, pname) ? 1.0f : 0.0f;
-            case INT -> (float) GLSMQueries.glGetInteger(glCtx, pname);
             default -> throw uncached(pname);
         };
     }
@@ -125,7 +144,6 @@ final class LegacyQueries {
             return fillScratch(glCtx, pname).get(0) != 0.0f;
         }
         return switch (type(desc)) {
-            case INT -> GLSMQueries.glGetInteger(glCtx, pname) != 0;
             case FLOAT, FLOATN -> GLSMQueries.glGetFloat(glCtx, pname) != 0.0f;
             default -> throw uncached(pname);
         };

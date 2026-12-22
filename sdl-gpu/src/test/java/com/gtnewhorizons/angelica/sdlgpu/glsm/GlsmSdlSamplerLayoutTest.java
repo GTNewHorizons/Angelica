@@ -191,7 +191,7 @@ class GlsmSdlSamplerLayoutTest {
             }
             """);
         vao = GLSMVertexInput.glGenVertexArrays();
-        final int slot = shaderManager().getProgram(program).fragmentImageNames.indexOf("img");
+        final int slot = shaderManager().getProgram(program).fragment.imageNames.indexOf("img");
         try (MovedSamplerProbe probe = new MovedSamplerProbe()) {
             assertEquals(Integer.toHexString(0xFF408000), Integer.toHexString(draw(1)), "the sampler and the image read the same texels");
             final long bound = SdlTestRig.contextState().lastFragStorageTex[slot];

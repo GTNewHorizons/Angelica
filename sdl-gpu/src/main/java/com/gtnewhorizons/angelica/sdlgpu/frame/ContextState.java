@@ -1,12 +1,15 @@
 package com.gtnewhorizons.angelica.sdlgpu.frame;
 
+import com.gtnewhorizons.angelica.glsm.backend.CopyRectClip;
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.glsm.GLContextState;
 import com.gtnewhorizons.angelica.glsm.texture.ProxyTexture;
+import com.gtnewhorizons.angelica.glsm.threading.ThreadRegistry;
 import com.gtnewhorizons.angelica.sdlgpu.SDLGPURenderBackend;
 import com.gtnewhorizons.angelica.sdlgpu.pipeline.PipelineCache;
 import com.gtnewhorizons.angelica.sdlgpu.resource.ColorSource;
 import com.gtnewhorizons.angelica.sdlgpu.resource.MappedRange;
-import com.gtnewhorizons.angelica.sdlgpu.resource.PackState;
+import com.gtnewhorizons.angelica.gpu.texture.PackState;
 import com.gtnewhorizons.angelica.sdlgpu.shader.LogicOpVariant;
 import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager;
 import com.gtnewhorizons.angelica.sdlgpu.shader.UniformStaging;
@@ -25,6 +28,7 @@ import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL31;
 import org.lwjgl.opengl.GL40;
 import org.lwjgl.opengl.GL43;
+import org.lwjgl.opengl.GL46;
 import org.lwjgl.sdl.SDL_FColor;
 import org.lwjgl.sdl.SDL_GPUBufferBinding;
 import org.lwjgl.sdl.SDL_GPUTextureSamplerBinding;
@@ -39,9 +43,7 @@ import java.util.Arrays;
 /**
  * Per-thread (per-GL-context) client state for {@link SDLGPURenderBackend}.
  */
-public final class ContextState {
-
-    public final Thread owner = Thread.currentThread();
+public final class ContextState extends ThreadRegistry.Owned {
 
     public static final int MAX_INDEXED_BUFFERS = 32;
     public static final int MAX_IMAGE_UNITS = 8;
@@ -49,6 +51,7 @@ public final class ContextState {
     public static final int MAX_STORAGE_BUFFERS_PER_STAGE = 8;
     public static final int MAX_COMPUTE_WRITE_BUFFERS = 8;
     public static final int MAX_VERTEX_ATTRIBS = 16;
+    private static final int SHADER_STAGES = ShaderType.values().length;
     public static final int MAX_COLOR_ATTACHMENTS = 8;
 
     public static final class PixelStoreState {
@@ -123,6 +126,7 @@ public final class ContextState {
     public long appliedLogicOpKey;
     public LogicOpVariant activeLogicOpVariant;
     public final int[] blitRect = new int[8];
+    public final CopyRectClip.Rect copyRect = new CopyRectClip.Rect();
     public final long[] logicOpScratch = new long[MAX_COLOR_ATTACHMENTS];
     public final int[] logicOpScratchFormat = new int[MAX_COLOR_ATTACHMENTS];
     public final int[] logicOpScratchWidth = new int[MAX_COLOR_ATTACHMENTS];
@@ -136,8 +140,6 @@ public final class ContextState {
     public int stencilRef;
     public float depthClearValue = 1.0f;
     public int stencilClearValue;
-    public boolean primitiveRestartEnabled;
-    public int primitiveRestartSentinel;
 
     public boolean viewportDirty = true;
     public boolean scissorDirty = true;
@@ -171,13 +173,10 @@ public final class ContextState {
     public int lastFlushedProgram = -1;
     public int lastFlushedPendingMutationGen = -1;
     public int lastFlushedImageBindGen = -1;
-    public long lastPushedCbVs;
-    public long lastPushedCbFs;
-    public int lastPushedProgramVs;
-    public int lastPushedProgramFs;
+    public final long[] lastPushedCb = new long[SHADER_STAGES];
+    public final int[] lastPushedProgram = new int[SHADER_STAGES];
     public int uboRangeGen;
-    public int lastPushedUboGenVs = -1;
-    public int lastPushedUboGenFs = -1;
+    public final int[] lastPushedUboGen = new int[SHADER_STAGES];
     public ShaderManager.ProgramObject boundProgramObj;
 
     private final Reference2ObjectOpenHashMap<ShaderManager.ProgramObject, UniformStaging> uniformStagingByProgram = new Reference2ObjectOpenHashMap<>();
@@ -262,6 +261,7 @@ public final class ContextState {
     public int boundArrayBuffer;
     public int boundIndirectBuffer;
     public int boundDispatchIndirectBuffer;
+    public int boundParameterBuffer;
     public int boundUniformBuffer;
     public int boundCopyReadBuffer;
     public int boundCopyWriteBuffer;
@@ -278,6 +278,7 @@ public final class ContextState {
             case GL30.GL_PIXEL_PACK_BUFFER -> boundPixelPackBuffer;
             case GL40.GL_DRAW_INDIRECT_BUFFER -> boundIndirectBuffer;
             case GL43.GL_DISPATCH_INDIRECT_BUFFER -> boundDispatchIndirectBuffer;
+            case GL46.GL_PARAMETER_BUFFER -> boundParameterBuffer;
             case GL31.GL_COPY_READ_BUFFER -> boundCopyReadBuffer;
             case GL31.GL_COPY_WRITE_BUFFER -> boundCopyWriteBuffer;
             case GL43.GL_SHADER_STORAGE_BUFFER -> boundSSBO;
@@ -407,10 +408,6 @@ public final class ContextState {
     public final VAOState defaultVaoState = new VAOState();
     public VAOState currentVao = defaultVaoState;
 
-    public long fanIndexBuffer;
-    public int fanIndexBufferCapacity;
-    public int fanIndexBufferOffset;
-
     public int[] eboSplitFirsts = new int[16];
     public int[] eboSplitCounts = new int[16];
 
@@ -431,6 +428,7 @@ public final class ContextState {
     public ByteBuffer ringChunkStaging;
 
     public ContextState() {
+        Arrays.fill(lastPushedUboGen, -1);
         vboBindingsAddr = MemoryUtil.nmemCalloc(MAX_VERTEX_ATTRIBS, SDL_GPUBufferBinding.SIZEOF);
         eboBinding = SDL_GPUBufferBinding.calloc();
         cachedViewport = SDL_GPUViewport.calloc();
@@ -475,12 +473,9 @@ public final class ContextState {
         lastFlushedProgram = -1;
         lastFlushedPendingMutationGen = -1;
         lastFlushedImageBindGen = -1;
-        lastPushedCbVs = 0;
-        lastPushedCbFs = 0;
-        lastPushedProgramVs = -1;
-        lastPushedProgramFs = -1;
-        lastPushedUboGenVs = -1;
-        lastPushedUboGenFs = -1;
+        Arrays.fill(lastPushedCb, 0L);
+        Arrays.fill(lastPushedProgram, -1);
+        Arrays.fill(lastPushedUboGen, -1);
         pipeline.markInputDirty();
         pipeline.markOutputDirty();
         pipeline.markShaderDirty();

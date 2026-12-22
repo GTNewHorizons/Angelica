@@ -13,7 +13,9 @@ import com.gtnewhorizons.angelica.glsm.GLSMFramebuffer;
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
 import com.gtnewhorizons.angelica.glsm.GLSMVertexInput;
 import com.gtnewhorizons.angelica.glsm.GLStateManager;
+import com.gtnewhorizons.angelica.glsm.backend.ScissorClamp;
 import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
 import com.gtnewhorizons.angelica.sdlgpu.frame.FrameManager;
 import com.gtnewhorizons.angelica.sdlgpu.frame.FrameManager.FrameState;
@@ -33,6 +35,7 @@ import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager;
 import com.gtnewhorizons.angelica.sdlgpu.shader.UniformStaging;
 import com.gtnewhorizons.angelica.spirv.util.MemoryAccess;
 import com.gtnewhorizons.angelica.spirv.transform.PerFrameBlockInjector;
+import com.gtnewhorizons.angelica.spirv.link.StageProgram;
 import com.gtnewhorizons.angelica.spirv.link.UniformMemberInfo;
 import com.gtnewhorizons.angelica.spirv.uniform.MatrixMarshal;
 import com.gtnewhorizons.angelica.spirv.uniform.Std140Writer;
@@ -67,8 +70,8 @@ public final class PipelineApplier {
     private final StorageBufferBinder storageBufferBinder;
     private final LogicOpEmulator logicOpEmulator;
 
-    private DrawDispatch.FanUploadSink deferredUploadSink;
-    public void setDeferredUploadSink(DrawDispatch.FanUploadSink sink) { this.deferredUploadSink = sink; }
+    private DrawDispatch.UploadSink deferredUploadSink;
+    public void setDeferredUploadSink(DrawDispatch.UploadSink sink) { this.deferredUploadSink = sink; }
     private final InstancedConstantBuffers instancedConstants;
     private boolean ringOverflowWarned;
 
@@ -653,12 +656,11 @@ public final class PipelineApplier {
 
     public void syncBufferTextureComponents(ContextState st) {
         final ShaderManager.ProgramObject prog = st.boundProgramObj;
-        if (prog == null || prog.vertexBufferTextureComponentSlots.length + prog.fragmentBufferTextureComponentSlots.length == 0) return;
+        if (prog == null || prog.allBufferTextureNames.isEmpty()) return;
         final UniformStaging us = st.uniformStaging(prog);
         if (us.bufferTextureComponentsGen == st.ssboBindGen) return;
         us.bufferTextureComponentsGen = st.ssboBindGen;
-        syncBufferTextureComponents(st, us, prog.vertexBufferTextureUnits, prog.vertexBufferTextureComponentSlots);
-        syncBufferTextureComponents(st, us, prog.fragmentBufferTextureUnits, prog.fragmentBufferTextureComponentSlots);
+        for (StageProgram stage : prog.stages) syncBufferTextureComponents(st, us, stage.bufferTextureUnits, prog.sdlStages[stage.type.ordinal()].bufferTextureComponentSlots);
     }
 
     private void syncBufferTextureComponents(ContextState st, UniformStaging us, int[] units, int[] slots) {
@@ -709,62 +711,45 @@ public final class PipelineApplier {
             return;
         }
         final UniformStaging us = st.uniformStaging(prog);
-        final boolean vsNeeds = us.vsUniformBuf != null && (us.vsUniformDirty || cb != st.lastPushedCbVs || program != st.lastPushedProgramVs);
-        final boolean fsNeeds = us.fsUniformBuf != null && (us.fsUniformDirty || cb != st.lastPushedCbFs || program != st.lastPushedProgramFs);
-        if (!vsNeeds && !fsNeeds) {
-            if (Tracy.ENABLED) frameManager.noteUniformPushSkipped();
-            return;
+        boolean pushed = false;
+        for (ShaderType type : ShaderManager.GRAPHICS_STAGES) {
+            final int i = type.ordinal();
+            final ByteBuffer buf = us.uniformBuf[i];
+            if (buf == null || !us.uniformDirty[i] && cb == st.lastPushedCb[i] && program == st.lastPushedProgram[i]) continue;
+            final int size = prog.stages[i].uboSize;
+            buf.position(0).limit(size);
+            if (type == ShaderType.VERTEX) SDL_PushGPUVertexUniformData(cb, 0, buf);
+            else SDL_PushGPUFragmentUniformData(cb, 0, buf);
+            us.uniformDirty[i] = false;
+            st.lastPushedCb[i] = cb;
+            st.lastPushedProgram[i] = program;
+            pushed = true;
+            if (Tracy.ENABLED) frameManager.noteUniformPushBytes(size);
         }
-        if (vsNeeds) {
-            us.vsUniformBuf.position(0).limit(prog.vertexUboSize);
-            SDL_PushGPUVertexUniformData(cb, 0, us.vsUniformBuf);
-            us.vsUniformDirty = false;
-            st.lastPushedCbVs = cb;
-            st.lastPushedProgramVs = program;
-            if (Tracy.ENABLED) frameManager.noteUniformPushBytes(prog.vertexUboSize);
-        }
-        if (fsNeeds) {
-            us.fsUniformBuf.position(0).limit(prog.fragmentUboSize);
-            SDL_PushGPUFragmentUniformData(cb, 0, us.fsUniformBuf);
-            us.fsUniformDirty = false;
-            st.lastPushedCbFs = cb;
-            st.lastPushedProgramFs = program;
-            if (Tracy.ENABLED) frameManager.noteUniformPushBytes(prog.fragmentUboSize);
-        }
+        if (!pushed && Tracy.ENABLED) frameManager.noteUniformPushSkipped();
     }
 
     private void pushExternalUboBlock(long cb, ContextState st, ShaderManager.ProgramObject prog, int program) {
         final int binding = prog.externalUboBinding;
         if (binding < 0 || binding >= ContextState.MAX_INDEXED_BUFFERS) return;
         final int gen = st.uboRangeGen;
-        final boolean vsNeeds = prog.vertexUboSize > 0 && (gen != st.lastPushedUboGenVs || cb != st.lastPushedCbVs || program != st.lastPushedProgramVs);
-        final boolean fsNeeds = prog.fragmentUboSize > 0 && (gen != st.lastPushedUboGenFs || cb != st.lastPushedCbFs || program != st.lastPushedProgramFs);
-        if (!vsNeeds && !fsNeeds) {
-            if (Tracy.ENABLED) frameManager.noteExternalUboPushSkipped();
-            return;
+        boolean needed = false;
+        for (ShaderType type : ShaderManager.GRAPHICS_STAGES) {
+            final int i = type.ordinal();
+            final int size = prog.stages[i].uboSize;
+            if (size <= 0 || gen == st.lastPushedUboGen[i] && cb == st.lastPushedCb[i] && program == st.lastPushedProgram[i]) continue;
+            needed = true;
+            final long addr = uboRangeAddress(st, binding, size);
+            if (addr == 0L) continue;
+            if (Tracy.ENABLED) frameManager.noteExternalUboPush();
+            if (type == ShaderType.VERTEX) nSDL_PushGPUVertexUniformData(cb, 0, addr, size);
+            else nSDL_PushGPUFragmentUniformData(cb, 0, addr, size);
+            st.lastPushedCb[i] = cb;
+            st.lastPushedProgram[i] = program;
+            st.lastPushedUboGen[i] = gen;
+            if (Tracy.ENABLED) frameManager.noteUniformPushBytes(size);
         }
-        if (vsNeeds) {
-            final long addr = uboRangeAddress(st, binding, prog.vertexUboSize);
-            if (addr != 0L) {
-                if (Tracy.ENABLED) frameManager.noteExternalUboPush();
-                nSDL_PushGPUVertexUniformData(cb, 0, addr, prog.vertexUboSize);
-                st.lastPushedCbVs = cb;
-                st.lastPushedProgramVs = program;
-                st.lastPushedUboGenVs = gen;
-                if (Tracy.ENABLED) frameManager.noteUniformPushBytes(prog.vertexUboSize);
-            }
-        }
-        if (fsNeeds) {
-            final long addr = uboRangeAddress(st, binding, prog.fragmentUboSize);
-            if (addr != 0L) {
-                if (Tracy.ENABLED) frameManager.noteExternalUboPush();
-                nSDL_PushGPUFragmentUniformData(cb, 0, addr, prog.fragmentUboSize);
-                st.lastPushedCbFs = cb;
-                st.lastPushedProgramFs = program;
-                st.lastPushedUboGenFs = gen;
-                if (Tracy.ENABLED) frameManager.noteUniformPushBytes(prog.fragmentUboSize);
-            }
-        }
+        if (!needed && Tracy.ENABLED) frameManager.noteExternalUboPushSkipped();
     }
 
     private long uboRangeAddress(ContextState st, int binding, int size) {
@@ -933,7 +918,7 @@ public final class PipelineApplier {
                 }
                 block.setHash(hashSlot, valueKey);
             }
-            writeMember(st, prog, blockFb, prog.blockSize[b], info, data, location, false);
+            writeMember(st, prog, blockFb, prog.blockSize[b], info, data, location, "block");
             block.dirty = true;
             if (VERIFY_PER_FRAME_BLOCK && b == PerFrameBlockInjector.BLOCK_PER_FRAME && block.flushedThisFrame) {
                 notePerFrameBlockDrift(prog, location);
@@ -985,7 +970,7 @@ public final class PipelineApplier {
             final FloatBuffer blockFb = block.staging(prog.blockSize[b]);
             final int hashSlot = block.hashSlot(prog.blockInfoBySlot[b][base].offset());
             if (hashSlot >= 0) block.setHash(hashSlot, storageHash);
-            writeMember(st, prog, blockFb, prog.blockSize[b], info, data, location, false);
+            writeMember(st, prog, blockFb, prog.blockSize[b], info, data, location, "block");
             block.dirty = true;
             if (VERIFY_PER_FRAME_BLOCK && b == PerFrameBlockInjector.BLOCK_PER_FRAME && block.flushedThisFrame) {
                 notePerFrameBlockDrift(prog, base);
@@ -996,15 +981,13 @@ public final class PipelineApplier {
     }
 
     private void writeStages(ContextState st, ShaderManager.ProgramObject prog, UniformStaging us, int location, float[] data) {
-        final UniformMemberInfo vs = prog.vsInfoBySlot[location];
-        if (vs != null && us.vsUniformFb != null) {
-            writeMember(st, prog, us.vsUniformFb, prog.vertexUboSize, vs, data, location, true);
-            us.vsUniformDirty = true;
-        }
-        final UniformMemberInfo fs = prog.fsInfoBySlot[location];
-        if (fs != null && us.fsUniformFb != null) {
-            writeMember(st, prog, us.fsUniformFb, prog.fragmentUboSize, fs, data, location, false);
-            us.fsUniformDirty = true;
+        for (StageProgram stage : prog.uniformStages) {
+            final UniformMemberInfo info = stage.infoBySlot[location];
+            final int i = stage.type.ordinal();
+            final FloatBuffer fb = us.uniformFb[i];
+            if (info == null || fb == null) continue;
+            writeMember(st, prog, fb, stage.uboSize, info, data, location, stage.type.name());
+            us.uniformDirty[i] = true;
         }
     }
 
@@ -1035,13 +1018,13 @@ public final class PipelineApplier {
         return floatsPerElement <= 0 ? 0 : data.length / floatsPerElement;
     }
 
-    private void writeMember(ContextState st, ShaderManager.ProgramObject prog, FloatBuffer ubo, int uboSize, UniformMemberInfo info, float[] data, int loc, boolean isVs) {
+    private void writeMember(ContextState st, ShaderManager.ProgramObject prog, FloatBuffer ubo, int uboSize, UniformMemberInfo info, float[] data, int loc, String stage) {
         final int count = Math.min(elementCount(info, data), info.arrayLen());
         if (count <= 0) return;
         final int dataBytes = count * info.vectorSize() * info.columns() * 4;
         final int avail = uboSize - info.offset();
         if (dataBytes > avail) {
-            throw new IllegalStateException("Uniform overflows UBO: prog=" + st.boundProgram + " loc=" + loc + " name='" + prog.locationToName.getOrDefault(loc, "?") + "' dataBytes=" + dataBytes + " availFromOffset=" + avail + " stage=" + (isVs ? "VS" : "FS"));
+            throw new IllegalStateException("Uniform overflows UBO: prog=" + st.boundProgram + " loc=" + loc + " name='" + prog.locationToName.getOrDefault(loc, "?") + "' dataBytes=" + dataBytes + " availFromOffset=" + avail + " stage=" + stage);
         }
         Std140Writer.write(ubo, info, data, count);
     }

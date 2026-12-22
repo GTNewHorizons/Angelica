@@ -23,15 +23,7 @@ public final class AttribSnapshot {
         if (WARN_ONCE.add(key)) GLStateManager.LOGGER.warn(fmt, args);
     }
 
-    public record AttribDesc(int location, int size, int type, boolean normalized, int stride, long offset, int sourceVboId, ByteBuffer readBuffer, long readBufferBaseOffset) {
-        public int effectiveStride() {
-            return stride != 0 ? stride : size * GLTypes.sizeBytes(type);
-        }
-
-        public int typeSizeBytes() {
-            return GLTypes.sizeBytes(type);
-        }
-    }
+    public record AttribDesc(int location, int size, int type, boolean normalized, boolean integer, int stride, long offset, int sourceVboId, ByteBuffer readBuffer, long readBufferBaseOffset) {}
 
     private final AttribDesc[] perLocation;
     private final List<ByteBuffer> allocatedBuffers;
@@ -81,29 +73,31 @@ public final class AttribSnapshot {
         final long lastVtx = (long) firstVertex + vertexCount - 1;
         for (int i = 0; i < VAOManager.MAX_ATTRIBS; i++) {
             final VAOManager.Attrib a = vaos.attrib(i);
-            if (a == null || !a.enabled || a.vboId == 0) continue;
-            final int stride = a.effectiveStride();
-            final long typeBytes = (long) a.size * GLTypes.sizeBytes(a.type);
-            final long start = a.offset + (long) firstVertex * stride;
-            final long end = a.offset + lastVtx * stride + typeBytes;
+            final int vboId = vaos.attribVBO(i);
+            if (a == null || !a.enabled || vboId == 0) continue;
+            final int stride = vaos.attribEffectiveStride(i);
+            final long typeBytes = GLTypes.vertexElementBytes(a.size, a.type);
+            final long offset = vaos.attribOffset(i);
+            final long start = offset + (long) firstVertex * stride;
+            final long end = offset + lastVtx * stride + typeBytes;
 
             if (vboRanges != null) {
-                long[] r = vboRanges.get(a.vboId);
+                long[] r = vboRanges.get(vboId);
                 if (r == null) {
-                    vboRanges.put(a.vboId, new long[] { start, end });
+                    vboRanges.put(vboId, new long[] { start, end });
                 } else {
                     if (start < r[0]) r[0] = start;
                     if (end > r[1]) r[1] = end;
                 }
-            } else if (rangeSoleVboId == 0 || rangeSoleVboId == a.vboId) {
-                rangeSoleVboId = a.vboId;
+            } else if (rangeSoleVboId == 0 || rangeSoleVboId == vboId) {
+                rangeSoleVboId = vboId;
                 if (start < rangeSoleStart) rangeSoleStart = start;
                 if (end > rangeSoleEnd) rangeSoleEnd = end;
             } else {
                 // Spill: second distinct vboId. Promote the accumulated range to the map.
                 vboRanges = new Int2ObjectOpenHashMap<>();
                 vboRanges.put(rangeSoleVboId, new long[] { rangeSoleStart, rangeSoleEnd });
-                vboRanges.put(a.vboId, new long[] { start, end });
+                vboRanges.put(vboId, new long[] { start, end });
             }
         }
 
@@ -118,14 +112,16 @@ public final class AttribSnapshot {
             for (int i = 0; i < VAOManager.MAX_ATTRIBS; i++) {
                 final VAOManager.Attrib a = vaos.attrib(i);
                 if (a == null || !a.enabled) continue;
+                final int vboId = vaos.attribVBO(i);
+                final ByteBuffer clientPointer = vaos.attribClientPointer(i);
 
-                if (a.vboId != 0) {
+                if (vboId != 0) {
                     ByteBuffer buf;
                     long readOffset;
                     if (vboBuffers != null) {
-                        buf = vboBuffers.get(a.vboId);
-                        readOffset = buf != null ? vboReadOffsets.get(a.vboId) : 0;
-                    } else if (readSoleVboId == a.vboId) {
+                        buf = vboBuffers.get(vboId);
+                        readOffset = buf != null ? vboReadOffsets.get(vboId) : 0;
+                    } else if (readSoleVboId == vboId) {
                         buf = readSoleBuf;
                         readOffset = readSoleOffset;
                     } else {
@@ -134,17 +130,17 @@ public final class AttribSnapshot {
                     }
 
                     if (buf == null) {
-                        GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, a.vboId);
+                        GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, vboId);
                         final int bufferSize = GLSMBuffers.glGetBufferParameteri(GL15.GL_ARRAY_BUFFER, GL15.GL_BUFFER_SIZE);
                         if (bufferSize <= 0) {
-                            warnOnce("vbo-orphaned", "[AttribSnapshot] GL_BUFFER_SIZE={} for VBO {} -- skipping capture", bufferSize, a.vboId);
+                            warnOnce("vbo-orphaned", "[AttribSnapshot] GL_BUFFER_SIZE={} for VBO {} -- skipping capture", bufferSize, vboId);
                             return null;
                         }
 
                         final long rStart;
                         final long rEnd;
                         if (vboRanges != null) {
-                            final long[] range = vboRanges.get(a.vboId);
+                            final long[] range = vboRanges.get(vboId);
                             rStart = range[0];
                             rEnd = range[1];
                         } else {
@@ -152,13 +148,13 @@ public final class AttribSnapshot {
                             rEnd = rangeSoleEnd;
                         }
                         if (rEnd > bufferSize) {
-                            warnOnce("vbo-overrun", "[AttribSnapshot] attrib range {}..{} exceeds VBO {} size {} -- skipping capture", rStart, rEnd, a.vboId, bufferSize);
+                            warnOnce("vbo-overrun", "[AttribSnapshot] attrib range {}..{} exceeds VBO {} size {} -- skipping capture", rStart, rEnd, vboId, bufferSize);
                             return null;
                         }
                         final long ro = Math.max(0, rStart);
                         final int rs = (int) (rEnd - ro);
                         if (rs <= 0) {
-                            warnOnce("vbo-empty-range", "[AttribSnapshot] empty attrib range {}..{} for VBO {} -- skipping capture", rStart, rEnd, a.vboId);
+                            warnOnce("vbo-empty-range", "[AttribSnapshot] empty attrib range {}..{} for VBO {} -- skipping capture", rStart, rEnd, vboId);
                             return null;
                         }
 
@@ -168,10 +164,10 @@ public final class AttribSnapshot {
                         readOffset = ro;
 
                         if (vboBuffers != null) {
-                            vboBuffers.put(a.vboId, buf);
-                            vboReadOffsets.put(a.vboId, ro);
+                            vboBuffers.put(vboId, buf);
+                            vboReadOffsets.put(vboId, ro);
                         } else if (readSoleVboId == 0) {
-                            readSoleVboId = a.vboId;
+                            readSoleVboId = vboId;
                             readSoleBuf = buf;
                             readSoleOffset = ro;
                         } else {
@@ -179,13 +175,13 @@ public final class AttribSnapshot {
                             vboReadOffsets = new Int2LongOpenHashMap();
                             vboBuffers.put(readSoleVboId, readSoleBuf);
                             vboReadOffsets.put(readSoleVboId, readSoleOffset);
-                            vboBuffers.put(a.vboId, buf);
-                            vboReadOffsets.put(a.vboId, ro);
+                            vboBuffers.put(vboId, buf);
+                            vboReadOffsets.put(vboId, ro);
                         }
                     }
-                    out[i] = new AttribDesc(i, a.size, a.type, a.normalized, a.stride, a.offset, a.vboId, buf, readOffset);
-                } else if (a.clientPointer != null) {
-                    out[i] = new AttribDesc(i, a.size, a.type, a.normalized, a.stride, a.clientPointer.position(), 0, a.clientPointer, 0L);
+                    out[i] = new AttribDesc(i, a.size, a.type, a.normalized, a.integer, vaos.attribEffectiveStride(i), vaos.attribOffset(i), vboId, buf, readOffset);
+                } else if (clientPointer != null) {
+                    out[i] = new AttribDesc(i, a.size, a.type, a.normalized, a.integer, vaos.attribEffectiveStride(i), clientPointer.position(), 0, clientPointer, 0L);
                 }
             }
             success = true;

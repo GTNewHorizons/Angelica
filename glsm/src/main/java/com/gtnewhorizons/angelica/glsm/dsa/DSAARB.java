@@ -1,7 +1,9 @@
 package com.gtnewhorizons.angelica.glsm.dsa;
 
+import com.gtnewhorizons.angelica.glsm.GLContextState;
 import com.gtnewhorizons.angelica.glsm.GLSMBuffers;
 import com.gtnewhorizons.angelica.glsm.GLSMFramebuffer;
+import com.gtnewhorizons.angelica.glsm.GLSMTextureLifetime;
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
 import com.gtnewhorizons.angelica.glsm.GLStateManager;
 import com.gtnewhorizons.angelica.glsm.texture.TextureInfoCache;
@@ -67,12 +69,12 @@ public class DSAARB extends DSAUnsupported {
 
     @Override
     public void readBuffer(int framebuffer, int buffer) {
-        RENDER_BACKEND.namedFramebufferReadBuffer(framebuffer, buffer);
+        GLSMFramebuffer.glNamedFramebufferReadBuffer(framebuffer, buffer);
     }
 
     @Override
     public void drawBuffers(int framebuffer, IntBuffer buffers) {
-        RENDER_BACKEND.namedFramebufferDrawBuffers(framebuffer, buffers);
+        GLSMFramebuffer.glNamedFramebufferDrawBuffers(framebuffer, buffers);
     }
 
     @Override
@@ -103,15 +105,17 @@ public class DSAARB extends DSAUnsupported {
 
     @Override
     public void bindTextureToUnit(int target, int unit, int texture) {
-        if(GLSMTextures.getBoundTextureForServerState(unit) == texture) return;
+        final int resolved = target != 0 ? target : texture != 0 ? GLSMTextureLifetime.targetOf(texture) : GL11.GL_TEXTURE_2D;
+        final var binding = GLSMTextures.getTextures().getTextureUnitBindings(unit);
+        if (GLStateManager.isCachingEnabled() && binding.getBinding(resolved) == texture && binding.getTarget() == resolved) return;
 
         if (texture == 0) {
-            super.bindTextureToUnit(target != 0 ? target : GL11.GL_TEXTURE_2D, unit, texture);
+            super.bindTextureToUnit(resolved, unit, texture);
         } else {
             RENDER_BACKEND.bindTextureUnit(unit, texture);
-            final var binding = GLSMTextures.getTextures().getTextureUnitBindings(unit);
             binding.beforeModify();
-            binding.setBinding(texture, target);
+            binding.setBinding(texture, resolved);
+            GLStateManager.ctx().generations[GLContextState.GEN_TEXTURE]++;
             GLSMTextures.trackMaxBoundTextureUnit(unit);
         }
     }

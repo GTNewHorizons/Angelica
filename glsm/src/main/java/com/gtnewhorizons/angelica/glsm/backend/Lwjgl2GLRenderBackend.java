@@ -43,6 +43,7 @@ import java.nio.ByteBuffer;
 import java.nio.DoubleBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
+import java.nio.LongBuffer;
 import java.nio.ShortBuffer;
 
 import static com.gtnewhorizon.gtnhlib.bytebuf.MemoryUtilities.memGetAddress;
@@ -55,6 +56,7 @@ import static org.taumc.celeritas.lwjgl.LWJGLServiceProvider.LWJGL;
  */
 public final class Lwjgl2GLRenderBackend extends RenderBackend {
     private ContextCapabilities caps;
+    private InstancedBaseVertexDraw instancedBaseVertexDraw;
     private IntBuffer intArrayBuffer = BufferUtils.createIntBuffer(16);
     private FloatBuffer floatArrayBuffer = BufferUtils.createFloatBuffer(16);
 
@@ -84,6 +86,9 @@ public final class Lwjgl2GLRenderBackend extends RenderBackend {
     public void init() {
         caps = GLContext.getCapabilities();
         activeDebugExtension = 0;
+        instancedBaseVertexDraw = caps.OpenGL42 || caps.GL_ARB_base_instance
+            ? GL42::glDrawElementsInstancedBaseVertexBaseInstance
+            : Lwjgl2GLRenderBackend::drawElementsInstancedBaseVertexWithoutBaseInstance;
     }
 
     @Override
@@ -143,6 +148,11 @@ public final class Lwjgl2GLRenderBackend extends RenderBackend {
     }
 
     @Override
+    public boolean supportsSeparateVertexFormat() {
+        return caps.OpenGL43 || caps.GL_ARB_vertex_attrib_binding;
+    }
+
+    @Override
     public void updateDisplayFromWorkerThread(boolean processMessages) {
         if (processMessages) pumpDisplayMessages();
         Display.update(false);
@@ -177,6 +187,61 @@ public final class Lwjgl2GLRenderBackend extends RenderBackend {
     @Override
     public void blendFuncSeparatei(int buf, int srcRGB, int dstRGB, int srcAlpha, int dstAlpha) {
         GL40.glBlendFuncSeparatei(buf, srcRGB, dstRGB, srcAlpha, dstAlpha);
+    }
+
+    @Override
+    public void blendEquationSeparatei(int buf, int modeRGB, int modeAlpha) {
+        GL40.glBlendEquationSeparatei(buf, modeRGB, modeAlpha);
+    }
+
+    @Override
+    public void colorMaski(int buf, boolean r, boolean g, boolean b, boolean a) {
+        GL30.glColorMaski(buf, r, g, b, a);
+    }
+
+    @Override
+    public void viewportIndexed(int index, float x, float y, float w, float h) {
+        GL41.glViewportIndexedf(index, x, y, w, h);
+    }
+
+    @Override
+    public void scissorIndexed(int index, int x, int y, int w, int h) {
+        GL41.glScissorIndexed(index, x, y, w, h);
+    }
+
+    @Override
+    public void depthRangeIndexed(int index, double near, double far) {
+        GL41.glDepthRangeIndexed(index, near, far);
+    }
+
+    @Override
+    public void clipControl(int origin, int depth) {
+        GL45.glClipControl(origin, depth);
+    }
+
+    @Override
+    public void sampleMaski(int maskNumber, int mask) {
+        GL32.glSampleMaski(maskNumber, mask);
+    }
+
+    @Override
+    public void minSampleShading(float value) {
+        GL40.glMinSampleShading(value);
+    }
+
+    @Override
+    public void patchParameteri(int pname, int value) {
+        GL40.glPatchParameteri(pname, value);
+    }
+
+    @Override
+    public void patchParameterfv(int pname, FloatBuffer values) {
+        GL40.glPatchParameter(pname, values);
+    }
+
+    @Override
+    public void clampColor(int target, int clamp) {
+        GL30.glClampColor(target, clamp);
     }
 
     @Override
@@ -389,6 +454,16 @@ public final class Lwjgl2GLRenderBackend extends RenderBackend {
         for (int i = 0; i < drawcount; i++) {
             GL32.glDrawElementsBaseVertex(mode, memGetInt(pCount + 4L * i), type, memGetAddress(pIndices + (long) i * POINTER_SIZE), memGetInt(pBaseVertex + 4L * i));
         }
+    }
+
+    @Override
+    protected void issueDrawElementsInstancedBaseVertexBaseInstance(int mode, int count, int type, long indices, int primcount, int basevertex, int baseinstance) {
+        instancedBaseVertexDraw.draw(mode, count, type, indices, primcount, basevertex, baseinstance);
+    }
+
+    private static void drawElementsInstancedBaseVertexWithoutBaseInstance(int mode, int count, int type, long indices, int primcount, int basevertex, int baseinstance) {
+        if (baseinstance != 0) throw new UnsupportedOperationException("A nonzero base instance needs GL 4.2 or ARB_base_instance");
+        GL32.glDrawElementsInstancedBaseVertex(mode, count, type, indices, primcount, basevertex);
     }
 
     @Override
@@ -1020,6 +1095,16 @@ public final class Lwjgl2GLRenderBackend extends RenderBackend {
     }
 
     @Override
+    public void vertexAttribI4i(int index, int v0, int v1, int v2, int v3) {
+        GL30.glVertexAttribI4i(index, v0, v1, v2, v3);
+    }
+
+    @Override
+    public void vertexAttribI4ui(int index, int v0, int v1, int v2, int v3) {
+        GL30.glVertexAttribI4ui(index, v0, v1, v2, v3);
+    }
+
+    @Override
     public int genBuffers() {
         return GL15.glGenBuffers();
     }
@@ -1068,6 +1153,31 @@ public final class Lwjgl2GLRenderBackend extends RenderBackend {
     @Override
     public int getIntegerIndexed(int pname, int index) {
         return GL30.glGetInteger(pname, index);
+    }
+
+    private final FloatBuffer indexedFloat = BufferUtils.createFloatBuffer(16);
+    private final DoubleBuffer indexedDouble = BufferUtils.createDoubleBuffer(16);
+    private final LongBuffer indexedLong = BufferUtils.createLongBuffer(16);
+
+    @Override
+    public float getFloatIndexed(int pname, int index) {
+        indexedFloat.clear();
+        GL41.glGetFloat(pname, index, indexedFloat);
+        return indexedFloat.get(0);
+    }
+
+    @Override
+    public double getDoubleIndexed(int pname, int index) {
+        indexedDouble.clear();
+        GL41.glGetDouble(pname, index, indexedDouble);
+        return indexedDouble.get(0);
+    }
+
+    @Override
+    public long getInteger64Indexed(int pname, int index) {
+        indexedLong.clear();
+        GL32.glGetInteger64(pname, index, indexedLong);
+        return indexedLong.get(0);
     }
 
     @Override
@@ -1297,6 +1407,53 @@ public final class Lwjgl2GLRenderBackend extends RenderBackend {
     }
 
     @Override
+    public void vertexBindingDivisor(int bindingindex, int divisor) {
+        GL43.glVertexBindingDivisor(bindingindex, divisor);
+    }
+
+    private final IntBuffer vertexAttribInt = BufferUtils.createIntBuffer(4);
+    private final ByteBuffer vertexAttribPointer = BufferUtils.createByteBuffer(8);
+
+    @Override
+    public int getVertexAttribi(int index, int pname) {
+        vertexAttribInt.clear();
+        GL20.glGetVertexAttrib(index, pname, vertexAttribInt);
+        return vertexAttribInt.get(0);
+    }
+
+    @Override
+    public void getVertexAttribiv(int index, int pname, IntBuffer params) {
+        GL20.glGetVertexAttrib(index, pname, params);
+    }
+
+    @Override
+    public void getVertexAttribfv(int index, int pname, FloatBuffer params) {
+        GL20.glGetVertexAttrib(index, pname, params);
+    }
+
+    @Override
+    public void getVertexAttribdv(int index, int pname, DoubleBuffer params) {
+        GL20.glGetVertexAttrib(index, pname, params);
+    }
+
+    @Override
+    public void getVertexAttribIiv(int index, int pname, IntBuffer params) {
+        GL30.glGetVertexAttribI(index, pname, params);
+    }
+
+    @Override
+    public void getVertexAttribIuiv(int index, int pname, IntBuffer params) {
+        GL30.glGetVertexAttribIu(index, pname, params);
+    }
+
+    @Override
+    public long getVertexAttribPointer(int index, int pname) {
+        vertexAttribPointer.putLong(0, 0L);
+        GL20.glGetVertexAttribPointer(index, pname, vertexAttribPointer);
+        return vertexAttribPointer.getLong(0);
+    }
+
+    @Override
     public int createTextures(int target) {
         return ARBDirectStateAccess.glCreateTextures(target);
     }
@@ -1435,6 +1592,11 @@ public final class Lwjgl2GLRenderBackend extends RenderBackend {
     @Override
     public int getInteger(int pname) {
         return GL11.glGetInteger(pname);
+    }
+
+    @Override
+    public long getInteger64(int pname) {
+        return GL32.glGetInteger64(pname);
     }
 
     @Override
@@ -1618,6 +1780,11 @@ public final class Lwjgl2GLRenderBackend extends RenderBackend {
     @Override
     public boolean supportsDebugOutput() {
         return caps.OpenGL43 || caps.GL_KHR_debug || caps.GL_ARB_debug_output || caps.GL_AMD_debug_output;
+    }
+
+    @Override
+    public boolean supportsDebugGroups() {
+        return caps.OpenGL43 || caps.GL_KHR_debug;
     }
 
     @Override

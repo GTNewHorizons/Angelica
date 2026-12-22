@@ -1,6 +1,7 @@
 package com.gtnewhorizons.angelica.sdlgpu.shader;
 
 import com.gtnewhorizons.angelica.glsm.shader.GlslVulkanPreprocess;
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.spirv.reflect.StageReflection;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.PointerBuffer;
@@ -133,7 +134,7 @@ class ReadOnlyStorageTextureDescriptorTest {
         final ByteBuffer spirv = compileRewritten();
         try {
             ShaderManager.remapSpirvForSDLGPU(spirv, GL20.GL_FRAGMENT_SHADER);
-            final StageReflection refl = ShaderManager.reflectStage(spirv, false);
+            final StageReflection refl = ShaderManager.reflectStage(spirv, ShaderType.FRAGMENT);
 
             assertEquals(1, refl.counts().numSamplers(), "only gtexture consumes a sampler slot");
             assertEquals(1, refl.counts().numStorageTextures(), "voxel_img must be handed to SDL as a storage texture");

@@ -5,6 +5,7 @@ import it.unimi.dsi.fastutil.ints.Int2IntMap;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import com.gtnewhorizons.angelica.glsm.stacks.AlphaStateStack;
+import com.gtnewhorizons.angelica.glsm.stacks.ArrayStateStack;
 import com.gtnewhorizons.angelica.glsm.stacks.BlendStateStack;
 import com.gtnewhorizons.angelica.glsm.stacks.BooleanStateStack;
 import com.gtnewhorizons.angelica.glsm.stacks.Color4Stack;
@@ -14,6 +15,7 @@ import com.gtnewhorizons.angelica.glsm.stacks.CowDispatch;
 import com.gtnewhorizons.angelica.glsm.stacks.CowStateStack;
 import com.gtnewhorizons.angelica.glsm.stacks.DepthStateStack;
 import com.gtnewhorizons.angelica.glsm.stacks.FogStateStack;
+import com.gtnewhorizons.angelica.glsm.stacks.DrawBuffersStack;
 import com.gtnewhorizons.angelica.glsm.stacks.IntegerStateStack;
 import com.gtnewhorizons.angelica.glsm.stacks.LightModelStateStack;
 import com.gtnewhorizons.angelica.glsm.stacks.LightStateStack;
@@ -22,6 +24,7 @@ import com.gtnewhorizons.angelica.glsm.stacks.MaterialStateStack;
 import com.gtnewhorizons.angelica.glsm.stacks.MatrixModeStack;
 import com.gtnewhorizons.angelica.glsm.stacks.PointStateStack;
 import com.gtnewhorizons.angelica.glsm.stacks.PolygonStateStack;
+import com.gtnewhorizons.angelica.glsm.stacks.ReadBufferStack;
 import com.gtnewhorizons.angelica.glsm.stacks.RetainedState;
 import com.gtnewhorizons.angelica.glsm.stacks.ScissorStateStack;
 import com.gtnewhorizons.angelica.glsm.stacks.StackIdAllocator;
@@ -29,12 +32,15 @@ import com.gtnewhorizons.angelica.glsm.stacks.StencilStateStack;
 import com.gtnewhorizons.angelica.glsm.stacks.ViewPortStateStack;
 import com.gtnewhorizons.angelica.glsm.states.AlphaState;
 import com.gtnewhorizons.angelica.glsm.states.BlendState;
+import com.gtnewhorizons.angelica.glsm.states.BooleanState;
 import com.gtnewhorizons.angelica.glsm.states.ClipPlaneState;
 import com.gtnewhorizons.angelica.glsm.states.Color4;
+import com.gtnewhorizons.angelica.glsm.states.FramebufferState;
 import com.gtnewhorizons.angelica.glsm.states.PixelStoreState;
 import com.gtnewhorizons.angelica.glsm.states.ImageUnitArray;
 import com.gtnewhorizons.angelica.glsm.states.SamplerUnitArray;
 import com.gtnewhorizons.angelica.glsm.states.TextureUnitArray;
+import com.gtnewhorizons.angelica.glsm.backend.convert.PrimitiveConverter;
 import com.gtnewhorizons.angelica.glsm.ffp.InstancedAttribs;
 import com.gtnewhorizons.angelica.glsm.ffp.Instancing;
 import com.gtnewhorizons.angelica.glsm.ffp.ShaderManager;
@@ -51,10 +57,18 @@ import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.GL31;
+import org.lwjgl.opengl.GL32;
+import org.lwjgl.opengl.GL40;
+import org.lwjgl.opengl.GL43;
+import org.lwjgl.opengl.GL45;
 
+import java.nio.CharBuffer;
 import java.nio.DoubleBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
+import java.nio.charset.CharsetDecoder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -78,6 +92,73 @@ public class GLContextState {
 
     public int programGeneration;
     public int drawFramebufferGeneration;
+
+    public static final int GEN_BLEND = 0;
+    public static final int GEN_DEPTH = 1;
+    public static final int GEN_STENCIL = 2;
+    public static final int GEN_RASTER = 3;
+    public static final int GEN_VIEWPORT = 4;
+    public static final int GEN_COLOR_MASK = 5;
+    public static final int GEN_LOGIC_OP = 6;
+    public static final int GEN_VERTEX_INPUT = 7;
+    public static final int GEN_TEXTURE = 8;
+    public static final int GEN_BUFFER = 9;
+    public static final int GEN_FRAMEBUFFER = 10;
+    public static final int GEN_SHADER = 11;
+    public static final int GEN_COUNT = 12;
+    public static final int GEN_ALL = (1 << GEN_COUNT) - 1;
+
+    public final int[] generations = new int[GEN_COUNT];
+    private final int[] savedGenerations = new int[GLStateManager.MAX_ATTRIB_STACK_DEPTH * GEN_COUNT];
+    int[] genMaskById;
+
+    public void bumpGenerations(int mask) {
+        for (int bits = mask; bits != 0; bits &= bits - 1) generations[Integer.numberOfTrailingZeros(bits)]++;
+    }
+
+    void saveGenerations(int depth) {
+        System.arraycopy(generations, 0, savedGenerations, depth * GEN_COUNT, GEN_COUNT);
+    }
+
+    void bumpMovedGenerations(int depth, int mask) {
+        final int base = depth * GEN_COUNT;
+        for (int bits = mask; bits != 0; bits &= bits - 1) {
+            final int group = Integer.numberOfTrailingZeros(bits);
+            if (generations[group] != savedGenerations[base + group]) generations[group]++;
+        }
+    }
+
+    int generationMask(long[] members) {
+        int mask = 0;
+        for (int word = 0; word < members.length; word++) {
+            for (long bits = members[word]; bits != 0; bits &= bits - 1) {
+                final int id = (word << 6) + Long.numberOfTrailingZeros(bits);
+                if (id < genMaskById.length) mask |= genMaskById[id];
+            }
+        }
+        return mask;
+    }
+
+    public int effectiveProgram;
+
+    public void setEffectiveProgram(int program) {
+        if (effectiveProgram == program) return;
+        bindEffectiveProgram(program, false, ProvokingVertexEmulation.hasFlatFragmentInputs(program));
+    }
+
+    public void setEffectiveFfpProgram(int program, boolean flatFragmentInputs) {
+        if (effectiveProgram == program) return;
+        bindEffectiveProgram(program, true, flatFragmentInputs);
+    }
+
+    private void bindEffectiveProgram(int program, boolean ffp, boolean flatFragmentInputs) {
+        effectiveProgram = program;
+        generations[GEN_SHADER]++;
+        effectiveProgramFfp = ffp;
+        effectiveProgramFlat = flatFragmentInputs;
+        ProvokingVertexEmulation.update(this);
+    }
+
     public boolean poppingAttributes;
     // modelview matrix changes (any: translation, rotation, scale)
     public int mvGeneration;
@@ -111,7 +192,6 @@ public class GLContextState {
     public boolean dirtyEntityIdsAttrib = true;
     public boolean unit23TexCoordSetDuringDraw = false;
     public int maxBoundTextureUnit = 0;
-    public long bufferTextureUnits;
     public int maxBoundImageUnit = 0;
     public final StateSet[] attribSets = new StateSet[GLStateManager.MAX_ATTRIB_STACK_DEPTH];
     public RetainedState retainedOwner;
@@ -162,7 +242,10 @@ public class GLContextState {
     public final BooleanStateStack colorSumState = track(new BooleanStateStack(GL14.GL_COLOR_SUM, false, true));
     public final Color4Stack clearColor = member(new Color4Stack(StackIdAllocator.nextId(), new Color4(0.0F, 0.0F, 0.0F, 0.0F)).restoreBit(StateSet.R_CLEAR_COLOR));
     public final ColorMaskStack colorMask = member(new ColorMaskStack(StackIdAllocator.nextId()));
-    public final IntegerStateStack drawBuffer = member(new IntegerStateStack(GLSMFramebuffer.DEFAULT_DRAW_BUFFER, StackIdAllocator.nextId()).restoreBit(StateSet.R_DRAW_BUFFER));
+    public final FramebufferState defaultFramebufferState = new FramebufferState(GLSMFramebuffer.DEFAULT_DRAW_BUFFER, GLSMFramebuffer.DEFAULT_DRAW_BUFFER);
+    public final Int2ObjectOpenHashMap<FramebufferState> framebufferStates = new Int2ObjectOpenHashMap<>();
+    public final DrawBuffersStack drawBuffer = member(new DrawBuffersStack(StackIdAllocator.nextId(), StateSet.R_DRAW_BUFFER, defaultFramebufferState));
+    public final ReadBufferStack readBuffer = member(new ReadBufferStack(StackIdAllocator.nextId(), StateSet.R_READ_BUFFER, defaultFramebufferState));
     public final IntegerStateStack logicOpMode = member(new IntegerStateStack(GL11.GL_COPY, StackIdAllocator.nextId()).restoreBit(StateSet.R_LOGIC_OP));
     public final BooleanStateStack cullState = track(new BooleanStateStack(GL11.GL_CULL_FACE));
     public final AlphaState restoredAlphaScratch = new AlphaState();
@@ -219,6 +302,13 @@ public class GLContextState {
     public final ClipPlaneState clipPlaneState = new ClipPlaneState();
     public final FloatBuffer queryScratch = BufferUtils.createFloatBuffer(16);
     public final DoubleBuffer queryScratchDouble = BufferUtils.createDoubleBuffer(16);
+    public final double[] indexedQueryScratch = new double[4];
+    public final IntBuffer integer64Scratch = BufferUtils.createIntBuffer(16);
+    public final IntBuffer drawBuffersScratch = BufferUtils.createIntBuffer(GLStateManager.MAX_DRAW_BUFFERS);
+    public final FloatBuffer patchScratch = BufferUtils.createFloatBuffer(4);
+    public final FloatBuffer viewportScratch = BufferUtils.createFloatBuffer(GLStateManager.MAX_VIEWPORTS * 4);
+    public final IntBuffer scissorScratch = BufferUtils.createIntBuffer(GLStateManager.MAX_VIEWPORTS * 4);
+    public final DoubleBuffer depthRangeScratch = BufferUtils.createDoubleBuffer(GLStateManager.MAX_VIEWPORTS * 2);
     public final MatrixModeStack matrixMode = member(new MatrixModeStack(StackIdAllocator.nextId()));
     public final Matrix4fStack modelViewMatrix = new Matrix4fStack(GLStateManager.MAX_MODELVIEW_STACK_DEPTH);
     public final Matrix4fStack projectionMatrix = new Matrix4fStack(GLStateManager.MAX_PROJECTION_STACK_DEPTH);
@@ -232,6 +322,52 @@ public class GLContextState {
     public final MaterialStateStack backMaterial = member(new MaterialStateStack(GL11.GL_BACK, StackIdAllocator.nextId()));
     public final ViewPortStateStack viewportState = member(new ViewPortStateStack(StackIdAllocator.nextId()));
     public final ScissorStateStack scissorState = member(new ScissorStateStack(StackIdAllocator.nextId()));
+    public final ArrayStateStack bufferBlendEnables = member(ArrayStateStack.indexed(StackIdAllocator.nextId(), GLStateManager.MAX_DRAW_BUFFERS, StateSet.R_BUFFER_BLEND));
+    public final ArrayStateStack bufferBlendFuncs = member(ArrayStateStack.indexed(StackIdAllocator.nextId(), GLStateManager.MAX_DRAW_BUFFERS * 4, StateSet.R_BUFFER_BLEND));
+    public final ArrayStateStack bufferBlendEquations = member(ArrayStateStack.indexed(StackIdAllocator.nextId(), GLStateManager.MAX_DRAW_BUFFERS * 2, StateSet.R_BUFFER_BLEND));
+    public final ArrayStateStack bufferColorMasks = member(ArrayStateStack.indexed(StackIdAllocator.nextId(), GLStateManager.MAX_DRAW_BUFFERS, StateSet.R_BUFFER_BLEND));
+    public final ArrayStateStack viewportFloats = member(ArrayStateStack.plain(StackIdAllocator.nextId(), 4, StateSet.R_VIEWPORT_ARRAY));
+    public final ArrayStateStack viewportRects = member(ArrayStateStack.indexed(StackIdAllocator.nextId(), GLStateManager.MAX_VIEWPORTS * 4, StateSet.R_VIEWPORT_ARRAY));
+    public final ArrayStateStack depthRanges = member(ArrayStateStack.indexed(StackIdAllocator.nextId(), GLStateManager.MAX_VIEWPORTS * 2, StateSet.R_VIEWPORT_ARRAY));
+    public final ArrayStateStack scissorRects = member(ArrayStateStack.indexed(StackIdAllocator.nextId(), GLStateManager.MAX_VIEWPORTS * 4, StateSet.R_SCISSOR_ARRAY));
+    public final ArrayStateStack scissorEnables = member(ArrayStateStack.indexed(StackIdAllocator.nextId(), GLStateManager.MAX_VIEWPORTS, StateSet.R_SCISSOR_ARRAY));
+    public final ArrayStateStack clipControl = member(ArrayStateStack.plain(StackIdAllocator.nextId(), 2, StateSet.R_CLIP_CONTROL));
+    public final ArrayStateStack sampleCoverage = member(ArrayStateStack.plain(StackIdAllocator.nextId(), 2, StateSet.R_SAMPLE_COVERAGE));
+    public static final int GENERIC_CURRENT_VALUE_SLOTS = VAOManager.MAX_ATTRIBS * 4;
+    public static final int GENERIC_CURRENT_SLOTS = GENERIC_CURRENT_VALUE_SLOTS + VAOManager.MAX_ATTRIBS;
+    public final ArrayStateStack genericCurrent = member(ArrayStateStack.plain(StackIdAllocator.nextId(), GENERIC_CURRENT_SLOTS, StateSet.R_GENERIC_CURRENT));
+    public final IntegerStateStack clampReadColor = member(new IntegerStateStack(GL30.GL_FIXED_ONLY, StackIdAllocator.nextId()).restoreBit(StateSet.R_CLAMP_COLOR));
+    public final BooleanStateStack depthClampState = track(new BooleanStateStack(GL32.GL_DEPTH_CLAMP));
+    public final BooleanStateStack framebufferSrgbState = track(new BooleanStateStack(GL30.GL_FRAMEBUFFER_SRGB));
+    public final BooleanStateStack programPointSizeState = track(new BooleanStateStack(GL32.GL_PROGRAM_POINT_SIZE));
+    public final BooleanState cubeMapSeamlessState = new BooleanState(GL32.GL_TEXTURE_CUBE_MAP_SEAMLESS);
+    public final BooleanState sampleShadingState = new BooleanState(GL40.GL_SAMPLE_SHADING);
+    public final BooleanState sampleMaskState = new BooleanState(GL32.GL_SAMPLE_MASK);
+    public final BooleanState primitiveRestartState = new RestartCap(GL31.GL_PRIMITIVE_RESTART);
+    public final BooleanState primitiveRestartFixedIndexState = new RestartCap(GL43.GL_PRIMITIVE_RESTART_FIXED_INDEX);
+    public final BooleanState debugOutputState = new BooleanState(GL43.GL_DEBUG_OUTPUT);
+    public final BooleanState debugOutputSynchronousState = new BooleanState(GL43.GL_DEBUG_OUTPUT_SYNCHRONOUS);
+    public int primitiveRestartIndex;
+    private final int[] restartIndexBySize = new int[GLTypes.INDEX_TYPE_SLOTS];
+    private int restartActiveMask;
+    public int provokingVertex = GL32.GL_LAST_VERTEX_CONVENTION;
+    boolean effectiveProgramFfp;
+    boolean effectiveProgramFlat;
+    int seenLinkEpoch;
+    boolean provokingConversion;
+    int provokingIn = GL32.GL_LAST_VERTEX_CONVENTION;
+    int provokingOut = GL32.GL_LAST_VERTEX_CONVENTION;
+    final ConvertedDraws.Scratch convertedDraws = new ConvertedDraws.Scratch();
+    public static final int ALL_SAMPLES_MASK = ~0;
+    public int sampleMaskValue = ALL_SAMPLES_MASK;
+    public float minSampleShadingValue;
+    public int patchVertices = 3;
+    public final float[] patchDefaultOuterLevel = {1.0f, 1.0f, 1.0f, 1.0f};
+    public final float[] patchDefaultInnerLevel = {1.0f, 1.0f};
+    public int boundRenderbuffer;
+    public int debugGroupDepth;
+    public CharBuffer debugMessageChars;
+    public final CharsetDecoder debugMessageDecoder = StandardCharsets.UTF_8.newDecoder();
     public int activeProgram = 0;
     public final IntegerStateStack programStack = member(new IntegerStateStack(0, StackIdAllocator.nextId()));
     public int listBase = 0;
@@ -239,11 +375,19 @@ public class GLContextState {
     public int boundVAO;
     public int boundPixelUnpackBuffer;
     public int boundPixelPackBuffer;
+    int suspendedPixelUnpackBuffer;
+    int suspendedPixelPackBuffer;
     public int boundCopyReadBuffer;
     public int boundCopyWriteBuffer;
     public final Int2IntMap boundOtherBuffers = new Int2IntOpenHashMap();
     public final int[] uniformBufferBindings = new int[GLStateManager.INDEXED_BUFFER_SLOTS];
     public final int[] storageBufferBindings = new int[GLStateManager.INDEXED_BUFFER_SLOTS];
+    public final int[] atomicCounterBufferBindings = new int[GLStateManager.INDEXED_BUFFER_SLOTS];
+    public final int[] transformFeedbackBufferBindings = new int[GLStateManager.INDEXED_BUFFER_SLOTS];
+    public final long[] uniformBufferRanges = new long[GLStateManager.INDEXED_BUFFER_SLOTS * 2];
+    public final long[] storageBufferRanges = new long[GLStateManager.INDEXED_BUFFER_SLOTS * 2];
+    public final long[] atomicCounterBufferRanges = new long[GLStateManager.INDEXED_BUFFER_SLOTS * 2];
+    public final long[] transformFeedbackBufferRanges = new long[GLStateManager.INDEXED_BUFFER_SLOTS * 2];
     public PixelStoreState pixelUnpackState = PixelStoreState.DEFAULT;
     public PixelStoreState pixelPackState = PixelStoreState.DEFAULT;
     public final int[] clientAttribSavedMask = new int[GLSMAttribStack.CLIENT_ATTRIB_STACK_DEPTH];
@@ -252,7 +396,10 @@ public class GLContextState {
     public final int[] clientAttribSavedUnpackBuffer = new int[GLSMAttribStack.CLIENT_ATTRIB_STACK_DEPTH];
     public final int[] clientAttribSavedPackBuffer = new int[GLSMAttribStack.CLIENT_ATTRIB_STACK_DEPTH];
     public final VAOManager.ClientArrays[] clientAttribSavedArrays = new VAOManager.ClientArrays[GLSMAttribStack.CLIENT_ATTRIB_STACK_DEPTH];
+    public final int[] clientAttribSavedRestart = new int[GLSMAttribStack.CLIENT_ATTRIB_STACK_DEPTH];
+    public final int[] clientAttribSavedRestartIndex = new int[GLSMAttribStack.CLIENT_ATTRIB_STACK_DEPTH];
     public int clientAttribStackPointer = 0;
+    public int errorValue = GL11.GL_NO_ERROR;
     public int restoreChangedMask;
     public long restoreUnitChangedMask;
     public final BlendState vanillaBlendBefore = new BlendState();
@@ -263,7 +410,7 @@ public class GLContextState {
     public final Int2ObjectOpenHashMap<int[]> framebufferTextures = new Int2ObjectOpenHashMap<>();
     public int texGenGeneration;
     public int defaultVAO;
-    public final VAOManager vaos = new VAOManager();
+    public final VAOManager vaos = new VAOManager(generations);
     public final StreamingVaos streamingVaos = new StreamingVaos();
     public int fontVao;
     public boolean lockBindCallback;
@@ -291,8 +438,24 @@ public class GLContextState {
     public final IntBuffer shaderBuf = BufferUtils.createIntBuffer(8);
     public final FloatBuffer projectionMatrixBuffer = BufferUtils.createFloatBuffer(16);
     public final ShaderManager ffp = new ShaderManager();
+    public final int[] genericCurrentIssued = new int[GENERIC_CURRENT_SLOTS];
+
+    public void resetGenericCurrent() {
+        for (int i = 0; i < GENERIC_CURRENT_SLOTS; i++) genericCurrent.setInt(i, genericCurrentDefault(i));
+    }
+
+    private static int genericCurrentDefault(int slot) {
+        return slot < GENERIC_CURRENT_VALUE_SLOTS && (slot & 3) == 3 ? GENERIC_CURRENT_ONE : 0;
+    }
+
+    static final int GENERIC_CURRENT_ONE = Float.floatToRawIntBits(1.0f);
 
     GLContextState() {
+        resetGenericCurrent();
+        for (int i = 0; i < GENERIC_CURRENT_SLOTS; i++) genericCurrentIssued[i] = genericCurrentDefault(i);
+        clipControl.setInt(0, GL20.GL_LOWER_LEFT);
+        clipControl.setInt(1, GL45.GL_NEGATIVE_ONE_TO_ONE);
+        sampleCoverage.setFloat(0, 1.0f);
         allStacksBuilder.addAll(textures.idStacks());
         for (int i = 0; i < lightStates.length; i++) {
             lightStates[i] = track(new BooleanStateStack(GL11.GL_LIGHT0 + i, false, true));
@@ -327,7 +490,73 @@ public class GLContextState {
             kindById[id] = CowDispatch.kindOf(s);
         }
 
+        genMaskById = new int[capacity];
+        group(GEN_BLEND, blendState, blendMode, bufferBlendFuncs, bufferBlendEquations);
+        group(GEN_COLOR_MASK, colorMask, bufferColorMasks);
+        group(GEN_DEPTH, depthState, depthTest, depthClampState, depthRanges);
+        group(GEN_VIEWPORT, viewportFloats, viewportRects, scissorState, scissorTest, scissorRects);
+        group(GEN_STENCIL, stencilState, stencilTest);
+        group(GEN_RASTER, polygonState, cullState, polygonOffsetPointState, polygonOffsetLineState, polygonOffsetFillState,
+            lineState, pointState, programPointSizeState, rasterizerDiscard, clipControl, sampleCoverage, multisampleState,
+            sampleAlphaToCoverageState, sampleAlphaToOneState, sampleCoverageState, ditherState, lineSmoothState, polygonSmoothState);
+        group(GEN_LOGIC_OP, logicOpMode, colorLogicOpState);
+        for (int i = 0; i < GLStateManager.MAX_ACTIVE_TEXTURE_UNITS; i++) group(GEN_TEXTURE, textures.getTextureUnitBindings(i));
+        group(GEN_FRAMEBUFFER, drawBuffer, readBuffer, framebufferSrgbState);
+        genMaskById[viewportState.stackId()] = 1 << GEN_VIEWPORT | 1 << GEN_DEPTH;
+        // No trackGeneration: index 0 is stored in blendMode/scissorTest, which already bump.
+        genMaskById[bufferBlendEnables.stackId()] = 1 << GEN_BLEND;
+        genMaskById[scissorEnables.stackId()] = 1 << GEN_VIEWPORT;
+        sampleShadingState.trackGeneration(generations, GEN_RASTER);
+        sampleMaskState.trackGeneration(generations, GEN_RASTER);
+        primitiveRestartState.trackGeneration(generations, GEN_RASTER);
+        primitiveRestartFixedIndexState.trackGeneration(generations, GEN_RASTER);
+        cubeMapSeamlessState.trackGeneration(generations, GEN_TEXTURE);
+
         modifiedIds = new int[GLStateManager.MAX_ATTRIB_STACK_DEPTH][allStacks.length];
         modifiedCount = new int[GLStateManager.MAX_ATTRIB_STACK_DEPTH];
+    }
+
+    void updatePrimitiveRestart() {
+        final boolean fixed = primitiveRestartFixedIndexState.isEnabled();
+        final boolean on = fixed || primitiveRestartState.isEnabled();
+        int active = 0;
+        for (int slot = 0; slot < GLTypes.INDEX_TYPE_SLOTS; slot++) {
+            final int type = GLTypes.indexTypeOfSlot(slot);
+            final int index = PrimitiveConverter.restartIndex(fixed, primitiveRestartIndex, type);
+            restartIndexBySize[slot] = index;
+            if (on && PrimitiveConverter.restartReachable(index, type)) active |= 1 << slot;
+        }
+        restartActiveMask = active;
+    }
+
+    public boolean restartEnabled() {
+        return restartActiveMask != 0;
+    }
+
+    public boolean restartActive(int indexType) {
+        return (restartActiveMask & (1 << GLTypes.indexTypeSlot(indexType))) != 0;
+    }
+
+    public int restartIndex(int indexType) {
+        return restartIndexBySize[GLTypes.indexTypeSlot(indexType)];
+    }
+
+    private final class RestartCap extends BooleanState {
+        RestartCap(int glCap) {
+            super(glCap);
+        }
+
+        @Override
+        protected void onEnabledChanged() {
+            updatePrimitiveRestart();
+        }
+    }
+
+    private void group(int group, CowStateStack<?>... stacks) {
+        for (final CowStateStack<?> s : stacks) {
+            genMaskById[s.stackId()] = 1 << group;
+            if (s instanceof BooleanState b) b.trackGeneration(generations, group);
+            else if (s instanceof ArrayStateStack a) a.trackGeneration(generations, group);
+        }
     }
 }

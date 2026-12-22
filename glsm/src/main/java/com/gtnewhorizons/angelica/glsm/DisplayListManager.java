@@ -653,6 +653,77 @@ public class DisplayListManager {
         transformCallback.explicitMatrixMode = false;
     }
 
+    public static void recordIndexedCap(boolean enable, int cap, int index) {
+        drawBarrier();
+        currentRecorder.writeIndexedCap(enable, cap, index);
+    }
+
+    public static void recordBlendFuncSeparatei(int buf, int srcRgb, int dstRgb, int srcAlpha, int dstAlpha) {
+        drawBarrier();
+        currentRecorder.writeBlendFuncSeparatei(buf, srcRgb, dstRgb, srcAlpha, dstAlpha);
+    }
+
+    public static void recordBlendEquationSeparatei(int buf, int modeRgb, int modeAlpha) {
+        drawBarrier();
+        currentRecorder.writeBlendEquationSeparatei(buf, modeRgb, modeAlpha);
+    }
+
+    public static void recordColorMaski(int buf, boolean r, boolean g, boolean b, boolean a) {
+        drawBarrier();
+        currentRecorder.writeColorMaski(buf, r, g, b, a);
+    }
+
+    public static void recordViewportIndexed(int index, float x, float y, float width, float height) {
+        drawBarrier();
+        currentRecorder.writeViewportIndexed(index, x, y, width, height);
+    }
+
+    public static void recordScissorIndexed(int index, int x, int y, int width, int height) {
+        drawBarrier();
+        currentRecorder.writeScissorIndexed(index, x, y, width, height);
+    }
+
+    public static void recordDepthRangeIndexed(int index, double near, double far) {
+        drawBarrier();
+        currentRecorder.writeDepthRangeIndexed(index, near, far);
+    }
+
+    public static void recordCompileError(int error) {
+        drawBarrier();
+        currentRecorder.writeIntCommand(GLCommand.RECORDED_ERROR, error);
+        if (glListMode == GL11.GL_COMPILE_AND_EXECUTE) GLStateManager.recordError(error);
+    }
+
+    public static void recordProvokingVertex(int mode) {
+        drawBarrier();
+        currentRecorder.writeIntCommand(GLCommand.PROVOKING_VERTEX, mode);
+    }
+
+    public static void recordClipControl(int origin, int depth) {
+        drawBarrier();
+        currentRecorder.writeIntPairCommand(GLCommand.CLIP_CONTROL, origin, depth);
+    }
+
+    public static void recordClampColor(int target, int clamp) {
+        drawBarrier();
+        currentRecorder.writeIntPairCommand(GLCommand.CLAMP_COLOR, target, clamp);
+    }
+
+    public static void recordVertexAttribI(int index, boolean unsigned, int x, int y, int z, int w) {
+        drawBarrier();
+        currentRecorder.writeVertexAttribI(index, unsigned, x, y, z, w);
+    }
+
+    public static void recordPatchParameteri(int pname, int value) {
+        drawBarrier();
+        currentRecorder.writeIntPairCommand(GLCommand.PATCH_PARAMETERI, pname, value);
+    }
+
+    public static void recordPatchParameterfv(int pname, FloatBuffer values) {
+        drawBarrier();
+        currentRecorder.writePatchParameterfv(pname, values);
+    }
+
     public static void recordDrawBuffer(int mode) {
         drawBarrier();
         currentRecorder.writeDrawBuffer(mode);
@@ -962,6 +1033,7 @@ public class DisplayListManager {
             throw new IllegalStateException("glEndList on " + Thread.currentThread().getName() + " while " + recorder.getName() + " is compiling a display list");
         }
         if (glListMode == 0) {
+            GLStateManager.recordError(GL11.GL_INVALID_OPERATION);
             GLStateManager.warnOnce("endlist-outside", "glEndList called outside of a display list!");
             return;
         }

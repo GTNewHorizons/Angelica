@@ -54,10 +54,10 @@ public final class VertexAttribs {
         }
     }
 
-    public void warnDivisorClamp(int program, int attribIndex, int divisor) {
-        final long key = Hashing.packHiLo(program, attribIndex);
+    public void warnDivisorClamp(String call, int program, int index, int divisor) {
+        final long key = Hashing.packHiLo(program, index);
         if (warnedDivisorKeys.add(key)) {
-            LOG.warn("vertexAttribDivisor(prog={}, index={}, divisor={}): clamped to 1; SDL has no step>1.", program, attribIndex, divisor);
+            LOG.warn("{}(prog={}, index={}, divisor={}): clamped to 1; SDL has no step>1.", call, program, index, divisor);
         }
     }
 }

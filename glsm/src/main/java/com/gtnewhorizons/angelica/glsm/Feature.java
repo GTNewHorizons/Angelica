@@ -67,7 +67,7 @@ public class Feature {
      * Used by both GL_ENABLE_BIT and GL_TEXTURE_BIT.
      */
     private static void addTextureGenStates(Set<IStateStack<?>> collection) {
-        for(int i = 0 ; i < GLStateManager.MAX_TEXTURE_UNITS; i++) {
+        for(int i = 0 ; i < GLStateManager.MAX_TEXTURE_COORDS; i++) {
             collection.add(GLSMTextures.getTextures().getTexGenSStates(i));
             collection.add(GLSMTextures.getTextures().getTexGenTStates(i));
             collection.add(GLSMTextures.getTextures().getTexGenRStates(i));
@@ -77,6 +77,7 @@ public class Feature {
 
     static {
         final Int2ObjectMap<Set<IStateStack<?>>> attribToFeatures = new Int2ObjectOpenHashMap<>();
+        final GLContextState glCtx = GLStateManager.ctx();
 
         attribToFeatures.put(GL11.GL_COLOR_BUFFER_BIT, ImmutableSet.of(
               GLSMDepthStencilAlpha.getAlphaTest()
@@ -90,6 +91,12 @@ public class Feature {
             , GLSMBlend.getLogicOpMode()
             , GLSMBlend.getColorMask()
             , GLSMBlend.getClearColor()
+            , glCtx.bufferBlendEnables
+            , glCtx.bufferBlendFuncs
+            , glCtx.bufferBlendEquations
+            , glCtx.bufferColorMasks
+            , glCtx.clampReadColor
+            , glCtx.framebufferSrgbState
         ));
         attribToFeatures.put(GL11.GL_CURRENT_BIT, ImmutableSet.of(
               GLSMCurrentAttribs.getColor()
@@ -97,6 +104,7 @@ public class Feature {
             , ShaderManager.getNormalStack()    // Current normal vector
             , ShaderManager.getTexCoordStack()  // Current texture coordinates
             , GLSMRasterizer.getEdgeFlagState()
+            , glCtx.genericCurrent
             // Current color index
             // Current raster position
             // GL_CURRENT_RASTER_POSITION_VALID flag
@@ -169,6 +177,11 @@ public class Feature {
             , GLSMRasterizer.getSampleCoverageState()
             , GLSMRasterizer.getScissorTest()
             , GLSMDepthStencilAlpha.getStencilTest()
+            , glCtx.bufferBlendEnables
+            , glCtx.scissorEnables
+            , glCtx.depthClampState
+            , glCtx.framebufferSrgbState
+            , glCtx.programPointSizeState
         ));
 
         // Enable bits for the user-definable clipping planes
@@ -177,7 +190,7 @@ public class Feature {
         }
 
         // GL_TEXTURE_1D, GL_TEXTURE_2D, GL_TEXTURE_3D flags
-        for(int i = 0 ; i < GLStateManager.MAX_TEXTURE_UNITS; i++) {
+        for(int i = 0 ; i < GLStateManager.MAX_TEXTURE_COORDS; i++) {
             enableBits.add(GLSMTextures.getTextures().getTexture1DStates(i));
             enableBits.add(GLSMTextures.getTextures().getTextureUnitStates(i));
             enableBits.add(GLSMTextures.getTextures().getTexture3DStates(i));
@@ -268,10 +281,10 @@ public class Feature {
             , GLSMRasterizer.getSampleAlphaToCoverageState()
             , GLSMRasterizer.getSampleAlphaToOneState()
             , GLSMRasterizer.getSampleCoverageState()
-            // GL_SAMPLE_COVERAGE_VALUE value
-            // GL_SAMPLE_COVERAGE_INVERT value
+            , glCtx.sampleCoverage
         ));
         attribToFeatures.put(GL11.GL_PIXEL_MODE_BIT, ImmutableSet.of(
+              glCtx.readBuffer
             // GL_RED_BIAS and GL_RED_SCALE settings
             // GL_GREEN_BIAS and GL_GREEN_SCALE values
             // GL_BLUE_BIAS and GL_BLUE_SCALE
@@ -280,7 +293,6 @@ public class Feature {
             // GL_INDEX_OFFSET and GL_INDEX_SHIFT values
             // GL_MAP_COLOR and GL_MAP_STENCIL flags
             // GL_ZOOM_X and GL_ZOOM_Y factors
-            // GL_READ_BUFFER setting
         ));
         attribToFeatures.put(GL11.GL_POINT_BIT, ImmutableSet.of(
               GLSMRasterizer.getPointSmoothState()
@@ -302,6 +314,8 @@ public class Feature {
         attribToFeatures.put(GL11.GL_SCISSOR_BIT, ImmutableSet.of(
               GLSMRasterizer.getScissorTest()
             , GLSMRasterizer.getScissorState()
+            , glCtx.scissorRects
+            , glCtx.scissorEnables
         ));
         attribToFeatures.put(GL11.GL_STENCIL_BUFFER_BIT, ImmutableSet.of(
               GLSMDepthStencilAlpha.getStencilTest()
@@ -323,9 +337,10 @@ public class Feature {
                 // Current texture bindings (for example, GL_TEXTURE_BINDING_2D) - Below
         ));
 
-        // Current Texture Bindings - GL_TEXTURE_BINDING_2D + per-unit TexEnvState
-        for(int i = 0 ; i < GLStateManager.MAX_TEXTURE_UNITS; i++) {
+        for(int i = 0 ; i < GLStateManager.MAX_ACTIVE_TEXTURE_UNITS; i++) {
             textureAttribs.add(GLSMTextures.getTextures().getTextureUnitBindings(i));
+        }
+        for(int i = 0 ; i < GLStateManager.MAX_TEXTURE_COORDS; i++) {
             textureAttribs.add(GLSMTextures.getTextures().getTexEnvState(i));
             textureAttribs.add(GLSMTextures.getTextures().getTexture1DStates(i));
             textureAttribs.add(GLSMTextures.getTextures().getTextureUnitStates(i));
@@ -344,14 +359,18 @@ public class Feature {
               GLSMMatrices.getMatrixMode()
             , GLSMLighting.getNormalizeState()
             , GLSMLighting.getRescaleNormalState()
+            , glCtx.clipControl
+            , glCtx.depthClampState
         ));
         for(int i = 0; i < GLSMRasterizer.getClipPlaneStates().length; i++) {
             transformAttribs.add(GLSMRasterizer.getClipPlaneStates()[i]);
         }
         attribToFeatures.put(GL11.GL_TRANSFORM_BIT, transformAttribs);
         attribToFeatures.put(GL11.GL_VIEWPORT_BIT, ImmutableSet.of(
-
-            GLSMRasterizer.getViewportState()
+              GLSMRasterizer.getViewportState()
+            , glCtx.viewportFloats
+            , glCtx.viewportRects
+            , glCtx.depthRanges
         ));
 
         for (Int2ObjectMap.Entry<Set<IStateStack<?>>> entry : attribToFeatures.int2ObjectEntrySet()) {

@@ -16,6 +16,7 @@ import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.GL31;
 import org.lwjgl.opengl.GL33;
 
 import java.nio.FloatBuffer;
@@ -135,6 +136,23 @@ public class GLSM_ClientArrays_GLTest {
             GLSMTextures.glClientActiveTexture(GL13.GL_TEXTURE0);
             GLSMVertexInput.glDisableClientState(GL11.GL_VERTEX_ARRAY);
             GLSMVertexInput.glDisableClientState(GL11.GL_COLOR_ARRAY);
+        }
+    }
+
+    @Test
+    void popAfterDeletingTheSavedVertexArrayLeavesRestartAlone() {
+        try {
+            GLSMAttribStack.glPushClientAttrib(GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
+            GLSMVertexInput.glDeleteVertexArrays(vao);
+            GLSMEnable.glEnable(GL31.GL_PRIMITIVE_RESTART);
+            GLSMDraws.glPrimitiveRestartIndex(5);
+            GLSMAttribStack.glPopClientAttrib();
+            assertTrue(GL11.glIsEnabled(GL31.GL_PRIMITIVE_RESTART));
+            assertEquals(5, GL11.glGetInteger(GL31.GL_PRIMITIVE_RESTART_INDEX));
+        } finally {
+            drainClientAttribStack();
+            GLSMEnable.glDisable(GL31.GL_PRIMITIVE_RESTART);
+            GLSMDraws.glPrimitiveRestartIndex(0);
         }
     }
 

@@ -13,6 +13,8 @@ public class BooleanState implements ISettableState<BooleanState> {
 
     @Getter protected boolean enabled;
     protected boolean stateUnknown;
+    private int[] generations;
+    private int generationGroup;
 
     public BooleanState(int glCap) {
         this(glCap, false);
@@ -36,6 +38,15 @@ public class BooleanState implements ISettableState<BooleanState> {
         }
     }
 
+    public void trackGeneration(int[] generations, int group) {
+        this.generations = generations;
+        generationGroup = group;
+    }
+
+    private void bumpGeneration() {
+        if (generations != null) generations[generationGroup]++;
+    }
+
     public void setUnknownState() {
         stateUnknown = true;
     }
@@ -52,6 +63,7 @@ public class BooleanState implements ISettableState<BooleanState> {
         final boolean bypass = !GLStateManager.isCachingEnabled();
         if (stateUnknown || bypass || enabled != this.enabled || (this.glCap == GL11.GL_BLEND && GLStateManager.vendorIsAMD() && GLSMAttribStack.isPoppingAttributes())) {
             GLStateManager.beforeUncapturedCapabilityChange(glCap);
+            if (stateUnknown || enabled != this.enabled) bumpGeneration();
             stateUnknown = false;
             this.enabled = enabled;
             onEnabledChanged();
@@ -63,6 +75,13 @@ public class BooleanState implements ISettableState<BooleanState> {
                 }
             }
         }
+    }
+
+    public void storeEnabled(boolean enabled) {
+        if (stateUnknown || enabled != this.enabled) bumpGeneration();
+        stateUnknown = false;
+        this.enabled = enabled;
+        onEnabledChanged();
     }
 
     protected void onEnabledChanged() {}

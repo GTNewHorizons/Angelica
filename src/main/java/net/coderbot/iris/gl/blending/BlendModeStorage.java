@@ -25,7 +25,6 @@ public class BlendModeStorage {
     private static final boolean[] bufferOverrideIsDisable = new boolean[MAX_DRAW_BUFFERS];
     private static final BlendState[] bufferOverrideStates = new BlendState[MAX_DRAW_BUFFERS];
     private static int bufferOverrideCount;
-    private static boolean bufferOverridesDirty;
 
     static {
         for (int i = 0; i < MAX_DRAW_BUFFERS; i++) {
@@ -37,7 +36,6 @@ public class BlendModeStorage {
         captureVanilla();
 
         bufferOverrideCount = 0;
-        bufferOverridesDirty = false;
         hasDeferredChanges = false;
         overrideHeld = true;
         hasGlobalOverride = true;
@@ -99,18 +97,10 @@ public class BlendModeStorage {
     }
 
     public static void flushDeferredBlend() {
-        if (!overrideHeld) return;
-
-        if (hasDeferredChanges && !hasGlobalOverride) {
-            hasDeferredChanges = false;
-            applyVanilla();
-            bufferOverridesDirty = true;
-        }
-
-        if (bufferOverridesDirty) {
-            bufferOverridesDirty = false;
-            reassertBufferOverrides();
-        }
+        if (!overrideHeld || !hasDeferredChanges || hasGlobalOverride) return;
+        hasDeferredChanges = false;
+        applyVanilla();
+        reassertBufferOverrides();
     }
 
     private static void reassertBufferOverrides() {
@@ -134,7 +124,6 @@ public class BlendModeStorage {
         hasGlobalOverride = false;
         hasDeferredChanges = false;
         bufferOverrideCount = 0;
-        bufferOverridesDirty = false;
         blendLocked = false;
 
         applyVanilla();

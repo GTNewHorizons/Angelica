@@ -26,6 +26,7 @@ class Lwjgl3AwareBoundaryTest {
     private static final List<String> AWARE_MODULES = List.of(
         "com.gtnewhorizons.angelica.sdlgpu.",
         "com.gtnewhorizons.angelica.spirv.",
+        "com.gtnewhorizons.angelica.gpu.",
         "com.gtnewhorizons.angelica.lwjgl3.");
 
     private static final List<ScannedClass> classes = ArchScan.in(Dir.values());

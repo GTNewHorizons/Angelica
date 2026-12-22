@@ -10,6 +10,7 @@ import com.gtnewhorizons.angelica.glsm.hooks.GLSMConfig;
 import com.gtnewhorizons.angelica.glsm.states.TexEnvState;
 import com.gtnewhorizons.angelica.glsm.states.TextureUnitArray;
 import com.gtnewhorizons.angelica.glsm.texture.TextureInfoCache;
+import com.gtnewhorizons.angelica.glsm.texture.TextureTargets;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
@@ -170,7 +171,7 @@ public final class FragmentKey {
         long unit0Bits = 0;
         for (int i = 0; i < MAX_UNITS; i++) {
             // Per Mesa - an enabled unit with no complete texture bound counts as disabled.
-            final boolean texEnabled = textures.getTextureUnitStates(i).isEnabled() && textures.getTextureUnitBindings(i).getBinding() != 0;
+            final boolean texEnabled = textures.getTextureUnitStates(i).isEnabled() && textures.getTextureUnitBindings(i).getBindingAt(TextureTargets.TEXTURE_2D) != 0;
             if (texEnabled) highestEnabled = i;
 
             final long unitBits = packUnit(i, texEnabled, textures);
@@ -183,7 +184,7 @@ public final class FragmentKey {
 
         final int nrEnabled = highestEnabled + 1;
         if (glCtx.textureSupersamplingSamples > 1 && (unit0Bits & 1L) != 0
-            && TextureInfoCache.INSTANCE.getInfo(textures.getTextureUnitBindings(0).getBinding()).getAtlasGutter() > 0) {
+            && TextureInfoCache.INSTANCE.getInfo(textures.getTextureUnitBindings(0).getBindingAt(TextureTargets.TEXTURE_2D)).getAtlasGutter() > 0) {
             global |= (long) Integer.numberOfTrailingZeros(glCtx.textureSupersamplingSamples) << BIT_TEXTURE_SUPERSAMPLING;
         }
         global |= (unit0Bits << GLOBAL_BITS);

@@ -3,6 +3,7 @@ package com.gtnewhorizons.angelica.glsm;
 import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
 import com.gtnewhorizons.angelica.glsm.stacks.TextureBindingStack;
 import com.gtnewhorizons.angelica.glsm.states.ImageUnitBinding;
+import com.gtnewhorizons.angelica.glsm.texture.TextureInfo;
 import com.gtnewhorizons.angelica.glsm.texture.TextureInfoCache;
 import com.gtnewhorizons.angelica.glsm.texture.TextureTargets;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
@@ -14,7 +15,6 @@ import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.EXTTextureFilterAnisotropic;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
-import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL30;
@@ -25,7 +25,9 @@ import org.lwjgl.opengl.GL42;
 import org.lwjgl.opengl.GL43;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
+import java.util.Arrays;
 
+import static com.gtnewhorizons.angelica.glsm.GLContextState.GEN_FRAMEBUFFER;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.acquireDrawLock;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.ctx;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.drawableContextStates;
@@ -47,7 +49,12 @@ public final class GLSMTextureLifetime {
     private static final int RELEASE_DELAY_FRAMES = 3;
     private static long frameIndex;
     private static long nextReleaseFrame = Long.MAX_VALUE;
-    private static final Int2IntOpenHashMap non2DTextureTargets = new Int2IntOpenHashMap();
+    private static final Int2IntOpenHashMap textureTargets = new Int2IntOpenHashMap();
+    // Only names GLSM generated reject a second target: raw GL may have recycled any other.
+    private static final int ISSUED = 1 << 30;
+    private static final int MAX_INDEXED_NAME = 1 << 22;
+    // Read without the draw lock: a race during splash can only miss.
+    private static byte[] establishedSlots = new byte[1024];
     private static final Int2IntOpenHashMap textureFramebufferRefs = new Int2IntOpenHashMap();
     private static final FloatBuffer TRANSPARENT_BLACK = BufferUtils.createFloatBuffer(4);
     private static final Tracy.ZoneId Z_TEX_RELEASE_STORAGE = Tracy.zoneId("texReleaseStorage", Tracy.COLOR_FFP);
@@ -55,7 +62,6 @@ public final class GLSMTextureLifetime {
     private static final Tracy.ZoneId Z_TEX_FLUSH_DELETES = Tracy.zoneId("texFlushDeletes", Tracy.COLOR_FFP);
     static {
         deferredDeleteTextures.defaultReturnValue(DEFERRED_ABSENT);
-        non2DTextureTargets.defaultReturnValue(GL11.GL_TEXTURE_2D);
     }
 
     /**
@@ -74,18 +80,19 @@ public final class GLSMTextureLifetime {
         // Unbind from all units that have this texture
         for (int i = 0; i <= glCtx.maxBoundTextureUnit; i++) {
             final TextureBindingStack unitBindings = glCtx.textures.getTextureUnitBindings(i);
-            final boolean bound = unitBindings.getBinding() == id;
-            final boolean boundAsBuffer = unitBindings.getBufferBinding() == id;
-            if (!bound && !boundAsBuffer) continue;
-            if (i != activeUnit) {
-                RENDER_BACKEND.activeTexture(GL13.GL_TEXTURE0 + i);
-                activeUnit = i;
+            final int last = unitBindings.lastTargetIndex();
+            boolean unboundBesideLast = false;
+            for (int t = 0; t < TextureTargets.TARGET_COUNT; t++) {
+                if (unitBindings.getBindingAt(t) != id) continue;
+                if (i != activeUnit) {
+                    GLSMTextures.setActiveTextureInternal(glCtx, i);
+                    activeUnit = i;
+                }
+                RENDER_BACKEND.bindTexture(TextureTargets.target(t), 0);
+                if (t != last && t != TextureTargets.TEXTURE_BUFFER) unboundBesideLast = true;
             }
-            if (bound) {
-                final int unitTarget = unitBindings.getTarget();
-                RENDER_BACKEND.bindTexture(unitTarget == 0 ? GL11.GL_TEXTURE_2D : unitTarget, 0);
-            }
-            if (boundAsBuffer) RENDER_BACKEND.bindTexture(GL31.GL_TEXTURE_BUFFER, 0);
+            final int lastBinding = unitBindings.getBindingAt(last);
+            if (unboundBesideLast && lastBinding != id && lastBinding != 0) RENDER_BACKEND.bindTexture(TextureTargets.target(last), lastBinding);
         }
 
         for (int i = 0; i <= glCtx.maxBoundImageUnit; i++) {
@@ -96,11 +103,8 @@ public final class GLSMTextureLifetime {
         }
 
         if (activeUnit != savedUnit) {
-            RENDER_BACKEND.activeTexture(GL13.GL_TEXTURE0 + savedUnit);
+            GLSMTextures.setActiveTextureInternal(glCtx, savedUnit);
         }
-
-        final TextureBindingStack savedBindings = glCtx.textures.getTextureUnitBindings(savedUnit);
-        if (!is2D(savedBindings.getTarget()) && previous2D(savedBindings) == id) restoreUnitAfter2DBind(savedBindings, id, id);
 
         final boolean locked = acquireDrawLock();
         try {
@@ -121,16 +125,15 @@ public final class GLSMTextureLifetime {
     static final long BIND_REJECTED = Long.MIN_VALUE + 1;
 
     // Rebinding a deferred-delete texture rescues it (Mesa/compat-profile behavior)
-    static long claimForBind(int texture, int target) {
+    static long claimForBind(int texture, int target, int slot) {
         if (texture == 0) return DEFERRED_ABSENT;
+        final boolean established = establishedOn(texture, slot);
+        if (established && deferredDeleteTextures.isEmpty()) return DEFERRED_ABSENT;
         final boolean locked = acquireDrawLock();
         try {
             final long state = deferredDeleteTextures.isEmpty() ? DEFERRED_ABSENT : deferredDeleteTextures.get(texture);
-            if (state == DEFERRED_ABSENT) {
-                recordTarget(texture, target);
-                return DEFERRED_ABSENT;
-            }
-            return non2DTextureTargets.get(texture) == target ? deferredDeleteTextures.remove(texture) : BIND_REJECTED;
+            if (state == DEFERRED_ABSENT) return established || establishTarget(texture, target) ? DEFERRED_ABSENT : BIND_REJECTED;
+            return establishedTarget(texture) == target ? deferredDeleteTextures.remove(texture) : BIND_REJECTED;
         } finally {
             if (locked) releaseDrawLock();
         }
@@ -140,8 +143,48 @@ public final class GLSMTextureLifetime {
         if (claim != DEFERRED_ABSENT) resetRescuedTexture(target, texture, claim);
     }
 
-    static int targetOf(int texture) {
-        return non2DTextureTargets.get(texture);
+    private static boolean establishTarget(int texture, int target) {
+        final int record = textureTargets.get(texture);
+        final int established = record & ~ISSUED;
+        if (established == target) return true;
+        if (established != 0 && (record & ISSUED) != 0) return false;
+        textureTargets.put(texture, target | (record & ISSUED));
+        if ((record & ISSUED) != 0) indexEstablished(texture, target);
+        return true;
+    }
+
+    private static boolean establishedOn(int texture, int slot) {
+        final byte[] slots = establishedSlots;
+        return texture > 0 && texture < slots.length && slots[texture] == slot + 1;
+    }
+
+    private static void indexEstablished(int texture, int target) {
+        if (texture <= 0 || texture >= MAX_INDEXED_NAME) return;
+        byte[] slots = establishedSlots;
+        if (texture >= slots.length) {
+            if (target == 0) return;
+            slots = Arrays.copyOf(slots, Math.min(MAX_INDEXED_NAME, Math.max(texture + 1, slots.length * 2)));
+            establishedSlots = slots;
+        }
+        slots[texture] = (byte) (TextureTargets.index(target) + 1);
+    }
+
+    private static int establishedTarget(int texture) {
+        final int established = textureTargets.get(texture) & ~ISSUED;
+        return established == 0 ? GL11.GL_TEXTURE_2D : established;
+    }
+
+    public static int targetOf(int texture) {
+        final boolean locked = acquireDrawLock();
+        try {
+            return establishedTarget(texture);
+        } finally {
+            if (locked) releaseDrawLock();
+        }
+    }
+
+    static boolean hasPendingDeletes() {
+        return !deferredDeleteTextures.isEmpty();
     }
 
     static boolean isDeferredDelete(int texture) {
@@ -166,7 +209,7 @@ public final class GLSMTextureLifetime {
                 continue;
             }
             final int id = entry.getIntKey();
-            final int target = non2DTextureTargets.get(id);
+            final int target = establishedTarget(id);
             if (target == GL11.GL_TEXTURE_2D) releaseStorage2D(id);
             else if (target == GL31.GL_TEXTURE_BUFFER) releaseStorageBuffer(id);
             entry.setValue(DEFERRED_RELEASED);
@@ -185,11 +228,12 @@ public final class GLSMTextureLifetime {
     private static void releaseStorage2D(int id) {
         if (Tracy.ENABLED) Tracy.beginZone(Z_TEX_RELEASE_STORAGE);
         try {
-            final TextureBindingStack unit = ctx().textures.getTextureUnitBindings(GLSMTextures.getActiveTextureUnit());
+            final GLContextState glCtx = ctx();
+            final TextureBindingStack unit = glCtx.textures.getTextureUnitBindings(glCtx.activeTextureUnit.getValue());
             final int previous2D = previous2D(unit);
-            RENDER_BACKEND.bindTexture(GL11.GL_TEXTURE_2D, id);
+            GLSMTextures.bindTextureInternal(glCtx, GL11.GL_TEXTURE_2D, id);
             if (bindTook(GL11.GL_TEXTURE_2D, id)) releaseBoundStorage2D();
-            restoreUnitAfter2DBind(unit, id, previous2D);
+            restoreUnitAfter2DBind(glCtx, unit, id, previous2D);
         } finally {
             if (Tracy.ENABLED) Tracy.endZone();
         }
@@ -198,38 +242,51 @@ public final class GLSMTextureLifetime {
     private static void releaseStorageBuffer(int id) {
         if (Tracy.ENABLED) Tracy.beginZone(Z_TEX_RELEASE_STORAGE);
         try {
-            final TextureBindingStack unit = ctx().textures.getTextureUnitBindings(GLSMTextures.getActiveTextureUnit());
-            RENDER_BACKEND.bindTexture(GL31.GL_TEXTURE_BUFFER, id);
+            final GLContextState glCtx = ctx();
+            final int previous = glCtx.textures.getTextureUnitBindings(glCtx.activeTextureUnit.getValue()).getBufferBinding();
+            GLSMTextures.bindTextureInternal(glCtx, GL31.GL_TEXTURE_BUFFER, id);
             if (bindTook(GL31.GL_TEXTURE_BUFFER, id)) RENDER_BACKEND.texBuffer(GL31.GL_TEXTURE_BUFFER, GL30.GL_R32UI, 0);
-            RENDER_BACKEND.bindTexture(GL31.GL_TEXTURE_BUFFER, unit.getBufferBinding());
+            GLSMTextures.bindTextureInternal(glCtx, GL31.GL_TEXTURE_BUFFER, previous);
         } finally {
             if (Tracy.ENABLED) Tracy.endZone();
         }
     }
 
-    private static void restoreUnitAfter2DBind(TextureBindingStack unit, int deleted, int previous2D) {
-        RENDER_BACKEND.bindTexture(GL11.GL_TEXTURE_2D, previous2D == deleted ? 0 : previous2D);
+    private static void restoreUnitAfter2DBind(GLContextState glCtx, TextureBindingStack unit, int deleted, int previous2D) {
+        GLSMTextures.bindTextureInternal(glCtx, GL11.GL_TEXTURE_2D, previous2D == deleted ? 0 : previous2D);
         final int target = unit.getTarget();
-        if (is2D(target)) return;
-        RENDER_BACKEND.bindTexture(target, unit.getBinding() == deleted ? 0 : unit.getBinding());
-    }
-
-    static boolean is2D(int target) {
-        return target == 0 || target == GL11.GL_TEXTURE_2D;
+        if (target == GL11.GL_TEXTURE_2D) return;
+        GLSMTextures.bindTextureInternal(glCtx, target, unit.getBinding() == deleted ? 0 : unit.getBinding());
     }
 
     private static int previous2D(TextureBindingStack unit) {
-        return is2D(unit.getTarget()) ? unit.getBinding() : RENDER_BACKEND.getInteger(GL11.GL_TEXTURE_BINDING_2D);
+        return unit.getBinding(GL11.GL_TEXTURE_2D);
     }
 
     static void recordTarget(int texture, int target) {
-        if (target != GL11.GL_TEXTURE_2D) non2DTextureTargets.put(texture, target);
+        final boolean locked = acquireDrawLock();
+        try {
+            textureTargets.put(texture, target | ISSUED);
+            indexEstablished(texture, target);
+        } finally {
+            if (locked) releaseDrawLock();
+        }
+    }
+
+    static void markIssued(int texture) {
+        final boolean locked = acquireDrawLock();
+        try {
+            textureTargets.put(texture, ISSUED);
+            indexEstablished(texture, 0);
+        } finally {
+            if (locked) releaseDrawLock();
+        }
     }
 
     private static void releaseBoundStorage2D() {
         if (RenderSystem.supportsTextureStorage() && RENDER_BACKEND.getTexParameteri(GL11.GL_TEXTURE_2D, GL42.GL_TEXTURE_IMMUTABLE_FORMAT) != 0) return;
         final int size = Math.max(RENDER_BACKEND.getTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_WIDTH), RENDER_BACKEND.getTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_HEIGHT));
-        final int levels = Math.max(1, 32 - Integer.numberOfLeadingZeros(size));
+        final int levels = TextureInfo.defaultMipLevels(size, size);
         GLSMBuffers.suspendPixelUnpackBuffer();
         for (int level = 0; level < levels; level++) {
             RENDER_BACKEND.texImage2D(GL11.GL_TEXTURE_2D, level, GL11.GL_RGBA8, 0, 0, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (ByteBuffer) null);
@@ -290,7 +347,8 @@ public final class GLSMTextureLifetime {
                 final int id = entry.getIntKey();
                 it.remove();
                 RENDER_BACKEND.deleteTextures(id);
-                non2DTextureTargets.remove(id);
+                textureTargets.remove(id);
+                indexEstablished(id, 0);
                 GLSMTextures.clearTextureBindings(primary, id);
                 for (int i = 0; i < drawables.length; i++) {
                     GLSMTextures.clearTextureBindings(drawables[i], id);
@@ -328,6 +386,7 @@ public final class GLSMTextureLifetime {
 
     static boolean beginAttach(GLContextState glCtx, int framebuffer, int attachment, int texture) {
         if (isDeferredDelete(texture)) return false;
+        if (framebuffer != 0 && (framebuffer == glCtx.drawFramebuffer || framebuffer == glCtx.readFramebuffer)) glCtx.generations[GEN_FRAMEBUFFER]++;
         TextureInfoCache.INSTANCE.onWrittenOutsideUploads(texture);
         trackFramebufferAttachment(glCtx, framebuffer, attachment, texture);
         return true;
@@ -370,10 +429,13 @@ public final class GLSMTextureLifetime {
     private static void detachFromFramebuffer(GLContextState glCtx, int target, int framebuffer, int texture) {
         final int[] slots = glCtx.framebufferTextures.get(framebuffer);
         if (slots == null) return;
+        boolean detached = false;
         for (int slot = 0; slot < slots.length; slot++) {
             if (slots[slot] != texture) continue;
             RENDER_BACKEND.framebufferTexture2D(target, slotAttachment(slot), GL11.GL_TEXTURE_2D, 0, 0);
             setFramebufferSlot(slots, slot, 0);
+            detached = true;
         }
+        if (detached) glCtx.generations[GEN_FRAMEBUFFER]++;
     }
 }

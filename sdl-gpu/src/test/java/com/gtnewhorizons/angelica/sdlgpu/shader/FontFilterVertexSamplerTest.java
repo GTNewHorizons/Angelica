@@ -1,6 +1,7 @@
 package com.gtnewhorizons.angelica.sdlgpu.shader;
 
 import com.gtnewhorizons.angelica.glsm.shader.GlslVulkanPreprocess;
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.glsm.testutil.TestPaths;
 import com.gtnewhorizons.angelica.sdlgpu.sampler.SamplerLookup;
 import com.gtnewhorizons.angelica.spirv.transform.ShaderTransformChain;
@@ -34,7 +35,7 @@ class FontFilterVertexSamplerTest {
     private static StageReflection reflect(String source) {
         final ByteBuffer spirv = compileOrFail(source, Shaderc.shaderc_vertex_shader);
         try {
-            return ShaderManager.reflectStage(spirv, true);
+            return ShaderManager.reflectStage(spirv, ShaderType.VERTEX);
         } finally {
             memFree(spirv);
         }

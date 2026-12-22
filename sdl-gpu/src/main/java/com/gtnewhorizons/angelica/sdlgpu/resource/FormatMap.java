@@ -25,9 +25,7 @@ public final class FormatMap {
             case GL11.GL_LINES -> SDL_GPU_PRIMITIVETYPE_LINELIST;
             case GL11.GL_LINE_STRIP -> SDL_GPU_PRIMITIVETYPE_LINESTRIP;
             case GL11.GL_POINTS -> SDL_GPU_PRIMITIVETYPE_POINTLIST;
-            case GL11.GL_TRIANGLE_FAN -> SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
-            case GL11.GL_QUADS -> SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
-            default -> SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+            default -> throw new IllegalArgumentException("Unsupported primitive mode 0x" + Integer.toHexString(glMode));
         };
     }
 
@@ -35,7 +33,7 @@ public final class FormatMap {
         return switch (glType) {
             case GL11.GL_UNSIGNED_SHORT -> SDL_GPU_INDEXELEMENTSIZE_16BIT;
             case GL11.GL_UNSIGNED_INT -> SDL_GPU_INDEXELEMENTSIZE_32BIT;
-            default -> SDL_GPU_INDEXELEMENTSIZE_32BIT;
+            default -> throw new IllegalArgumentException("Unsupported index type 0x" + Integer.toHexString(glType));
         };
     }
 

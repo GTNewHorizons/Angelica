@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.spirv.reflect;
 
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.spirv.transform.PerFrameBlockInjector;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.util.shaderc.Shaderc;
@@ -95,7 +96,7 @@ class PerFrameBlockReflectionTest {
     private static StageReflection reflect(String source) {
         final ByteBuffer spirv = compileOrFail(source, Shaderc.shaderc_fragment_shader);
         try {
-            return SpirvReflector.reflect(spirv, false, 0);
+            return SpirvReflector.reflectStage(spirv, ShaderType.FRAGMENT, 0);
         } finally {
             memFree(spirv);
         }

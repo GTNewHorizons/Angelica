@@ -11,6 +11,7 @@ import static com.gtnewhorizons.angelica.glsm.GLStateManager.beforeUncapturedSta
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.ctx;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.guardUnsupportedFFP;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.isCachingEnabled;
+import static com.gtnewhorizons.angelica.glsm.GLStateManager.recordError;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.rejectExitCapture;
 
 public final class GLSMTexEnvGen {
@@ -29,6 +30,7 @@ public final class GLSMTexEnvGen {
         rejectExitCapture();
         final GLContextState glCtx = ctx();
         if (target == GL11.GL_TEXTURE_ENV && pname == GL11.GL_TEXTURE_ENV_COLOR && params.remaining() >= 4) {
+            if (!GLSMTextures.isFixedFunctionUnit(glCtx)) return;
             beforeUncapturedStateChange();
             final int pos = params.position();
             final var envState = glCtx.textures.getTexEnvState(glCtx.activeTextureUnit.getValue());
@@ -69,6 +71,7 @@ public final class GLSMTexEnvGen {
             return;
         }
         if (target != GL11.GL_TEXTURE_ENV) return;
+        if (!GLSMTextures.isFixedFunctionUnit(glCtx)) return;
 
         final var envState = glCtx.textures.getTexEnvState(glCtx.activeTextureUnit.getValue());
         envState.beforeModify();
@@ -154,7 +157,7 @@ public final class GLSMTexEnvGen {
     public static int glGetTexEnvi(int target, int pname) {
         rejectExitCapture();
         final GLContextState glCtx = ctx();
-        if (target != GL11.GL_TEXTURE_ENV) return 0;
+        if (target != GL11.GL_TEXTURE_ENV || !GLSMTextures.isFixedFunctionUnit(glCtx)) return 0;
 
         final var envState = glCtx.textures.getTexEnvState(glCtx.activeTextureUnit.getValue());
         return switch (pname) {
@@ -182,7 +185,7 @@ public final class GLSMTexEnvGen {
     public static void glGetTexEnv(int target, int pname, IntBuffer params) {
         rejectExitCapture();
         final GLContextState glCtx = ctx();
-        if (target != GL11.GL_TEXTURE_ENV) return;
+        if (target != GL11.GL_TEXTURE_ENV || !GLSMTextures.isFixedFunctionUnit(glCtx)) return;
         if (pname == GL11.GL_TEXTURE_ENV_COLOR) {
             final var envState = glCtx.textures.getTexEnvState(glCtx.activeTextureUnit.getValue());
             params.put(params.position(), (int) (envState.envColorR * 2147483647.0f));
@@ -197,7 +200,7 @@ public final class GLSMTexEnvGen {
     public static void glGetTexEnv(int target, int pname, FloatBuffer params) {
         rejectExitCapture();
         final GLContextState glCtx = ctx();
-        if (target != GL11.GL_TEXTURE_ENV) return;
+        if (target != GL11.GL_TEXTURE_ENV || !GLSMTextures.isFixedFunctionUnit(glCtx)) return;
         if (pname == GL11.GL_TEXTURE_ENV_COLOR) {
             final var envState = glCtx.textures.getTexEnvState(glCtx.activeTextureUnit.getValue());
             params.put(params.position(), envState.envColorR);
@@ -210,10 +213,16 @@ public final class GLSMTexEnvGen {
     }
 
 
+    private static boolean texGenUnit(GLContextState glCtx) {
+        if (GLSMTextures.isFixedFunctionUnit(glCtx)) return true;
+        recordError(GL11.GL_INVALID_OPERATION);
+        return false;
+    }
+
     public static void glTexGeni(int coord, int pname, int param) {
         beforeUncapturedStateChange();
         final GLContextState glCtx = ctx();
-        if (!isCachingEnabled()) return;
+        if (!isCachingEnabled() || !texGenUnit(glCtx)) return;
         if (pname == GL11.GL_TEXTURE_GEN_MODE) {
             final int unit = glCtx.activeTextureUnit.getValue();
             glCtx.textures.getTexGenState(unit).setMode(coord, param);
@@ -233,7 +242,7 @@ public final class GLSMTexEnvGen {
     public static void glTexGen(int coord, int pname, FloatBuffer params) {
         beforeUncapturedStateChange();
         final GLContextState glCtx = ctx();
-        if (!isCachingEnabled()) return;
+        if (!isCachingEnabled() || !texGenUnit(glCtx)) return;
         final int unit = glCtx.activeTextureUnit.getValue();
         final var texGenState = glCtx.textures.getTexGenState(unit);
         final int pos = params.position();
@@ -264,7 +273,7 @@ public final class GLSMTexEnvGen {
     public static void glTexGen(int coord, int pname, DoubleBuffer params) {
         beforeUncapturedStateChange();
         final GLContextState glCtx = ctx();
-        if (!isCachingEnabled()) return;
+        if (!isCachingEnabled() || !texGenUnit(glCtx)) return;
         final int pos = params.position();
         glCtx.texGenTempPlane[0] = (float) params.get(pos);
         glCtx.texGenTempPlane[1] = (float) params.get(pos + 1);
@@ -291,7 +300,7 @@ public final class GLSMTexEnvGen {
     public static void glTexGen(int coord, int pname, IntBuffer params) {
         beforeUncapturedStateChange();
         final GLContextState glCtx = ctx();
-        if (!isCachingEnabled()) return;
+        if (!isCachingEnabled() || !texGenUnit(glCtx)) return;
         if (pname == GL11.GL_TEXTURE_GEN_MODE) {
             final int unit = glCtx.activeTextureUnit.getValue();
             glCtx.textures.getTexGenState(unit).setMode(coord, params.get(params.position()));
@@ -302,6 +311,7 @@ public final class GLSMTexEnvGen {
     public static int glGetTexGeni(int coord, int pname) {
         rejectExitCapture();
         final GLContextState glCtx = ctx();
+        if (!texGenUnit(glCtx)) return 0;
         if (pname == GL11.GL_TEXTURE_GEN_MODE) {
             return glCtx.textures.getTexGenState(glCtx.activeTextureUnit.getValue()).getMode(coord);
         }
@@ -325,6 +335,7 @@ public final class GLSMTexEnvGen {
     public static void glGetTexGen(int coord, int pname, FloatBuffer params) {
         rejectExitCapture();
         final GLContextState glCtx = ctx();
+        if (!texGenUnit(glCtx)) return;
         final var state = glCtx.textures.getTexGenState(glCtx.activeTextureUnit.getValue());
         if (pname == GL11.GL_TEXTURE_GEN_MODE) {
             params.put(params.position(), (float) state.getMode(coord));
@@ -346,6 +357,7 @@ public final class GLSMTexEnvGen {
     public static void glGetTexGen(int coord, int pname, DoubleBuffer params) {
         rejectExitCapture();
         final GLContextState glCtx = ctx();
+        if (!texGenUnit(glCtx)) return;
         final var state = glCtx.textures.getTexGenState(glCtx.activeTextureUnit.getValue());
         if (pname == GL11.GL_TEXTURE_GEN_MODE) {
             params.put(params.position(), state.getMode(coord));

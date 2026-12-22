@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.spirv.reflect;
 
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -18,7 +19,7 @@ class FragmentOutputReflectionTest {
     private static int maxOutputLocationOf(String source) {
         final ByteBuffer spirv = compileOrFail(source, Shaderc.shaderc_fragment_shader);
         try {
-            return SpirvReflector.reflect(spirv, false, 0).maxOutputLocation();
+            return SpirvReflector.reflectStage(spirv, ShaderType.FRAGMENT, 0).maxOutputLocation();
         } finally {
             memFree(spirv);
         }
@@ -70,9 +71,43 @@ class FragmentOutputReflectionTest {
             void main() { vColor = vec4(1.0); gl_Position = vec4(0.0); }
             """, Shaderc.shaderc_vertex_shader);
         try {
-            assertEquals(-1, SpirvReflector.reflect(spirv, true, 0).maxOutputLocation());
+            assertEquals(-1, SpirvReflector.reflectStage(spirv, ShaderType.VERTEX, 0).maxOutputLocation());
         } finally {
             memFree(spirv);
         }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("flatFragments")
+    void flatInputs(String name, boolean expected, String source) {
+        final ByteBuffer spirv = compileOrFail(source, Shaderc.shaderc_fragment_shader);
+        try {
+            assertEquals(expected, SpirvReflector.reflectStage(spirv, ShaderType.FRAGMENT, 0).hasFlatInputs());
+        } finally {
+            memFree(spirv);
+        }
+    }
+
+    static Stream<Arguments> flatFragments() {
+        return Stream.of(
+            Arguments.of("flatAndSmoothInputs", true, """
+                #version 460 core
+                layout ( location = 0 ) flat in int id ;
+                layout ( location = 1 ) in vec2 uv ;
+                layout ( location = 0 ) out vec4 c ;
+                void main() { c = vec4(uv, float(id), 1.0); }
+                """),
+            Arguments.of("flatBlockMember", true, """
+                #version 460 core
+                layout ( location = 0 ) in V { flat int id; vec2 uv; } v ;
+                layout ( location = 0 ) out vec4 c ;
+                void main() { c = vec4(v.uv, float(v.id), 1.0); }
+                """),
+            Arguments.of("smoothInputsOnly", false, """
+                #version 460 core
+                layout ( location = 0 ) in vec2 uv ;
+                layout ( location = 0 ) out vec4 c ;
+                void main() { c = vec4(uv, 0.0, 1.0); }
+                """));
     }
 }

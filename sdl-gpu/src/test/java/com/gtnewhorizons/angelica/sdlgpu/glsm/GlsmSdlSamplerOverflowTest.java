@@ -104,8 +104,8 @@ class GlsmSdlSamplerOverflowTest {
     private void setUp(String redName, int[] units, IntSupplier redTexture) {
         program = GlTestSupport.program(GlsmSdlHeadlessRig.FULLSCREEN_VERTEX, fragment(redName, true));
         final ShaderManager.ProgramObject po = shaderManager().getProgram(program);
-        assertEquals(16, po.fragmentResources.numSamplers(), "fragment sampler slots");
-        assertEquals(2, po.fragmentResources.numStorageTextures(), "fetch-only samplers moved to texture slots");
+        assertEquals(16, po.fragment.resources.numSamplers(), "fragment sampler slots");
+        assertEquals(2, po.fragment.resources.numStorageTextures(), "fetch-only samplers moved to texture slots");
         for (int i = 0; i < SAMPLERS; i++) textures[i] = i == FETCH_RED ? redTexture.getAsInt() : GlsmSdlHeadlessRig.createSolidTexture(colorFor(i));
         for (int i = 0; i < SAMPLERS; i++) {
             GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0 + units[i]);
@@ -323,7 +323,7 @@ class GlsmSdlSamplerOverflowTest {
     }
 
     private long boundCopy(String name) {
-        return SdlTestRig.contextState().lastFragStorageTex[shaderManager().getProgram(program).fragmentImageNames.indexOf(name)];
+        return SdlTestRig.contextState().lastFragStorageTex[shaderManager().getProgram(program).fragment.imageNames.indexOf(name)];
     }
 
     private long watchCopy(String name) {
@@ -528,8 +528,8 @@ class GlsmSdlSamplerOverflowTest {
 
         program = GlTestSupport.program(GlsmSdlHeadlessRig.FULLSCREEN_VERTEX, sb.toString());
         final ShaderManager.ProgramObject po = shaderManager().getProgram(program);
-        assertEquals(16, po.fragmentResources.numSamplers(), "15 read samplers plus the unread one declared beside f14");
-        assertEquals(3, po.fragmentResources.numStorageTextures(), "all three fetch-only samplers moved");
+        assertEquals(16, po.fragment.resources.numSamplers(), "15 read samplers plus the unread one declared beside f14");
+        assertEquals(3, po.fragment.resources.numStorageTextures(), "all three fetch-only samplers moved");
     }
 
     @ParameterizedTest(name = "helper inside #if: {0}")
@@ -545,8 +545,8 @@ class GlsmSdlSamplerOverflowTest {
 
         program = GlTestSupport.program(GlsmSdlHeadlessRig.FULLSCREEN_VERTEX, sb.toString());
         final ShaderManager.ProgramObject po = shaderManager().getProgram(program);
-        assertEquals(16, po.fragmentResources.numSamplers(), "helperArgument must stay a sampler; only 'fetched' moves");
-        assertEquals(1, po.fragmentResources.numStorageTextures(), "one sampler moved");
+        assertEquals(16, po.fragment.resources.numSamplers(), "helperArgument must stay a sampler; only 'fetched' moves");
+        assertEquals(1, po.fragment.resources.numStorageTextures(), "one sampler moved");
     }
 
     @Test
@@ -560,8 +560,8 @@ class GlsmSdlSamplerOverflowTest {
 
         program = GlTestSupport.program(GlsmSdlHeadlessRig.FULLSCREEN_VERTEX, sb.toString());
         final ShaderManager.ProgramObject po = shaderManager().getProgram(program);
-        assertEquals(16, po.fragmentResources.numSamplers(), "throughMacro must stay a sampler; the two textureSize-only ones move");
-        assertEquals(2, po.fragmentResources.numStorageTextures(), "two samplers moved");
+        assertEquals(16, po.fragment.resources.numSamplers(), "throughMacro must stay a sampler; the two textureSize-only ones move");
+        assertEquals(2, po.fragment.resources.numStorageTextures(), "two samplers moved");
     }
 
     @Test
@@ -571,7 +571,7 @@ class GlsmSdlSamplerOverflowTest {
         sb.append("    fragColor = c;\n}\n");
 
         program = GlTestSupport.program(GlsmSdlHeadlessRig.FULLSCREEN_VERTEX, sb.toString());
-        assertEquals(16, shaderManager().getProgram(program).fragmentResources.numSamplers(), "the unread sampler 'helper' must still be stripped");
+        assertEquals(16, shaderManager().getProgram(program).fragment.resources.numSamplers(), "the unread sampler 'helper' must still be stripped");
     }
 
     @Test
@@ -582,7 +582,7 @@ class GlsmSdlSamplerOverflowTest {
         sb.append("    c += texelFetch(alias, ivec2(0), 0) + texelFetch(fetched, ivec2(0), 0);\n    fragColor = c;\n}\n");
 
         program = GlTestSupport.program(GlsmSdlHeadlessRig.FULLSCREEN_VERTEX, sb.toString());
-        assertEquals(1, shaderManager().getProgram(program).fragmentResources.numStorageTextures(), "only 'fetched' moves");
+        assertEquals(1, shaderManager().getProgram(program).fragment.resources.numStorageTextures(), "only 'fetched' moves");
         assertTrue(GLSMPrograms.glGetUniformLocation(program, "realTex") >= 0, "the uniform keeps the name the macro expands to");
     }
 
@@ -606,7 +606,7 @@ class GlsmSdlSamplerOverflowTest {
             void main() { fragColor = vec4(0.0, 1.0, 0.0, 1.0); }
             """);
         final ShaderManager.ProgramObject po = shaderManager().getProgram(program);
-        assertEquals(1, (fragment ? po.fragmentResources : po.vertexResources).numStorageTextures(), "shadowtex0 moved");
+        assertEquals(1, (fragment ? po.fragment.resources : po.vertex.resources).numStorageTextures(), "shadowtex0 moved");
         assertEquals(-1, GLSMPrograms.glGetUniformLocation(program, "shadowtex0"), "an unread sampler must report -1, or Iris treats shadows as used");
         assertTrue(GLSMPrograms.glGetUniformLocation(program, "f0") >= 0, "read samplers keep their location");
 
@@ -634,7 +634,7 @@ class GlsmSdlSamplerOverflowTest {
         sb.append("    float size = float(textureSize(written, 0).x) * 0.0;\n");
         sb.append("    fragColor = (readWritten == 1 ? texelFetch(written, ivec2(0), 0) : vec4(0x40 / 255.0, 0.0, 0.0, 1.0)) + unused + size;\n}\n");
         program = GlTestSupport.program(GlsmSdlHeadlessRig.FULLSCREEN_VERTEX, sb.toString());
-        assertEquals(1, shaderManager().getProgram(program).fragmentResources.numStorageTextures(), "'written' moved");
+        assertEquals(1, shaderManager().getProgram(program).fragment.resources.numStorageTextures(), "'written' moved");
 
         for (int i = 0; i < 16; i++) textures[i] = GlsmSdlHeadlessRig.createSolidTexture(0xFF000000);
         textures[16] = GlsmSdlHeadlessRig.createSolidTexture(0xFF00FF00);

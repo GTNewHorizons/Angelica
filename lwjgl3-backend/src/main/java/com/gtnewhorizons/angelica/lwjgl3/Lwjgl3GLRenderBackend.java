@@ -75,6 +75,7 @@ public final class Lwjgl3GLRenderBackend extends RenderBackend {
     private static final Logger LOGGER = LogManager.getLogger("Lwjgl3GLRenderBackend");
 
     private GLCapabilities caps;
+    private InstancedBaseVertexDraw instancedBaseVertexDraw;
     private GLDebugMessageCallback debugCallback;
     private boolean debugOutputActive;
     private boolean amdShaderSourceWorkaround;
@@ -84,6 +85,9 @@ public final class Lwjgl3GLRenderBackend extends RenderBackend {
     @Override
     public void init() {
         caps = GL.getCapabilities();
+        instancedBaseVertexDraw = !RenderSystem.isGLES() && (caps.OpenGL42 || caps.GL_ARB_base_instance)
+            ? GL42C::glDrawElementsInstancedBaseVertexBaseInstance
+            : Lwjgl3GLRenderBackend::drawElementsInstancedBaseVertexWithoutBaseInstance;
         if (GLStateManager.isWindows()) {
             final String vendor = GL11C.glGetString(GL11C.GL_VENDOR);
             if (vendor != null) {
@@ -232,6 +236,11 @@ public final class Lwjgl3GLRenderBackend extends RenderBackend {
     }
 
     @Override
+    public boolean supportsSeparateVertexFormat() {
+        return caps.OpenGL43 || caps.GL_ARB_vertex_attrib_binding;
+    }
+
+    @Override
     public void flush() {GL11C.glFlush();}
 
     @Override
@@ -268,6 +277,67 @@ public final class Lwjgl3GLRenderBackend extends RenderBackend {
     @Override
     public void blendFuncSeparatei(int buf, int srcRGB, int dstRGB, int srcAlpha, int dstAlpha) {
         GL40C.glBlendFuncSeparatei(buf, srcRGB, dstRGB, srcAlpha, dstAlpha);
+    }
+
+    @Override
+    public void blendEquationSeparatei(int buf, int modeRGB, int modeAlpha) {
+        GL40C.glBlendEquationSeparatei(buf, modeRGB, modeAlpha);
+    }
+
+    @Override
+    public void colorMaski(int buf, boolean r, boolean g, boolean b, boolean a) {
+        GL30C.glColorMaski(buf, r, g, b, a);
+    }
+
+    @Override
+    public void viewportIndexed(int index, float x, float y, float w, float h) {
+        if (RenderSystem.isGLES()) throw new UnsupportedOperationException("glViewportIndexedf is not available on GLES");
+        GL41C.glViewportIndexedf(index, x, y, w, h);
+    }
+
+    @Override
+    public void scissorIndexed(int index, int x, int y, int w, int h) {
+        if (RenderSystem.isGLES()) throw new UnsupportedOperationException("glScissorIndexed is not available on GLES");
+        GL41C.glScissorIndexed(index, x, y, w, h);
+    }
+
+    @Override
+    public void depthRangeIndexed(int index, double near, double far) {
+        if (RenderSystem.isGLES()) throw new UnsupportedOperationException("glDepthRangeIndexed is not available on GLES");
+        GL41C.glDepthRangeIndexed(index, near, far);
+    }
+
+    @Override
+    public void clipControl(int origin, int depth) {
+        if (RenderSystem.isGLES()) throw new UnsupportedOperationException("glClipControl is not available on GLES");
+        GL45C.glClipControl(origin, depth);
+    }
+
+    @Override
+    public void sampleMaski(int maskNumber, int mask) {
+        GL32C.glSampleMaski(maskNumber, mask);
+    }
+
+    @Override
+    public void minSampleShading(float value) {
+        GL40C.glMinSampleShading(value);
+    }
+
+    @Override
+    public void patchParameteri(int pname, int value) {
+        GL40C.glPatchParameteri(pname, value);
+    }
+
+    @Override
+    public void patchParameterfv(int pname, FloatBuffer values) {
+        if (RenderSystem.isGLES()) throw new UnsupportedOperationException("glPatchParameterfv is not available on GLES");
+        GL40C.glPatchParameterfv(pname, values);
+    }
+
+    @Override
+    public void clampColor(int target, int clamp) {
+        if (RenderSystem.isGLES()) throw new UnsupportedOperationException("glClampColor is not available on GLES");
+        GL30C.glClampColor(target, clamp);
     }
 
     @Override
@@ -509,7 +579,18 @@ public final class Lwjgl3GLRenderBackend extends RenderBackend {
     }
 
     @Override
+    protected void issueDrawElementsInstancedBaseVertexBaseInstance(int mode, int count, int type, long indices, int primcount, int basevertex, int baseinstance) {
+        instancedBaseVertexDraw.draw(mode, count, type, indices, primcount, basevertex, baseinstance);
+    }
+
+    private static void drawElementsInstancedBaseVertexWithoutBaseInstance(int mode, int count, int type, long indices, int primcount, int basevertex, int baseinstance) {
+        if (baseinstance != 0) throw new UnsupportedOperationException("A nonzero base instance needs GL 4.2 or ARB_base_instance");
+        GL32C.glDrawElementsInstancedBaseVertex(mode, count, type, indices, primcount, basevertex);
+    }
+
+    @Override
     public void drawBuffer(int mode) {
+        if (RenderSystem.isGLES()) throw new UnsupportedOperationException("glDrawBuffer is not available on GLES");
         GL11C.glDrawBuffer(mode);
     }
 
@@ -1173,6 +1254,16 @@ public final class Lwjgl3GLRenderBackend extends RenderBackend {
     }
 
     @Override
+    public void vertexAttribI4i(int index, int v0, int v1, int v2, int v3) {
+        GL30C.glVertexAttribI4i(index, v0, v1, v2, v3);
+    }
+
+    @Override
+    public void vertexAttribI4ui(int index, int v0, int v1, int v2, int v3) {
+        GL30C.glVertexAttribI4ui(index, v0, v1, v2, v3);
+    }
+
+    @Override
     public int genBuffers() {
         return GL15C.glGenBuffers();
     }
@@ -1221,6 +1312,23 @@ public final class Lwjgl3GLRenderBackend extends RenderBackend {
     @Override
     public int getIntegerIndexed(int pname, int index) {
         return GL31C.glGetIntegeri(pname, index);
+    }
+
+    @Override
+    public float getFloatIndexed(int pname, int index) {
+        if (RenderSystem.isGLES()) throw new UnsupportedOperationException("glGetFloati_v is not available on GLES");
+        return GL41C.glGetFloati(pname, index);
+    }
+
+    @Override
+    public double getDoubleIndexed(int pname, int index) {
+        if (RenderSystem.isGLES()) throw new UnsupportedOperationException("glGetDoublei_v is not available on GLES");
+        return GL41C.glGetDoublei(pname, index);
+    }
+
+    @Override
+    public long getInteger64Indexed(int pname, int index) {
+        return GL32C.glGetInteger64i(pname, index);
     }
 
     @Override
@@ -1487,6 +1595,46 @@ public final class Lwjgl3GLRenderBackend extends RenderBackend {
     }
 
     @Override
+    public void vertexBindingDivisor(int bindingindex, int divisor) {
+        GL43C.glVertexBindingDivisor(bindingindex, divisor);
+    }
+
+    @Override
+    public int getVertexAttribi(int index, int pname) {
+        return GL20C.glGetVertexAttribi(index, pname);
+    }
+
+    @Override
+    public void getVertexAttribiv(int index, int pname, IntBuffer params) {
+        GL20C.glGetVertexAttribiv(index, pname, params);
+    }
+
+    @Override
+    public void getVertexAttribfv(int index, int pname, FloatBuffer params) {
+        GL20C.glGetVertexAttribfv(index, pname, params);
+    }
+
+    @Override
+    public void getVertexAttribdv(int index, int pname, DoubleBuffer params) {
+        GL20C.glGetVertexAttribdv(index, pname, params);
+    }
+
+    @Override
+    public void getVertexAttribIiv(int index, int pname, IntBuffer params) {
+        GL30C.glGetVertexAttribIiv(index, pname, params);
+    }
+
+    @Override
+    public void getVertexAttribIuiv(int index, int pname, IntBuffer params) {
+        GL30C.glGetVertexAttribIuiv(index, pname, params);
+    }
+
+    @Override
+    public long getVertexAttribPointer(int index, int pname) {
+        return GL20C.glGetVertexAttribPointer(index, pname);
+    }
+
+    @Override
     public int createTextures(int target) {
         return GL45C.glCreateTextures(target);
     }
@@ -1624,6 +1772,11 @@ public final class Lwjgl3GLRenderBackend extends RenderBackend {
     @Override
     public int getInteger(int pname) {
         return GL11C.glGetInteger(pname);
+    }
+
+    @Override
+    public long getInteger64(int pname) {
+        return GL32C.glGetInteger64(pname);
     }
 
     @Override
@@ -1802,6 +1955,11 @@ public final class Lwjgl3GLRenderBackend extends RenderBackend {
     }
 
     @Override
+    public boolean supportsDebugGroups() {
+        return supportsDebugOutput();
+    }
+
+    @Override
     public int setupDebugOutput(DebugMessageHandler handler) {
         if (caps == null || !(caps.OpenGL43 || caps.GL_KHR_debug)) {
             return 0;
@@ -1885,6 +2043,7 @@ public final class Lwjgl3GLRenderBackend extends RenderBackend {
 
     @Override
     public void primitiveRestartIndex(int index) {
+        if (RenderSystem.isGLES()) throw new UnsupportedOperationException("glPrimitiveRestartIndex is not available on GLES");
         GL31C.glPrimitiveRestartIndex(index);
     }
 

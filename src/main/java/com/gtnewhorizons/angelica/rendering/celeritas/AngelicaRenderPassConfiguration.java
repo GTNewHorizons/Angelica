@@ -11,7 +11,6 @@ import lombok.Getter;
 import me.jellysquid.mods.sodium.client.gui.SodiumGameOptions;
 import me.jellysquid.mods.sodium.client.gui.options.named.MipmapGeneration;
 import org.embeddedt.embeddium.impl.render.chunk.RenderPassConfiguration;
-import org.embeddedt.embeddium.impl.render.chunk.compile.sorting.QuadPrimitiveType;
 import org.embeddedt.embeddium.impl.render.chunk.terrain.TerrainRenderPass;
 import org.embeddedt.embeddium.impl.render.chunk.terrain.material.Material;
 import org.embeddedt.embeddium.impl.render.chunk.terrain.material.parameters.AlphaCutoffParameter;
@@ -37,7 +36,7 @@ public class AngelicaRenderPassConfiguration {
             .fragmentDiscard(!disableAlphaTest && alphaCutoff != AlphaCutoffParameter.ZERO)
             .vertexType(vertexType)
             .chunkFadeInDurationMs(ClientProxy.options().quality.chunkFadeInDuration)
-            .primitiveType(QuadPrimitiveType.TRIANGULATED);
+            .primitiveType(FirstVertexQuads.forBackend());
 
         samplerDefines(rgssEnabled, SodiumGameOptions.usesTerrainTexelSnap(),
             SodiumGameOptions.effectiveTextureFilterMode().usesAnisotropy(), SodiumGameOptions.terrainMipmapLevels())

@@ -40,7 +40,11 @@ public final class IndexedDrawBatch {
         int vertexFlags = 0;
         for (int i = 0; i < layout.locations.length; i++) {
             final int loc = layout.locations[i];
-            GLSMVertexInput.glVertexAttribPointer(loc, layout.sizes[i], layout.types[i], layout.normalized[i], stride, layout.offset(i));
+            if (layout.integer[i]) {
+                GLSMVertexInput.glVertexAttribIPointer(loc, layout.sizes[i], layout.types[i], stride, layout.offset(i));
+            } else {
+                GLSMVertexInput.glVertexAttribPointer(loc, layout.sizes[i], layout.types[i], layout.normalized[i], stride, layout.offset(i));
+            }
             GLSMVertexInput.glEnableVertexAttribArray(loc);
             vertexFlags |= vertexFlag(loc);
         }

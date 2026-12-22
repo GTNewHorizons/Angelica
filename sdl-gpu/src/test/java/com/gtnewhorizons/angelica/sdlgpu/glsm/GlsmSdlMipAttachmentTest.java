@@ -478,7 +478,7 @@ class GlsmSdlMipAttachmentTest {
     }
 
     private int[] levelTexels(int target, int texture, int width, int height, int level, int slice) {
-        if (target == GL11.GL_TEXTURE_1D || target == GL11.GL_TEXTURE_2D) return readTextureLevel(texture, level);
+        if (target == GL11.GL_TEXTURE_1D || target == GL11.GL_TEXTURE_2D) return readTextureLevel(target, texture, level);
         if (program == 0) {
             program = GlTestSupport.program(GlsmSdlHeadlessRig.FULLSCREEN_VERTEX, FETCH_SLICE.formatted(target == GL12.GL_TEXTURE_3D ? "sampler3D" : "sampler2DArray"));
             vao = GLSMVertexInput.glGenVertexArrays();

@@ -9,6 +9,7 @@ import com.gtnewhorizons.angelica.glsm.dsa.DSAEXT;
 import com.gtnewhorizons.angelica.glsm.dsa.DSAUnsupported;
 import com.gtnewhorizons.angelica.glsm.ffp.ShaderManager;
 import com.gtnewhorizons.angelica.glsm.texture.TextureInfoCache;
+import com.gtnewhorizons.angelica.glsm.texture.TextureTargets;
 import org.taumc.celeritas.lwjgl.LWJGLServiceProvider;
 import org.taumc.glsl.grammar.GLSLParser;
 import lombok.Getter;
@@ -50,6 +51,7 @@ public class RenderSystem {
     private static boolean supportsStencilTexturing;
     private static boolean supportsTextureStorage;
     private static boolean supportsTesselation;
+    private static int textureTargets = TextureTargets.ALL_TARGETS;
     private static boolean supportsSamplerObjects;
     private static boolean supportsProgramBinary;
     private static int maxImageUnits;
@@ -133,6 +135,13 @@ public class RenderSystem {
         supportsClearTexture = GLStateManager.capabilities.OpenGL44 || GLStateManager.capabilities.GL_ARB_clear_texture;
         supportsStencilTexturing = GLStateManager.capabilities.OpenGL43 || GLStateManager.capabilities.GL_ARB_stencil_texturing;
         supportsTextureStorage = isGLES ? glesVersion >= 300 : GLStateManager.capabilities.OpenGL42 || GLStateManager.capabilities.GL_ARB_texture_storage;
+        textureTargets = TextureTargets.supportedTargets(!isGLES,
+            !isGLES || glesVersion >= 320 || hasExtension("GL_EXT_texture_buffer") || hasExtension("GL_OES_texture_buffer"),
+            !isGLES || glesVersion >= 310,
+            !isGLES || glesVersion >= 320 || hasExtension("GL_OES_texture_storage_multisample_2d_array"),
+            isGLES
+                ? glesVersion >= 320 || hasExtension("GL_EXT_texture_cube_map_array") || hasExtension("GL_OES_texture_cube_map_array")
+                : GLStateManager.capabilities.OpenGL40 || GLStateManager.capabilities.GL_ARB_texture_cube_map_array);
         final boolean esClipExt = !isGLES || hasExtension("GL_EXT_clip_cull_distance");
         final int maxClipDistances = esClipExt ? RENDER_BACKEND.getInteger(GL30.GL_MAX_CLIP_DISTANCES) : 0;
         clipDistanceEmulated = SystemProperties.EMULATE_CLIP_DISTANCES || maxClipDistances < GLStateManager.MAX_CLIP_PLANES;
@@ -398,8 +407,7 @@ public class RenderSystem {
     }
 
     public static void vertexAttrib4f(int index, float v0, float v1, float v2, float v3) {
-        GLStateManager.rejectExitCapture();
-        RENDER_BACKEND.vertexAttrib4f(index, v0, v1, v2, v3);
+        GLSMCurrentAttribs.glVertexAttrib4f(index, v0, v1, v2, v3);
     }
 
     public static void detachShader(int program, int shader) {
@@ -585,14 +593,19 @@ public class RenderSystem {
 
     public static void bindTextureToUnit(int unit, int texture) {
         if (unit == 0) GLStateManager.recordExitTextureBind(GL11.GL_TEXTURE_2D, 0);
-        else if (GLSMTextures.getBoundTextureForServerState(unit) != texture) GLStateManager.beforeUncapturedStateChange();
+        else if (!unitHolds(0, unit, texture)) GLStateManager.beforeUncapturedStateChange();
         dsaState.bindTextureToUnit(unit, texture);
     }
 
     public static void bindTextureToUnit(int target, int unit, int texture) {
         if (unit == 0) GLStateManager.recordExitTextureBind(target, 0);
-        else if (GLSMTextures.getBoundTextureForServerState(unit) != texture) GLStateManager.beforeUncapturedStateChange();
+        else if (!unitHolds(target, unit, texture)) GLStateManager.beforeUncapturedStateChange();
         dsaState.bindTextureToUnit(target, unit, texture);
+    }
+
+    private static boolean unitHolds(int target, int unit, int texture) {
+        final int resolved = target != 0 ? target : texture != 0 ? GLSMTextureLifetime.targetOf(texture) : GL11.GL_TEXTURE_2D;
+        return GLSMTextures.getBoundTextureForServerState(unit, resolved) == texture;
     }
 
     public static void setupProjectionMatrix(Matrix4f matrix) {
@@ -691,6 +704,10 @@ public class RenderSystem {
 
     public static boolean supportsPackedFloatRenderable() {
         return GLStateManager.capabilities.OpenGL30 && maxGlslVersion >= 130;
+    }
+
+    static int textureTargets() {
+        return textureTargets;
     }
 
     public static boolean supportsTesselation() {

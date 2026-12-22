@@ -22,11 +22,11 @@ class Std140WriterTest {
     }
 
     private static UniformMemberInfo single(int byteOffset, int byteSize, int vectorSize, int columns) {
-        return new UniformMemberInfo(byteOffset, byteSize, /*arrayStride*/ 0, /*isVertex*/ true, vectorSize, columns, FP32, /*arrayLen*/ 1);
+        return new UniformMemberInfo(byteOffset, byteSize, 0, vectorSize, columns, FP32, 1);
     }
 
     private static UniformMemberInfo array(int byteOffset, int arrayStride, int arrayLen, int vectorSize, int columns) {
-        return new UniformMemberInfo(byteOffset, arrayStride * arrayLen, arrayStride, /*isVertex*/ true, vectorSize, columns, FP32, arrayLen);
+        return new UniformMemberInfo(byteOffset, arrayStride * arrayLen, arrayStride, vectorSize, columns, FP32, arrayLen);
     }
 
     private static void assertEq(float expected, float actual, String at) {
@@ -127,7 +127,7 @@ class Std140WriterTest {
             final FloatBuffer ubo = outBuf(4);
             try {
                 Std140Writer.write(ubo,
-                    new UniformMemberInfo(0, 4, 0, true, /*vec*/ 0, /*cols*/ 0, FP32, 1),
+                    new UniformMemberInfo(0, 4, 0, 0, 0, FP32, 1),
                     new float[]{1f}, 1);
             } finally {
                 MemoryUtil.memFree(ubo);

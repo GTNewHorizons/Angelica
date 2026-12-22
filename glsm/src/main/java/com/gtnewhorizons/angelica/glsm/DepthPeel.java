@@ -5,8 +5,6 @@ import com.gtnewhorizons.angelica.glsm.stacks.ColorMaskStack;
 import com.gtnewhorizons.angelica.glsm.stacks.DepthStateStack;
 import org.lwjgl.opengl.GL11;
 
-import static com.gtnewhorizons.angelica.glsm.backend.BackendManager.RENDER_BACKEND;
-
 /// Per-draw state for depth peeling. Color passes skip the depth test but keep the draw's depth writes, so the target
 /// ends with the nearest peeled depth and the rest pass's own test keeps only what is in front of it. Draws with an
 /// application program cannot run [#GLSL], so they skip the peels and draw unsorted afterwards.
@@ -46,7 +44,13 @@ public final class DepthPeel {
     private static Pass pass = Pass.OFF;
     private static boolean unbounded;
     private static boolean overridden;
+    private static boolean colorMaskOverridden;
     private static boolean skippedApplicationDraws;
+    private static int savedColorMask;
+    private static boolean savedBufferMasksSplit;
+    private static final int[] savedBufferMasks = new int[GLStateManager.MAX_DRAW_BUFFERS];
+    private static boolean savedDepthMask;
+    private static int savedDepthFunc;
 
     private DepthPeel() {}
 
@@ -81,25 +85,39 @@ public final class DepthPeel {
             skippedApplicationDraws = true;
             return false;
         }
-        if (pass == Pass.DEPTH) {
-            RENDER_BACKEND.colorMask(false, false, false, false);
-            RENDER_BACKEND.depthMask(true);
-            RENDER_BACKEND.depthFunc(GL11.GL_GREATER);
-            overridden = true;
-        } else if (pass == Pass.COLOR) {
-            RENDER_BACKEND.depthFunc(GL11.GL_ALWAYS);
-            overridden = true;
+        if (pass != Pass.DEPTH && pass != Pass.COLOR) return true;
+        final GLContextState glCtx = GLStateManager.ctx();
+        final DepthStateStack depth = glCtx.depthState;
+        savedDepthMask = depth.isEnabled();
+        savedDepthFunc = depth.getFunc();
+        colorMaskOverridden = pass == Pass.DEPTH;
+        if (colorMaskOverridden) {
+            final ColorMaskStack mask = glCtx.colorMask;
+            savedColorMask = GLSMBlend.maskBits(mask.red, mask.green, mask.blue, mask.alpha);
+            savedBufferMasksSplit = glCtx.bufferColorMasks.isSplit();
+            if (savedBufferMasksSplit) {
+                for (int i = 1; i < savedBufferMasks.length; i++) savedBufferMasks[i] = GLSMBlend.bufferColorMask(glCtx, i);
+            }
+            GLSMBlend.setColorMaskInternal(glCtx, false, false, false, false);
+            GLSMDepthStencilAlpha.setDepthMaskInternal(glCtx, true);
+            GLSMDepthStencilAlpha.setDepthFuncInternal(glCtx, GL11.GL_GREATER);
+        } else {
+            GLSMDepthStencilAlpha.setDepthFuncInternal(glCtx, GL11.GL_ALWAYS);
         }
+        overridden = true;
         return true;
     }
 
     public static void end() {
         if (!overridden) return;
         overridden = false;
-        final ColorMaskStack mask = GLSMBlend.getColorMask();
-        final DepthStateStack depth = GLSMDepthStencilAlpha.getDepthState();
-        RENDER_BACKEND.colorMask(mask.red, mask.green, mask.blue, mask.alpha);
-        RENDER_BACKEND.depthMask(depth.isEnabled());
-        RENDER_BACKEND.depthFunc(depth.getFunc());
+        final GLContextState glCtx = GLStateManager.ctx();
+        if (colorMaskOverridden) {
+            final int bits = savedColorMask;
+            GLSMBlend.setColorMaskInternal(glCtx, (bits & GLSMBlend.MASK_RED) != 0, (bits & GLSMBlend.MASK_GREEN) != 0, (bits & GLSMBlend.MASK_BLUE) != 0, (bits & GLSMBlend.MASK_ALPHA) != 0);
+            if (savedBufferMasksSplit) GLSMBlend.setBufferColorMasksInternal(glCtx, savedBufferMasks);
+        }
+        GLSMDepthStencilAlpha.setDepthMaskInternal(glCtx, savedDepthMask);
+        GLSMDepthStencilAlpha.setDepthFuncInternal(glCtx, savedDepthFunc);
     }
 }

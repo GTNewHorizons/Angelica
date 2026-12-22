@@ -3,19 +3,44 @@ package com.gtnewhorizons.angelica.glsm;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.GL33;
+import org.lwjgl.opengl.GL41;
 
 public final class GLTypes {
 
+    public static final int INDEX_TYPE_SLOTS = 3;
+
     private GLTypes() {}
+
+    public static int indexTypeSlot(int glType) {
+        final int offset = glType - GL11.GL_UNSIGNED_BYTE;
+        return offset >= 0 && offset < 2 * INDEX_TYPE_SLOTS && (offset & 1) == 0 ? offset >> 1 : -1;
+    }
+
+    public static int indexTypeOfSlot(int slot) {
+        return GL11.GL_UNSIGNED_BYTE + 2 * slot;
+    }
 
     public static int sizeBytes(int glType) {
         return switch (glType) {
             case GL11.GL_BYTE, GL11.GL_UNSIGNED_BYTE -> 1;
             case GL11.GL_SHORT, GL11.GL_UNSIGNED_SHORT, GL30.GL_HALF_FLOAT -> 2;
-            case GL11.GL_INT, GL11.GL_UNSIGNED_INT, GL11.GL_FLOAT -> 4;
+            case GL11.GL_INT, GL11.GL_UNSIGNED_INT, GL11.GL_FLOAT, GL41.GL_FIXED -> 4;
             case GL11.GL_DOUBLE -> 8;
             default -> throw new IllegalArgumentException("Unknown GL type: 0x" + Integer.toHexString(glType));
         };
+    }
+
+    public static int vertexElementBytes(int size, int glType) {
+        return isPackedVertexType(glType) ? 4 : (size == GL12.GL_BGRA ? 4 : size) * sizeBytes(glType);
+    }
+
+    public static int vertexAlignBytes(int glType) {
+        return isPackedVertexType(glType) ? 4 : sizeBytes(glType);
+    }
+
+    private static boolean isPackedVertexType(int glType) {
+        return glType == GL12.GL_UNSIGNED_INT_2_10_10_10_REV || glType == GL33.GL_INT_2_10_10_10_REV || glType == GL30.GL_UNSIGNED_INT_10F_11F_11F_REV;
     }
 
     public static int packedTexelBytes(int glType) {

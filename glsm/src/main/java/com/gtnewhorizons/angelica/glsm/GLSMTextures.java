@@ -16,6 +16,8 @@ import com.gtnewhorizons.angelica.glsm.states.TextureUnitArray;
 import com.gtnewhorizons.angelica.glsm.texture.TextureInfo;
 import com.gtnewhorizons.angelica.glsm.texture.TextureInfoCache;
 import com.gtnewhorizons.angelica.glsm.texture.TextureStaging;
+import com.gtnewhorizons.angelica.glsm.texture.TextureTargets;
+import com.gtnewhorizons.angelica.glsm.stacks.TextureUnitBooleanStateStack;
 import org.lwjgl.opengl.EXTTextureFilterAnisotropic;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
@@ -35,18 +37,19 @@ import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 import java.nio.ShortBuffer;
 
+import static com.gtnewhorizons.angelica.glsm.GLContextState.GEN_TEXTURE;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.LOGGER;
+import static com.gtnewhorizons.angelica.glsm.GLStateManager.MAX_ACTIVE_TEXTURE_UNITS;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.MAX_TEXTURE_COORDS;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.MAX_TEXTURE_UNITS;
-import static com.gtnewhorizons.angelica.glsm.GLStateManager.acquireDrawLock;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.beforeUncapturedStateChange;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.ctx;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.isCachingEnabled;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.isRecordingDisplayList;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.mod;
+import static com.gtnewhorizons.angelica.glsm.GLStateManager.recordError;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.recordExitTextureBind;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.rejectExitCapture;
-import static com.gtnewhorizons.angelica.glsm.GLStateManager.releaseDrawLock;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.requireContext;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.warnOnce;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.warnOnceTrace;
@@ -148,6 +151,7 @@ public final class GLSMTextures {
         }
         final int newTexture = texture - GL13.GL_TEXTURE0;
         if (!isValidTextureUnit(newTexture, texture, "glActiveTexture")) {
+            recordError(GL11.GL_INVALID_ENUM);
             return;
         }
         final boolean caching = isCachingEnabled();
@@ -157,8 +161,31 @@ public final class GLSMTextures {
         }
     }
 
+    static void setActiveTextureInternal(GLContextState glCtx, int unit) {
+        if (isCachingEnabled()) glCtx.activeTextureUnit.setValue(unit);
+        RENDER_BACKEND.activeTexture(GL13.GL_TEXTURE0 + unit);
+    }
+
+    public static void bindTextureInternal(int target, int texture) {
+        bindTextureInternal(ctx(), target, texture);
+    }
+
+    static void bindTextureInternal(GLContextState glCtx, int target, int texture) {
+        if (isCachingEnabled()) {
+            final int slot = TextureTargets.index(target);
+            final int activeUnit = glCtx.activeTextureUnit.getValue();
+            if (texture != 0 && activeUnit > glCtx.maxBoundTextureUnit) glCtx.maxBoundTextureUnit = activeUnit;
+            final TextureBindingStack textureUnit = glCtx.textures.getTextureUnitBindings(activeUnit);
+            if (slot >= 0 && textureUnit.getBindingAt(slot) != texture) {
+                textureUnit.storeBindingAt(slot, texture);
+                glCtx.generations[GEN_TEXTURE]++;
+            }
+        }
+        RENDER_BACKEND.bindTexture(target, texture);
+    }
+
     private static boolean isValidTextureUnit(int unit, int rawEnum, String function) {
-        return isValidTextureUnit(unit, MAX_TEXTURE_UNITS, rawEnum, function);
+        return isValidTextureUnit(unit, MAX_ACTIVE_TEXTURE_UNITS, rawEnum, function);
     }
 
     private static boolean isValidTextureUnit(int unit, int limit, int rawEnum, String function) {
@@ -179,9 +206,24 @@ public final class GLSMTextures {
         return glCtx.textures.getTextureUnitBindings(glCtx.activeTextureUnit.getValue()).getBufferBinding();
     }
 
+    static int getCachedBindingForQuery(GLContextState glCtx, int bindingQuery) {
+        return glCtx.textures.getTextureUnitBindings(glCtx.activeTextureUnit.getValue()).getBindingAt(TextureTargets.bindingQueryIndex(bindingQuery));
+    }
+
+    public static int getBoundTextureForServerState(int unit, int target) {
+        final GLContextState glCtx = ctx();
+        if (isCachingEnabled()) return glCtx.textures.getTextureUnitBindings(unit).getBinding(target);
+        final int active = RENDER_BACKEND.getInteger(GL13.GL_ACTIVE_TEXTURE) - GL13.GL_TEXTURE0;
+        if (active != unit) setActiveTextureInternal(glCtx, unit);
+        final int binding = RENDER_BACKEND.getInteger(TextureTargets.bindingQuery(target));
+        if (active != unit) setActiveTextureInternal(glCtx, active);
+        return binding;
+    }
+
     public static void glClientActiveTexture(int texture) {
         final int unit = texture - GL13.GL_TEXTURE0;
         if (!isValidTextureUnit(unit, MAX_TEXTURE_COORDS, texture, "glClientActiveTexture")) {
+            recordError(GL11.GL_INVALID_ENUM);
             return;
         }
         final GLContextState glCtx = ctx();
@@ -212,35 +254,46 @@ public final class GLSMTextures {
                 return;
             }
         }
-        final long claim = GLSMTextureLifetime.claimForBind(texture, target);
-        if (claim == GLSMTextureLifetime.BIND_REJECTED) return;
+        final int slot = TextureTargets.index(target);
+        if (slot < 0) {
+            recordError(GL11.GL_INVALID_ENUM);
+            return;
+        }
+        final boolean caching = isCachingEnabled();
+        final int activeUnit = glCtx.activeTextureUnit.getValue();
+        final TextureBindingStack textureUnit = glCtx.textures.getTextureUnitBindings(activeUnit);
+        final boolean changes = !caching || bindChanges(textureUnit, slot, texture);
+        if (!changes && !GLSMTextureLifetime.hasPendingDeletes()) return;
+        final long claim = GLSMTextureLifetime.claimForBind(texture, target, slot);
+        if (claim == GLSMTextureLifetime.BIND_REJECTED) {
+            recordError(GL11.GL_INVALID_OPERATION);
+            return;
+        }
 
-        if (!isCachingEnabled()) {
+        if (!caching) {
             RENDER_BACKEND.bindTexture(target, texture);
             GLSMTextureLifetime.finishRescue(target, texture, claim);
             return;
         }
 
-        final int activeUnit = glCtx.activeTextureUnit.getValue();
-        final TextureBindingStack textureUnit = glCtx.textures.getTextureUnitBindings(activeUnit);
-        if (target == GL31.GL_TEXTURE_BUFFER) {
-            if (textureUnit.getBufferBinding() != texture) {
+        if (slot == TextureTargets.TEXTURE_BUFFER) {
+            if (changes) {
                 beforeUncapturedStateChange();
                 RENDER_BACKEND.bindTexture(target, texture);
                 mod(textureUnit).setBufferBinding(texture);
-                GLSMAttribStack.trackBufferTextureUnit(glCtx, activeUnit, texture);
+                glCtx.generations[GEN_TEXTURE]++;
                 if (activeUnit > glCtx.maxBoundTextureUnit) glCtx.maxBoundTextureUnit = activeUnit;
             }
             GLSMTextureLifetime.finishRescue(target, texture, claim);
             return;
         }
-        final int cachedBinding = textureUnit.getBinding();
 
-        if (cachedBinding != texture || (texture == 0 && textureUnit.getTarget() != target)) {
+        if (changes) {
             if (activeUnit != 0 || target != GL11.GL_TEXTURE_2D) beforeUncapturedStateChange();
             if (Tracy.ENABLED) texBindMisses++;
             RENDER_BACKEND.bindTexture(target, texture);
             mod(textureUnit).setBinding(texture, target);
+            glCtx.generations[GEN_TEXTURE]++;
             if (texture != 0) {
                 if (activeUnit > glCtx.maxBoundTextureUnit) glCtx.maxBoundTextureUnit = activeUnit;
             }
@@ -250,26 +303,35 @@ public final class GLSMTextures {
                     GLSMHooks.textureBindEvent.textureId = texture;
                     GLSMHooks.TEXTURE_BIND.post(GLSMHooks.textureBindEvent);
                 }
-                RenderSystem.bindTextureToUnit(0, texture);
+                RenderSystem.bindTextureToUnit(GL11.GL_TEXTURE_2D, 0, texture);
                 glCtx.lockBindCallback = false;
             }
         }
         GLSMTextureLifetime.finishRescue(target, texture, claim);
     }
 
+    private static boolean bindChanges(TextureBindingStack textureUnit, int slot, int texture) {
+        if (textureUnit.getBindingAt(slot) != texture) return true;
+        // A zero slot may still be bound in the backend after a deferred-delete flush cleared it from a drawable context.
+        if (texture == 0 && textureUnit.backendMayHold(slot)) return true;
+        return slot != TextureTargets.TEXTURE_BUFFER && textureUnit.lastTargetIndex() != slot;
+    }
+
     private static void bindTextureUnitByName(int unit, int texture) {
-        if (GLSMTextureLifetime.isDeferredDelete(texture)) return;
+        if (GLSMTextureLifetime.isDeferredDelete(texture)) {
+            recordError(GL11.GL_INVALID_OPERATION);
+            return;
+        }
         final CommandRecorder paused = DisplayListManager.pauseRecording();
         final int saved = getActiveTextureUnit();
         try {
             glActiveTexture(GL13.GL_TEXTURE0 + unit);
             if (texture == 0) {
                 final TextureBindingStack bindings = ctx().textures.getTextureUnitBindings(unit);
-                // Read before the 2D unbind, which overwrites the unit's cached target.
-                final int target = bindings.getTarget();
                 glBindTexture(GL11.GL_TEXTURE_2D, 0);
-                if (!GLSMTextureLifetime.is2D(target)) glBindTexture(target, 0);
-                if (bindings.getBufferBinding() != 0) glBindTexture(GL31.GL_TEXTURE_BUFFER, 0);
+                for (int t = 0; t < TextureTargets.TARGET_COUNT; t++) {
+                    if (bindings.getBindingAt(t) != 0) glBindTexture(TextureTargets.target(t), 0);
+                }
             } else {
                 glBindTexture(GLSMTextureLifetime.targetOf(texture), texture);
             }
@@ -280,7 +342,10 @@ public final class GLSMTextures {
     }
 
     public static void glBindTextures(int first, int count, IntBuffer textures) {
-        if (first < 0 || !isValidTextureUnit(first + count - 1, GL13.GL_TEXTURE0 + first + count - 1, "glBindTextures")) return;
+        if (first < 0 || first + count > RenderSystem.getMaxCombinedTextureImageUnits()) {
+            recordError(GL11.GL_INVALID_OPERATION);
+            return;
+        }
         if (textures != null) requireRemaining(textures, count);
         for (int i = 0; i < count; i++) bindTextureUnitByName(first + i, textures == null ? 0 : textures.get(textures.position() + i));
     }
@@ -295,6 +360,7 @@ public final class GLSMTextures {
 
     public static void glBindTextureUnit(int unit, int texture) {
         if (isValidTextureUnit(unit, GL13.GL_TEXTURE0 + unit, "glBindTextureUnit")) bindTextureUnitByName(unit, texture);
+        else recordError(GL11.GL_INVALID_VALUE);
     }
 
     public static void glBindMultiTextureEXT(int texunit, int target, int texture) {
@@ -469,30 +535,31 @@ public final class GLSMTextures {
     public static int glGenTextures() {
         requireContext("glGenTextures");
         GLSMTextureLifetime.flushDeferredTextureDeletes();
-        return RENDER_BACKEND.genTextures();
+        final int id = RENDER_BACKEND.genTextures();
+        GLSMTextureLifetime.markIssued(id);
+        return id;
     }
 
     public static void glGenTextures(IntBuffer textures) {
         requireContext("glGenTextures");
         GLSMTextureLifetime.flushDeferredTextureDeletes();
         RENDER_BACKEND.genTextures(textures);
+        for (int i = textures.position(); i < textures.limit(); i++) GLSMTextureLifetime.markIssued(textures.get(i));
     }
 
     public static void glGenTextures(int[] textures) {
         requireContext("glGenTextures");
         GLSMTextureLifetime.flushDeferredTextureDeletes();
-        for (int i = 0; i < textures.length; i++) textures[i] = RENDER_BACKEND.genTextures();
+        for (int i = 0; i < textures.length; i++) {
+            textures[i] = RENDER_BACKEND.genTextures();
+            GLSMTextureLifetime.markIssued(textures[i]);
+        }
     }
 
     public static int glCreateTextures(int target) {
         requireContext("glCreateTextures");
         final int id = RENDER_BACKEND.createTextures(target);
-        final boolean locked = acquireDrawLock();
-        try {
-            GLSMTextureLifetime.recordTarget(id, target);
-        } finally {
-            if (locked) releaseDrawLock();
-        }
+        GLSMTextureLifetime.recordTarget(id, target);
         return id;
     }
 
@@ -516,7 +583,33 @@ public final class GLSMTextures {
     }
 
     static void enableTexture(GLContextState glCtx) {
-        glCtx.textures.getTextureUnitStates(glCtx.activeTextureUnit.getValue()).enable();
+        setUnitCapability(glCtx, GL11.GL_TEXTURE_2D, true);
+    }
+
+    static void setUnitCapability(GLContextState glCtx, int cap, boolean enabled) {
+        final TextureUnitBooleanStateStack state = fixedFunctionCapability(glCtx, cap);
+        if (state == null) return;
+        if (enabled) state.enable();
+        else state.disable();
+    }
+
+    static boolean isUnitCapabilityEnabled(GLContextState glCtx, int cap) {
+        final TextureUnitBooleanStateStack state = fixedFunctionCapability(glCtx, cap);
+        return state != null && state.isEnabled();
+    }
+
+    private static TextureUnitBooleanStateStack fixedFunctionCapability(GLContextState glCtx, int cap) {
+        if (isFixedFunctionUnit(glCtx)) return glCtx.textures.getUnitCapability(cap, glCtx.activeTextureUnit.getValue());
+        if (cap == GL11.GL_TEXTURE_GEN_S || cap == GL11.GL_TEXTURE_GEN_T || cap == GL11.GL_TEXTURE_GEN_R || cap == GL11.GL_TEXTURE_GEN_Q) recordError(GL11.GL_INVALID_OPERATION);
+        return null;
+    }
+
+    static boolean isFixedFunctionUnit(GLContextState glCtx) {
+        return glCtx.activeTextureUnit.getValue() < MAX_TEXTURE_COORDS;
+    }
+
+    static boolean hasTextureMatrixStack(GLContextState glCtx) {
+        return glCtx.activeTextureUnit.getValue() < MAX_TEXTURE_UNITS;
     }
 
     public static void disableTexture() {
@@ -531,7 +624,7 @@ public final class GLSMTextures {
     }
 
     static void disableTexture(GLContextState glCtx) {
-        glCtx.textures.getTextureUnitStates(glCtx.activeTextureUnit.getValue()).disable();
+        setUnitCapability(glCtx, GL11.GL_TEXTURE_2D, false);
     }
 
     public static void setFilter(boolean bilinear, boolean mipmap) {
@@ -559,19 +652,31 @@ public final class GLSMTextures {
         clearTextureBindings(glCtx, id);
     }
 
+    private static boolean holds(TextureBindingStack bindings, int id) {
+        for (int t = 0; t < TextureTargets.TARGET_COUNT; t++) {
+            if (bindings.getBindingAt(t) == id) return true;
+        }
+        return false;
+    }
+
     static void clearTextureBindings(GLContextState glCtx, int id) {
+        boolean cleared = false;
         for (int i = 0; i <= glCtx.maxBoundTextureUnit; i++) {
             final TextureBindingStack bindings = glCtx.textures.getTextureUnitBindings(i);
-            if (bindings.getBinding() == id) mod(bindings).setBinding(0);
-            if (bindings.getBufferBinding() == id) mod(bindings).setBufferBinding(0);
+            if (holds(bindings, id)) {
+                mod(bindings).clearBinding(id);
+                cleared = true;
+            }
         }
 
         for (int i = 0; i <= glCtx.maxBoundImageUnit; i++) {
             final ImageUnitBinding image = glCtx.imageUnits.get(i);
             if (image != null && image.getTexture() == id) {
                 image.reset();
+                cleared = true;
             }
         }
+        if (cleared) glCtx.generations[GEN_TEXTURE]++;
     }
 
     public static int getActiveTextureUnit() {
@@ -890,10 +995,11 @@ public final class GLSMTextures {
         final int height = RENDER_BACKEND.getTexLevelParameteri(target, level, GL11.GL_TEXTURE_HEIGHT);
         if (width <= 0 || height <= 0) return;
 
-        final int prevReadFb = RENDER_BACKEND.getInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
+        final GLContextState glCtx = ctx();
+        final int prevReadFb = glCtx.readFramebuffer;
         final int fbo = RENDER_BACKEND.genFramebuffers();
         try {
-            RENDER_BACKEND.bindFramebuffer(GL30.GL_READ_FRAMEBUFFER, fbo);
+            GLSMFramebuffer.bindFramebufferInternal(glCtx, GL30.GL_READ_FRAMEBUFFER, fbo);
             RENDER_BACKEND.framebufferTexture2D(GL30.GL_READ_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, target, texId, level);
             final int status = RENDER_BACKEND.checkFramebufferStatus(GL30.GL_READ_FRAMEBUFFER);
             if (status != GL30.GL_FRAMEBUFFER_COMPLETE) {
@@ -915,7 +1021,8 @@ public final class GLSMTextures {
                 GLSMBuffers.restorePixelPackBuffer();
             }
         } finally {
-            RENDER_BACKEND.bindFramebuffer(GL30.GL_READ_FRAMEBUFFER, prevReadFb);
+            GLSMFramebuffer.bindFramebufferInternal(glCtx, GL30.GL_READ_FRAMEBUFFER, prevReadFb);
+            glCtx.framebufferStates.remove(fbo);
             RENDER_BACKEND.deleteFramebuffers(fbo);
         }
     }
@@ -954,6 +1061,7 @@ public final class GLSMTextures {
         cacheTexBuffer(target, internalformat, buffer);
     }
     private static void cacheTexBuffer(int target, int internalFormat, int buffer) {
+        ProvokingVertexEmulation.onGpuWritable(buffer);
         final int texture = target == GL31.GL_TEXTURE_BUFFER ? getBoundBufferTexture() : 0;
         if (texture != 0) TextureInfoCache.INSTANCE.onTexBuffer(texture, internalFormat, buffer);
     }
@@ -981,7 +1089,8 @@ public final class GLSMTextures {
     public static void glDeleteSamplers(int sampler) {
         rejectExitCapture();
         if (sampler == 0) return;
-        ctx().samplerUnits.unbindEverywhere(sampler);
+        final GLContextState glCtx = ctx();
+        if (glCtx.samplerUnits.unbindEverywhere(sampler)) glCtx.generations[GEN_TEXTURE]++;
         RENDER_BACKEND.deleteSamplers(sampler);
     }
 
@@ -1001,6 +1110,7 @@ public final class GLSMTextures {
         rejectExitCapture();
         if (isCachingEnabled() && unit >= 0 && unit < units.size() && units.get(unit) == sampler) return;
         beforeUncapturedStateChange();
+        ctx().generations[GEN_TEXTURE]++;
         if (!units.set(unit, sampler)) {
             warnOnce("samplerUnitRange", "glBindSampler unit {} exceeds GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS {}", unit, units.size());
         }
@@ -1011,6 +1121,7 @@ public final class GLSMTextures {
         final SamplerUnitArray units = ctx().samplerUnits;
         if (units.getHighestBoundUnit() < 0) return;
         beforeUncapturedStateChange();
+        ctx().generations[GEN_TEXTURE]++;
         for (int unit = units.getHighestBoundUnit(); unit >= 0; unit = units.getHighestBoundUnit()) {
             units.set(unit, 0);
             RENDER_BACKEND.bindSampler(unit, 0);
@@ -1419,7 +1530,7 @@ public final class GLSMTextures {
         if (binding == null) {
             warnOnce("imageUnitRange", "glBindImageTexture unit {} exceeds GL_MAX_IMAGE_UNITS {}", unit, glCtx.imageUnits.size());
         } else {
-            binding.setBinding(texture, level, texture != 0 && layered, texture != 0 ? layer : 0, access, format);
+            if (binding.setBinding(texture, level, texture != 0 && layered, texture != 0 ? layer : 0, access, format)) glCtx.generations[GEN_TEXTURE]++;
             if (texture != 0 && unit > glCtx.maxBoundImageUnit) glCtx.maxBoundImageUnit = unit;
         }
         if (access != GL15.GL_READ_ONLY) TextureInfoCache.INSTANCE.onWrittenOutsideUploads(texture);
@@ -1484,6 +1595,7 @@ public final class GLSMTextures {
     public static void glGetTexImage(int target, int level, int format, int type, long pixels) {
         rejectExitCapture();
         RENDER_BACKEND.getTexImage(target, level, format, type, pixels);
+        if (ProvokingVertexEmulation.ENABLED) ProvokingVertexEmulation.onWrite(ctx().boundPixelPackBuffer);
     }
 
     public static IntegerStateStack getActiveTextureUnitStack() {

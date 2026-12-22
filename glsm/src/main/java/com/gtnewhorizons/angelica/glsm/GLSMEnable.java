@@ -1,16 +1,27 @@
 package com.gtnewhorizons.angelica.glsm;
 
 import com.gtnewhorizons.angelica.glsm.DisplayListManager.RecordMode;
+import com.gtnewhorizons.angelica.glsm.stacks.ArrayStateStack;
+import com.gtnewhorizons.angelica.glsm.stacks.BooleanStateStack;
+import com.gtnewhorizons.angelica.glsm.states.BooleanState;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.GL31;
+import org.lwjgl.opengl.GL32;
+import org.lwjgl.opengl.GL40;
+import org.lwjgl.opengl.GL43;
 
+import static com.gtnewhorizons.angelica.glsm.GLContextState.GEN_BLEND;
+import static com.gtnewhorizons.angelica.glsm.GLContextState.GEN_VIEWPORT;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.MAX_CLIP_PLANES;
+import static com.gtnewhorizons.angelica.glsm.GLStateManager.beforeUncapturedStateChange;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.ctx;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.isCachingEnabled;
+import static com.gtnewhorizons.angelica.glsm.GLStateManager.recordError;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.rejectExitCapture;
 import static com.gtnewhorizons.angelica.glsm.backend.BackendManager.RENDER_BACKEND;
 
@@ -91,14 +102,18 @@ public final class GLSMEnable {
             case GL30.GL_RASTERIZER_DISCARD -> glCtx.rasterizerDiscard.enable();
             case GL11.GL_SCISSOR_TEST -> GLSMRasterizer.enableScissorTest(glCtx);
             case GL11.GL_STENCIL_TEST -> glCtx.stencilTest.enable();
-            case GL11.GL_TEXTURE_1D -> glCtx.textures.getTexture1DStates(glCtx.activeTextureUnit.getValue()).enable();
+            case GL11.GL_TEXTURE_1D, GL12.GL_TEXTURE_3D, GL13.GL_TEXTURE_CUBE_MAP, GL11.GL_TEXTURE_GEN_S, GL11.GL_TEXTURE_GEN_T, GL11.GL_TEXTURE_GEN_R, GL11.GL_TEXTURE_GEN_Q -> GLSMTextures.setUnitCapability(glCtx, cap, true);
             case GL11.GL_TEXTURE_2D -> GLSMTextures.enableTexture(glCtx);
-            case GL12.GL_TEXTURE_3D -> glCtx.textures.getTexture3DStates(glCtx.activeTextureUnit.getValue()).enable();
-            case GL13.GL_TEXTURE_CUBE_MAP -> glCtx.textures.getTextureCubeMapStates(glCtx.activeTextureUnit.getValue()).enable();
-            case GL11.GL_TEXTURE_GEN_S -> glCtx.textures.getTexGenSStates(glCtx.activeTextureUnit.getValue()).enable();
-            case GL11.GL_TEXTURE_GEN_T -> glCtx.textures.getTexGenTStates(glCtx.activeTextureUnit.getValue()).enable();
-            case GL11.GL_TEXTURE_GEN_R -> glCtx.textures.getTexGenRStates(glCtx.activeTextureUnit.getValue()).enable();
-            case GL11.GL_TEXTURE_GEN_Q -> glCtx.textures.getTexGenQStates(glCtx.activeTextureUnit.getValue()).enable();
+            case GL32.GL_DEPTH_CLAMP -> glCtx.depthClampState.enable();
+            case GL30.GL_FRAMEBUFFER_SRGB -> glCtx.framebufferSrgbState.enable();
+            case GL32.GL_PROGRAM_POINT_SIZE -> glCtx.programPointSizeState.enable();
+            case GL32.GL_TEXTURE_CUBE_MAP_SEAMLESS -> setPlainCap(glCtx, glCtx.cubeMapSeamlessState, true);
+            case GL40.GL_SAMPLE_SHADING -> setPlainCap(glCtx, glCtx.sampleShadingState, true);
+            case GL32.GL_SAMPLE_MASK -> setPlainCap(glCtx, glCtx.sampleMaskState, true);
+            case GL31.GL_PRIMITIVE_RESTART -> setPlainCap(glCtx, glCtx.primitiveRestartState, true);
+            case GL43.GL_PRIMITIVE_RESTART_FIXED_INDEX -> setPlainCap(glCtx, glCtx.primitiveRestartFixedIndexState, true);
+            case GL43.GL_DEBUG_OUTPUT -> setPlainCap(glCtx, glCtx.debugOutputState, true);
+            case GL43.GL_DEBUG_OUTPUT_SYNCHRONOUS -> setPlainCap(glCtx, glCtx.debugOutputSynchronousState, true);
             default -> {
                 glCtx.exitCapture.reject();
                 if (!GLSMVertexInput.setClientArrayCap(glCtx, cap, true)) RENDER_BACKEND.enable(cap);
@@ -179,14 +194,18 @@ public final class GLSMEnable {
             case GL30.GL_RASTERIZER_DISCARD -> glCtx.rasterizerDiscard.disable();
             case GL11.GL_SCISSOR_TEST -> GLSMRasterizer.disableScissorTest(glCtx);
             case GL11.GL_STENCIL_TEST -> glCtx.stencilTest.disable();
-            case GL11.GL_TEXTURE_1D -> glCtx.textures.getTexture1DStates(glCtx.activeTextureUnit.getValue()).disable();
+            case GL11.GL_TEXTURE_1D, GL12.GL_TEXTURE_3D, GL13.GL_TEXTURE_CUBE_MAP, GL11.GL_TEXTURE_GEN_S, GL11.GL_TEXTURE_GEN_T, GL11.GL_TEXTURE_GEN_R, GL11.GL_TEXTURE_GEN_Q -> GLSMTextures.setUnitCapability(glCtx, cap, false);
             case GL11.GL_TEXTURE_2D -> GLSMTextures.disableTexture(glCtx);
-            case GL12.GL_TEXTURE_3D -> glCtx.textures.getTexture3DStates(glCtx.activeTextureUnit.getValue()).disable();
-            case GL13.GL_TEXTURE_CUBE_MAP -> glCtx.textures.getTextureCubeMapStates(glCtx.activeTextureUnit.getValue()).disable();
-            case GL11.GL_TEXTURE_GEN_S -> glCtx.textures.getTexGenSStates(glCtx.activeTextureUnit.getValue()).disable();
-            case GL11.GL_TEXTURE_GEN_T -> glCtx.textures.getTexGenTStates(glCtx.activeTextureUnit.getValue()).disable();
-            case GL11.GL_TEXTURE_GEN_R -> glCtx.textures.getTexGenRStates(glCtx.activeTextureUnit.getValue()).disable();
-            case GL11.GL_TEXTURE_GEN_Q -> glCtx.textures.getTexGenQStates(glCtx.activeTextureUnit.getValue()).disable();
+            case GL32.GL_DEPTH_CLAMP -> glCtx.depthClampState.disable();
+            case GL30.GL_FRAMEBUFFER_SRGB -> glCtx.framebufferSrgbState.disable();
+            case GL32.GL_PROGRAM_POINT_SIZE -> glCtx.programPointSizeState.disable();
+            case GL32.GL_TEXTURE_CUBE_MAP_SEAMLESS -> setPlainCap(glCtx, glCtx.cubeMapSeamlessState, false);
+            case GL40.GL_SAMPLE_SHADING -> setPlainCap(glCtx, glCtx.sampleShadingState, false);
+            case GL32.GL_SAMPLE_MASK -> setPlainCap(glCtx, glCtx.sampleMaskState, false);
+            case GL31.GL_PRIMITIVE_RESTART -> setPlainCap(glCtx, glCtx.primitiveRestartState, false);
+            case GL43.GL_PRIMITIVE_RESTART_FIXED_INDEX -> setPlainCap(glCtx, glCtx.primitiveRestartFixedIndexState, false);
+            case GL43.GL_DEBUG_OUTPUT -> setPlainCap(glCtx, glCtx.debugOutputState, false);
+            case GL43.GL_DEBUG_OUTPUT_SYNCHRONOUS -> setPlainCap(glCtx, glCtx.debugOutputSynchronousState, false);
             default -> {
                 glCtx.exitCapture.reject();
                 if (!GLSMVertexInput.setClientArrayCap(glCtx, cap, false)) RENDER_BACKEND.disable(cap);
@@ -263,14 +282,10 @@ public final class GLSMEnable {
             case GL30.GL_RASTERIZER_DISCARD -> glCtx.rasterizerDiscard.isEnabled();
             case GL11.GL_SCISSOR_TEST -> glCtx.scissorTest.isEnabled();
             case GL11.GL_STENCIL_TEST -> glCtx.stencilTest.isEnabled();
-            case GL11.GL_TEXTURE_1D -> glCtx.textures.getTexture1DStates(glCtx.activeTextureUnit.getValue()).isEnabled();
-            case GL11.GL_TEXTURE_2D -> glCtx.textures.getTextureUnitStates(glCtx.activeTextureUnit.getValue()).isEnabled();
-            case GL12.GL_TEXTURE_3D -> glCtx.textures.getTexture3DStates(glCtx.activeTextureUnit.getValue()).isEnabled();
-            case GL13.GL_TEXTURE_CUBE_MAP -> glCtx.textures.getTextureCubeMapStates(glCtx.activeTextureUnit.getValue()).isEnabled();
-            case GL11.GL_TEXTURE_GEN_S -> glCtx.textures.getTexGenSStates(glCtx.activeTextureUnit.getValue()).isEnabled();
-            case GL11.GL_TEXTURE_GEN_T -> glCtx.textures.getTexGenTStates(glCtx.activeTextureUnit.getValue()).isEnabled();
-            case GL11.GL_TEXTURE_GEN_R -> glCtx.textures.getTexGenRStates(glCtx.activeTextureUnit.getValue()).isEnabled();
-            case GL11.GL_TEXTURE_GEN_Q -> glCtx.textures.getTexGenQStates(glCtx.activeTextureUnit.getValue()).isEnabled();
+            case GL11.GL_TEXTURE_1D, GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_3D, GL13.GL_TEXTURE_CUBE_MAP, GL11.GL_TEXTURE_GEN_S, GL11.GL_TEXTURE_GEN_T, GL11.GL_TEXTURE_GEN_R, GL11.GL_TEXTURE_GEN_Q -> GLSMTextures.isUnitCapabilityEnabled(glCtx, cap);
+            case GL32.GL_DEPTH_CLAMP, GL30.GL_FRAMEBUFFER_SRGB, GL32.GL_PROGRAM_POINT_SIZE, GL32.GL_TEXTURE_CUBE_MAP_SEAMLESS, GL40.GL_SAMPLE_SHADING,
+                 GL32.GL_SAMPLE_MASK, GL31.GL_PRIMITIVE_RESTART, GL43.GL_PRIMITIVE_RESTART_FIXED_INDEX, GL43.GL_DEBUG_OUTPUT,
+                 GL43.GL_DEBUG_OUTPUT_SYNCHRONOUS -> GLSMQueries.glGetBoolean(glCtx, cap);
             default -> {
                 final int conv = GLSMVertexInput.clientStateToConventional(glCtx, cap);
                 yield conv >= 0 ? glCtx.vaos.isConventionalEnabled(conv) : LegacyQueries.desc(cap) == 0 && RENDER_BACKEND.getBoolean(cap);
@@ -278,23 +293,75 @@ public final class GLSMEnable {
         };
     }
 
+    private static void setPlainCap(GLContextState glCtx, BooleanState state, boolean enabled) {
+        glCtx.exitCapture.reject();
+        state.setEnabled(enabled);
+    }
+
     public static void glEnablei(int cap, int index) {
-        rejectExitCapture();
-        RENDER_BACKEND.enablei(cap, index);
-        markIndexedCapUnknown(cap);
+        setIndexedCap(cap, index, true);
     }
 
     public static void glDisablei(int cap, int index) {
-        rejectExitCapture();
-        RENDER_BACKEND.disablei(cap, index);
-        markIndexedCapUnknown(cap);
+        setIndexedCap(cap, index, false);
     }
 
-    private static void markIndexedCapUnknown(int cap) {
-        if (cap == GL11.GL_BLEND) {
-            ctx().blendMode.setUnknownState();
-        } else if (cap == GL11.GL_SCISSOR_TEST) {
-            ctx().scissorTest.setUnknownState();
+    static boolean validIndexedCap(int cap, int index) {
+        final int count = cap == GL11.GL_BLEND || cap == GL11.GL_SCISSOR_TEST ? GLSMQueries.indexedCount(cap) : 0;
+        if (count == 0) {
+            recordError(GL11.GL_INVALID_ENUM);
+            return false;
         }
+        if (index < 0 || index >= count) {
+            recordError(GL11.GL_INVALID_VALUE);
+            return false;
+        }
+        return true;
+    }
+
+    static boolean isIndexedEnabled(GLContextState glCtx, int cap, int index) {
+        final BooleanStateStack first = cap == GL11.GL_BLEND ? glCtx.blendMode : glCtx.scissorTest;
+        final ArrayStateStack enables = cap == GL11.GL_BLEND ? glCtx.bufferBlendEnables : glCtx.scissorEnables;
+        return index == 0 || !enables.isSplit() ? first.isEnabled() : enables.getInt(index) != 0;
+    }
+
+    private static void setIndexedCap(int cap, int index, boolean enabled) {
+        rejectExitCapture();
+        final RecordMode recordMode = DisplayListManager.getRecordMode();
+        if (recordMode != RecordMode.NONE) {
+            DisplayListManager.recordIndexedCap(enabled, cap, index);
+            if (recordMode == RecordMode.COMPILE) return;
+        }
+        if (!validIndexedCap(cap, index)) return;
+        if (isCachingEnabled()) {
+            final GLContextState glCtx = ctx();
+            if (isIndexedEnabled(glCtx, cap, index) == enabled) return;
+            final BooleanStateStack first = cap == GL11.GL_BLEND ? glCtx.blendMode : glCtx.scissorTest;
+            final ArrayStateStack enables = cap == GL11.GL_BLEND ? glCtx.bufferBlendEnables : glCtx.scissorEnables;
+            if (enables.prepareWrite(index)) {
+                enables.setInt(0, first.isEnabled() ? 1 : 0);
+                enables.splitFromFirst(1);
+            }
+            if (cap == GL11.GL_SCISSOR_TEST) beforeUncapturedStateChange();
+            if (index == 0) {
+                first.beforeModify();
+                first.storeEnabled(enabled);
+            } else {
+                enables.setInt(index, enabled ? 1 : 0);
+                glCtx.generations[cap == GL11.GL_BLEND ? GEN_BLEND : GEN_VIEWPORT]++;
+            }
+        }
+        if (enabled) {
+            RENDER_BACKEND.enablei(cap, index);
+        } else {
+            RENDER_BACKEND.disablei(cap, index);
+        }
+    }
+
+    public static boolean glIsEnabledi(int cap, int index) {
+        rejectExitCapture();
+        if (!validIndexedCap(cap, index)) return false;
+        if (!isCachingEnabled()) return RENDER_BACKEND.getIntegerIndexed(cap, index) != 0;
+        return isIndexedEnabled(ctx(), cap, index);
     }
 }

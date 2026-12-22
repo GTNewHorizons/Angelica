@@ -31,7 +31,7 @@ class PixelStoreStateTest {
             .with(GL12.GL_UNPACK_SKIP_IMAGES, 1)
             .with(GL11.GL_UNPACK_SWAP_BYTES, 1)
             .with(GL11.GL_UNPACK_LSB_FIRST, 1);
-        assertEquals(new PixelStoreState(1, 64, 2, 3, 32, 1, true, true), s);
+        assertEquals(new PixelStoreState(1, 64, 2, 3, 32, 1, true, true, 0, 0, 0, 0), s);
         assertFalse(s.isDefault());
     }
 
@@ -63,7 +63,7 @@ class PixelStoreStateTest {
             .with(GL12.GL_PACK_SKIP_IMAGES, 1)
             .with(GL11.GL_PACK_SWAP_BYTES, 1)
             .with(GL11.GL_PACK_LSB_FIRST, 1);
-        assertEquals(new PixelStoreState(1, 64, 2, 3, 32, 1, true, true), s);
+        assertEquals(new PixelStoreState(1, 64, 2, 3, 32, 1, true, true, 0, 0, 0, 0), s);
         assertSame(PixelStoreState.DEFAULT, PixelStoreState.DEFAULT.with(GL11.GL_PACK_ALIGNMENT, 3));
         assertSame(PixelStoreState.DEFAULT, PixelStoreState.DEFAULT.with(GL11.GL_PACK_ROW_LENGTH, -1));
     }
@@ -75,7 +75,7 @@ class PixelStoreStateTest {
 
     @Test
     void unchangedValueReturnsSameInstance() {
-        final PixelStoreState s = new PixelStoreState(1, 64, 2, 3, 32, 1, true, true);
+        final PixelStoreState s = new PixelStoreState(1, 64, 2, 3, 32, 1, true, true, 0, 0, 0, 0);
         assertSame(s, s.with(GL11.GL_UNPACK_ALIGNMENT, 1));
         assertSame(s, s.with(GL11.GL_PACK_ALIGNMENT, 1));
         assertSame(s, s.with(GL11.GL_UNPACK_ROW_LENGTH, 64));

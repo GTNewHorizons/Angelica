@@ -1,6 +1,5 @@
 package com.gtnewhorizons.angelica.glsm.texture;
 
-import com.gtnewhorizons.angelica.glsm.GLSMTextures;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
 import lombok.Getter;
 import lombok.Setter;
@@ -19,6 +18,10 @@ public class TextureInfo {
         if (base <= 0 || level < 0) return 0;
         if (level >= Integer.SIZE - 1) return 1;
         return Math.max(1, base >> level);
+    }
+
+    public static int defaultMipLevels(int width, int height) {
+        return 32 - Integer.numberOfLeadingZeros(Math.max(1, Math.max(width, height)));
     }
 
     @Getter protected final int id;
@@ -133,14 +136,14 @@ public class TextureInfo {
     }
 
     private int queryParameteri(int pname) {
-        if (GLSMTextures.getBoundTextureForServerState() == id) {
+        if (TextureInfoCache.boundTexture(target) == id) {
             return RENDER_BACKEND.getTexParameteri(target, pname);
         }
         return RENDER_BACKEND.getTextureParameteri(id, target, pname);
     }
 
     private float queryParameterf(int pname) {
-        if (GLSMTextures.getBoundTextureForServerState() == id) {
+        if (TextureInfoCache.boundTexture(target) == id) {
             return RENDER_BACKEND.getTexParameterf(target, pname);
         }
         return RENDER_BACKEND.getTextureParameterf(id, target, pname);

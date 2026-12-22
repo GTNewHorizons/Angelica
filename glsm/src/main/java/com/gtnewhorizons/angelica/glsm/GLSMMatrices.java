@@ -22,6 +22,7 @@ import static com.gtnewhorizons.angelica.glsm.GLStateManager.ctx;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.initConfig;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.isCachingEnabled;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.mod;
+import static com.gtnewhorizons.angelica.glsm.GLStateManager.recordError;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.rejectExitCapture;
 
 public final class GLSMMatrices {
@@ -85,8 +86,9 @@ public final class GLSMMatrices {
                 return;
             }
         }
-        if (isCachingEnabled()) {
-            matrixStack(glCtx).set(m);
+        final Matrix4fStack stack = isCachingEnabled() ? writableMatrixStack(glCtx) : null;
+        if (stack != null) {
+            stack.set(m);
             bumpMatrixGeneration(glCtx);
         }
     }
@@ -106,9 +108,10 @@ public final class GLSMMatrices {
                 return;
             }
         }
-        if (isCachingEnabled()) {
+        final Matrix4fStack stack = isCachingEnabled() ? writableMatrixStack(glCtx) : null;
+        if (stack != null) {
             glCtx.conversionMatrix4d.set(m);
-            matrixStack(glCtx).set(glCtx.conversionMatrix4d);
+            stack.set(glCtx.conversionMatrix4d);
             bumpMatrixGeneration(glCtx);
         }
     }
@@ -146,6 +149,11 @@ public final class GLSMMatrices {
         return matrixStack(ctx());
     }
 
+    private static Matrix4fStack writableMatrixStack(GLContextState glCtx) {
+        if (glCtx.matrixMode.getMode() == GL11.GL_TEXTURE && !GLSMTextures.hasTextureMatrixStack(glCtx)) return null;
+        return matrixStack(glCtx);
+    }
+
     private static Matrix4fStack matrixStack(GLContextState glCtx) {
         switch (glCtx.matrixMode.getMode()) {
             case GL11.GL_MODELVIEW -> {
@@ -155,7 +163,9 @@ public final class GLSMMatrices {
                 return glCtx.projectionMatrix;
             }
             case GL11.GL_TEXTURE -> {
-                return glCtx.textures.getTextureUnitMatrix(glCtx.activeTextureUnit.getValue());
+                final int unit = glCtx.activeTextureUnit.getValue();
+                if (!GLSMTextures.hasTextureMatrixStack(glCtx)) throw new UnsupportedOperationException("Texture matrix on unit " + unit + ": units at or beyond GL_MAX_TEXTURE_IMAGE_UNITS (" + GLStateManager.MAX_TEXTURE_UNITS + ") have no texture matrix stack");
+                return glCtx.textures.getTextureUnitMatrix(unit);
             }
             default -> throw new IllegalStateException("Unknown matrix mode: " + glCtx.matrixMode.getMode());
         }
@@ -187,8 +197,9 @@ public final class GLSMMatrices {
                 return;
             }
         }
-        if (isCachingEnabled()) {
-            matrixStack(glCtx).identity();
+        final Matrix4fStack stack = isCachingEnabled() ? writableMatrixStack(glCtx) : null;
+        if (stack != null) {
+            stack.identity();
             bumpMatrixGeneration(glCtx);
         }
     }
@@ -200,8 +211,9 @@ public final class GLSMMatrices {
             DisplayListManager.applyMatrixTranslation(x, y, z);
             return;
         }
-        if (isCachingEnabled()) {
-            matrixStack(glCtx).translate(x, y, z);
+        final Matrix4fStack stack = isCachingEnabled() ? writableMatrixStack(glCtx) : null;
+        if (stack != null) {
+            stack.translate(x, y, z);
             bumpMatrixGeneration(glCtx, false);
         }
     }
@@ -213,8 +225,9 @@ public final class GLSMMatrices {
             DisplayListManager.applyMatrixTranslation((float) x, (float) y, (float) z);
             return;
         }
-        if (isCachingEnabled()) {
-            matrixStack(glCtx).translate((float) x, (float) y, (float) z);
+        final Matrix4fStack stack = isCachingEnabled() ? writableMatrixStack(glCtx) : null;
+        if (stack != null) {
+            stack.translate((float) x, (float) y, (float) z);
             bumpMatrixGeneration(glCtx, false);
         }
     }
@@ -226,8 +239,9 @@ public final class GLSMMatrices {
             DisplayListManager.applyMatrixScale(x, y, z);
             return;
         }
-        if (isCachingEnabled()) {
-            matrixStack(glCtx).scale(x, y, z);
+        final Matrix4fStack stack = isCachingEnabled() ? writableMatrixStack(glCtx) : null;
+        if (stack != null) {
+            stack.scale(x, y, z);
             bumpMatrixGeneration(glCtx);
         }
     }
@@ -239,8 +253,9 @@ public final class GLSMMatrices {
             DisplayListManager.applyMatrixScale((float) x, (float) y, (float) z);
             return;
         }
-        if (isCachingEnabled()) {
-            matrixStack(glCtx).scale((float) x, (float) y, (float) z);
+        final Matrix4fStack stack = isCachingEnabled() ? writableMatrixStack(glCtx) : null;
+        if (stack != null) {
+            stack.scale((float) x, (float) y, (float) z);
             bumpMatrixGeneration(glCtx);
         }
     }
@@ -255,8 +270,9 @@ public final class GLSMMatrices {
             DisplayListManager.updateRelativeTransform(glCtx.multMatrix);
             return;
         }
-        if (isCachingEnabled()) {
-            matrixStack(glCtx).mul(glCtx.multMatrix);
+        final Matrix4fStack stack = isCachingEnabled() ? writableMatrixStack(glCtx) : null;
+        if (stack != null) {
+            stack.mul(glCtx.multMatrix);
             bumpMatrixGeneration(glCtx);
         }
     }
@@ -264,8 +280,9 @@ public final class GLSMMatrices {
     public static void applyMultMatrix(Matrix4f multMatrix) {
         final GLContextState glCtx = ctx();
         beforeMatrixChange(glCtx);
-        if (isCachingEnabled()) {
-            matrixStack(glCtx).mul(multMatrix);
+        final Matrix4fStack stack = isCachingEnabled() ? writableMatrixStack(glCtx) : null;
+        if (stack != null) {
+            stack.mul(multMatrix);
             bumpMatrixGeneration(glCtx);
         }
     }
@@ -280,8 +297,9 @@ public final class GLSMMatrices {
             DisplayListManager.updateRelativeTransform(glCtx.conversionMatrix4f);
             return;
         }
-        if (isCachingEnabled()) {
-            matrixStack(glCtx).mul(glCtx.conversionMatrix4f);
+        final Matrix4fStack stack = isCachingEnabled() ? writableMatrixStack(glCtx) : null;
+        if (stack != null) {
+            stack.mul(glCtx.conversionMatrix4f);
             bumpMatrixGeneration(glCtx);
         }
     }
@@ -304,8 +322,9 @@ public final class GLSMMatrices {
             DisplayListManager.applyMatrixRotation(angle, x, y, z);
             return;
         }
-        if (isCachingEnabled()) {
-            matrixStack(glCtx).rotate(angle, x, y, z);
+        final Matrix4fStack stack = isCachingEnabled() ? writableMatrixStack(glCtx) : null;
+        if (stack != null) {
+            stack.rotate(angle, x, y, z);
             bumpMatrixGeneration(glCtx);
         }
     }
@@ -328,8 +347,9 @@ public final class GLSMMatrices {
             DisplayListManager.applyMatrixRotation((float) angle, (float) x, (float) y, (float) z);
             return;
         }
-        if (isCachingEnabled()) {
-            matrixStack(glCtx).rotate((float) angle, (float) x, (float) y, (float) z);
+        final Matrix4fStack stack = isCachingEnabled() ? writableMatrixStack(glCtx) : null;
+        if (stack != null) {
+            stack.rotate((float) angle, (float) x, (float) y, (float) z);
             bumpMatrixGeneration(glCtx);
         }
     }
@@ -341,8 +361,9 @@ public final class GLSMMatrices {
             DisplayListManager.updateRelativeTransformOrtho(left, right, bottom, top, zNear, zFar);
             return;
         }
-        if (isCachingEnabled()) {
-            matrixStack(glCtx).ortho((float) left, (float) right, (float) bottom, (float) top, (float) zNear, (float) zFar);
+        final Matrix4fStack stack = isCachingEnabled() ? writableMatrixStack(glCtx) : null;
+        if (stack != null) {
+            stack.ortho((float) left, (float) right, (float) bottom, (float) top, (float) zNear, (float) zFar);
             bumpMatrixGeneration(glCtx);
         }
     }
@@ -354,8 +375,9 @@ public final class GLSMMatrices {
             DisplayListManager.updateRelativeTransformFrustum(left, right, bottom, top, zNear, zFar);
             return;
         }
-        if (isCachingEnabled()) {
-            matrixStack(glCtx).frustum((float) left, (float) right, (float) bottom, (float) top, (float) zNear, (float) zFar);
+        final Matrix4fStack stack = isCachingEnabled() ? writableMatrixStack(glCtx) : null;
+        if (stack != null) {
+            stack.frustum((float) left, (float) right, (float) bottom, (float) top, (float) zNear, (float) zFar);
             bumpMatrixGeneration(glCtx);
         }
     }
@@ -371,11 +393,13 @@ public final class GLSMMatrices {
             }
         }
         // Only track stack on main thread (splash thread has separate GL context)
-        if (isCachingEnabled()) {
+        final Matrix4fStack stack = isCachingEnabled() ? writableMatrixStack(glCtx) : null;
+        if (stack != null) {
             try {
-                matrixStack(glCtx).pushMatrix();
+                stack.pushMatrix();
             } catch (IllegalStateException ignored) {
                 glCtx.exitCapture.reject();
+                recordError(GL11.GL_STACK_OVERFLOW);
                 if (initConfig != null && initConfig.isLwjglDebug()) LOGGER.warn("Matrix stack overflow ", new Throwable());
             }
         }
@@ -393,12 +417,14 @@ public final class GLSMMatrices {
             }
         }
         // Only track stack on main thread (splash thread has separate GL context)
-        if (isCachingEnabled()) {
+        final Matrix4fStack stack = isCachingEnabled() ? writableMatrixStack(glCtx) : null;
+        if (stack != null) {
             try {
-                matrixStack(glCtx).popMatrix();
+                stack.popMatrix();
                 bumpMatrixGeneration(glCtx);
             } catch (IllegalStateException ignored) {
                 glCtx.exitCapture.reject();
+                recordError(GL11.GL_STACK_UNDERFLOW);
                 if (initConfig != null && initConfig.isLwjglDebug()) LOGGER.warn("Matrix stack underflow ", new Throwable());
             }
         }

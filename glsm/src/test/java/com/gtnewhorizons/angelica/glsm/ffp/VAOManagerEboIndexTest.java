@@ -5,7 +5,6 @@ import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntLinkedOpenHashSet;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.GL11;
@@ -15,47 +14,27 @@ import java.util.Random;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-public class VAOManagerEboIndexTest {
+public class VAOManagerEboIndexTest extends VAOManagerFixture {
 
-    private static final int DEFAULT_VAO = 0;
     private static final int NO_VAO = -1;
     private static final VAOManager.ClientArrays[] NO_SAVED = new VAOManager.ClientArrays[0];
 
-    private final VAOManager vaos = new VAOManager();
     private final Int2IntOpenHashMap expectedEbo = new Int2IntOpenHashMap();
     private int currentVao;
 
     @BeforeEach
     void reset() {
-        drainManagerState();
         expectedEbo.clear();
-        vaos.init(DEFAULT_VAO);
         expectedEbo.put(DEFAULT_VAO, 0);
         currentVao = DEFAULT_VAO;
     }
 
-    @AfterEach
-    void drain() {
-        drainManagerState();
-    }
-
-    private void drainManagerState() {
-        for (int vao : vaos.vaoMap.keySet().toIntArray()) {
-            vaos.onDeleteVertexArray(vao);
-        }
-        vaos.boundEBO = 0;
-        assertEquals(0, vaos.eboOwners.size(), "draining every VAO left entries in the index");
-    }
-
-    private void bindVao(int vao) {
+    @Override
+    void bindVao(int vao) {
         if (currentVao != NO_VAO) expectedEbo.put(currentVao, vaos.boundEBO);
-        vaos.onBindVertexArrayPre(vao);
+        super.bindVao(vao);
         expectedEbo.putIfAbsent(vao, 0);
         currentVao = vao;
-    }
-
-    private void bindEbo(int ebo) {
-        vaos.onBindEBO(ebo);
     }
 
     private int countOwners(int buffer) {
@@ -141,8 +120,8 @@ public class VAOManagerEboIndexTest {
     private static final int MAX_VAOS = 8;
     private static final int MAX_LIVE_BUFFERS = 24;
 
-    private final VAOManager pruned = new VAOManager(PRUNE_INTERVAL);
-    private final VAOManager oracle = new VAOManager(OPS + 1);
+    private final VAOManager pruned = new VAOManager(generations, PRUNE_INTERVAL);
+    private final VAOManager oracle = new VAOManager(generations, OPS + 1);
     private final VAOManager[] pair = {pruned, oracle};
     private final VAOManager.ClientArrays[][] stacks = new VAOManager.ClientArrays[pair.length][STACK_DEPTH];
     private int deadSlotChecks;

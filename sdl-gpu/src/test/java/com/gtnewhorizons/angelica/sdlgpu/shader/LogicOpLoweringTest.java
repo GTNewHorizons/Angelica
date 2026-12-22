@@ -1,6 +1,7 @@
 package com.gtnewhorizons.angelica.sdlgpu.shader;
 
 import com.gtnewhorizons.angelica.glsm.shader.SpirvCompiler;
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.spirv.transform.ShaderTransformChain;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.GL11;
@@ -41,7 +42,7 @@ class LogicOpLoweringTest {
         final ByteBuffer spirv = compileOrFail(src, Shaderc.shaderc_fragment_shader);
         try {
             ShaderManager.remapSpirvForSDLGPU(spirv, GL20.GL_FRAGMENT_SHADER);
-            return ShaderManager.reflectStage(spirv, false).samplerNames();
+            return ShaderManager.reflectStage(spirv, ShaderType.FRAGMENT).samplerNames();
         } finally {
             memFree(spirv);
         }

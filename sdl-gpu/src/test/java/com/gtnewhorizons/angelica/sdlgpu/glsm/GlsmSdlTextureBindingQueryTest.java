@@ -1,10 +1,13 @@
 package com.gtnewhorizons.angelica.sdlgpu.glsm;
 
+import com.gtnewhorizons.angelica.glsm.GLSMAttribStack;
 import com.gtnewhorizons.angelica.glsm.GLSMBuffers;
 import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
 import com.gtnewhorizons.angelica.glsm.GLSMVertexInput;
 import com.gtnewhorizons.angelica.glsm.GlTestSupport;
+import com.gtnewhorizons.angelica.glsm.StateSet;
+import com.gtnewhorizons.angelica.glsm.stacks.RetainedState;
 import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
 import com.gtnewhorizons.angelica.sdlgpu.resource.FormatMap;
 import com.gtnewhorizons.angelica.sdlgpu.resource.ResourceManager;
@@ -58,6 +61,70 @@ class GlsmSdlTextureBindingQueryTest {
             GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
             GLSMTextures.glDeleteTextures(tex);
         }
+    }
+
+    @Test
+    void deletingATextureBesideTheLastTargetKeepsTheLastTargetBound() {
+        GLSMTextures.glActiveTexture(GL13.GL_TEXTURE3);
+        final int t2d = GLSMTextures.glGenTextures();
+        final int t3d = GLSMTextures.glGenTextures();
+        try {
+            GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, t2d);
+            GLSMTextures.glBindTexture(GL12.GL_TEXTURE_3D, t3d);
+            GLSMTextures.glDeleteTextures(t2d);
+            assertEquals(t3d, RENDER_BACKEND.getInteger(GL12.GL_TEXTURE_BINDING_3D), "the unit must still hold the last-bound 3D texture");
+        } finally {
+            GLSMTextures.glBindTexture(GL12.GL_TEXTURE_3D, 0);
+            GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
+            GLSMTextures.glDeleteTextures(t3d);
+        }
+    }
+
+    @Test
+    void popAttribRestoresALastTargetOnlyChange() {
+        GLSMTextures.glActiveTexture(GL13.GL_TEXTURE3);
+        final int t2d = GLSMTextures.glGenTextures();
+        final int t3d = GLSMTextures.glGenTextures();
+        try {
+            GLSMTextures.glBindTexture(GL12.GL_TEXTURE_3D, t3d);
+            GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, t2d);
+            GLSMAttribStack.glPushAttrib(GL11.GL_TEXTURE_BIT);
+            GLSMTextures.glBindTexture(GL12.GL_TEXTURE_3D, t3d);
+            assertEquals(t3d, RENDER_BACKEND.getInteger(GL11.GL_TEXTURE_BINDING_2D), "setup: the unit holds the 3D texture");
+            GLSMAttribStack.glPopAttrib();
+            assertEquals(t2d, RENDER_BACKEND.getInteger(GL11.GL_TEXTURE_BINDING_2D), "the pop must rebind the 2D last target");
+        } finally {
+            unbind2DAnd3D(t2d, t3d);
+        }
+    }
+
+    @Test
+    void retainedApplyRestoresALastTargetOnlyChange() {
+        GLSMTextures.glActiveTexture(GL13.GL_TEXTURE3);
+        final int t2d = GLSMTextures.glGenTextures();
+        final int t3d = GLSMTextures.glGenTextures();
+        final RetainedState retained = new RetainedState();
+        try {
+            GLSMTextures.glBindTexture(GL12.GL_TEXTURE_3D, t3d);
+            GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, t2d);
+            final int depth = GLSMAttribStack.pushState(StateSet.forMask(GL11.GL_ALL_ATTRIB_BITS));
+            GLSMTextures.glBindTexture(GL12.GL_TEXTURE_3D, t3d);
+            GLSMAttribStack.retainModifiedState(depth, retained);
+            GLSMAttribStack.popStateTo(depth);
+            assertEquals(t2d, RENDER_BACKEND.getInteger(GL11.GL_TEXTURE_BINDING_2D), "setup: the pop rebinds the 2D last target");
+            GLSMAttribStack.applyRetainedState(retained);
+            assertEquals(t3d, RENDER_BACKEND.getInteger(GL11.GL_TEXTURE_BINDING_2D), "the retained apply must rebind the 3D last target");
+        } finally {
+            unbind2DAnd3D(t2d, t3d);
+        }
+    }
+
+    private static void unbind2DAnd3D(int t2d, int t3d) {
+        GLSMTextures.glBindTexture(GL12.GL_TEXTURE_3D, 0);
+        GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, 0);
+        GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
+        GLSMTextures.glDeleteTextures(t2d);
+        GLSMTextures.glDeleteTextures(t3d);
     }
 
     @Test
@@ -242,7 +309,7 @@ class GlsmSdlTextureBindingQueryTest {
             final String unused = "#version 330 core\nuniform " + type + " records;\n#define READ texelFetch(records, 0)\nout vec4 color;\nvoid main() { color = vec4(1.0); }\n";
             final int program = GlTestSupport.program(GlTestSupport.TRIVIAL_VS, unused);
             try {
-                assertEquals(0, shaders.getProgram(program).fragmentResources.numSamplers(), "the unused " + type + " must be stripped");
+                assertEquals(0, shaders.getProgram(program).fragment.resources.numSamplers(), "the unused " + type + " must be stripped");
             } finally {
                 GLSMPrograms.glDeleteProgram(program);
             }

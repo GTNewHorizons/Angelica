@@ -107,6 +107,22 @@ public final class GLCommand {
     public static final int BIND_VBO = 120;
     public static final int BIND_VAO = 121;
 
+    public static final int ENABLEI = 130;
+    public static final int DISABLEI = 131;
+    public static final int BLEND_FUNC_SEPARATEI = 132;
+    public static final int BLEND_EQUATION_SEPARATEI = 133;
+    public static final int COLOR_MASKI = 134;
+    public static final int VIEWPORT_INDEXED = 135;
+    public static final int SCISSOR_INDEXED = 136;
+    public static final int DEPTH_RANGE_INDEXED = 137;
+    public static final int PROVOKING_VERTEX = 138;
+    public static final int CLIP_CONTROL = 139;
+    public static final int CLAMP_COLOR = 140;
+    public static final int PATCH_PARAMETERI = 141;
+    public static final int PATCH_PARAMETERFV = 142;
+    public static final int VERTEX_ATTRIB_I = 143;
+    public static final int RECORDED_ERROR = 144;
+
     // === Complex object reference ===
     public static final int COMPLEX_REF = 255;       // [cmd:4][index:4] = 8 bytes
 
@@ -158,6 +174,8 @@ public final class GLCommand {
             case BLEND_COLOR -> "BLEND_COLOR";
             case SECONDARY_COLOR -> "SECONDARY_COLOR";
             case VERTEX_ATTRIB -> "VERTEX_ATTRIB";
+            case VERTEX_ATTRIB_I -> "VERTEX_ATTRIB_I";
+            case RECORDED_ERROR -> "RECORDED_ERROR";
             case ALPHA_FUNC -> "ALPHA_FUNC";
             case FOGF -> "FOGF";
             case LIGHTF -> "LIGHTF";
@@ -228,7 +246,12 @@ public final class GLCommand {
             case GLCommand.DRAW_RANGE_RESTORE -> 28;
 
             // DRAW_BUFFER: 8 bytes [cmd:4][mode:4]
-            case GLCommand.DRAW_BUFFER -> 8;
+            case GLCommand.DRAW_BUFFER, GLCommand.PROVOKING_VERTEX, GLCommand.RECORDED_ERROR -> 8;
+            case GLCommand.ENABLEI, GLCommand.DISABLEI, GLCommand.CLIP_CONTROL, GLCommand.CLAMP_COLOR, GLCommand.PATCH_PARAMETERI -> 12;
+            case GLCommand.BLEND_EQUATION_SEPARATEI -> 16;
+            case GLCommand.BLEND_FUNC_SEPARATEI, GLCommand.COLOR_MASKI, GLCommand.VIEWPORT_INDEXED, GLCommand.SCISSOR_INDEXED,
+                 GLCommand.DEPTH_RANGE_INDEXED -> 24;
+            case GLCommand.PATCH_PARAMETERFV, GLCommand.VERTEX_ATTRIB_I -> 28;
 
             // DRAW_BUFFERS: 40 bytes [cmd:4][count:4][bufs:4*8]
             case GLCommand.DRAW_BUFFERS -> 40;

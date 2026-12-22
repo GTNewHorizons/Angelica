@@ -7,6 +7,7 @@ import com.gtnewhorizons.angelica.glsm.GLESFormatRemap;
 import com.gtnewhorizons.angelica.glsm.GLSMAttribStack;
 import com.gtnewhorizons.angelica.glsm.GLStateManager;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
+import com.gtnewhorizons.angelica.glsm.backend.convert.PrimitiveSupport;
 import com.gtnewhorizons.angelica.glsm.texture.TextureStaging;
 import org.lwjgl.LWJGLException;
 import org.lwjgl.opengl.Display;
@@ -73,7 +74,12 @@ public abstract class RenderBackend {
     public boolean prefersUnorderedBufferWrites() { return false; }
     public boolean bufferTexturesAreStorageBuffers() { return false; }
     public boolean supportsOcclusionQueries() { return true; }
+    public boolean supportsSeparateVertexFormat() { return false; }
     public boolean vertexIdIncludesBaseVertex() { return true; }
+    public int primitiveSupport() { return PrimitiveSupport.ALL; }
+    /** The only convention the backend draws with, or 0: nonzero requires CPU-readable write mappings and the named buffer ops. */
+    public int fixedProvokingVertex() { return 0; }
+    public boolean programHasFlatFragmentInputs(int program) { return false; }
 
     public boolean framebufferCompletenessIsMeaningful() { return true; }
     public void onPersistentBufferWrite(int glId, long offset, long size) {}
@@ -305,6 +311,8 @@ public abstract class RenderBackend {
     public abstract void disable(int cap);
     public abstract void disablei(int cap, int index);
     public abstract void blendFuncSeparatei(int buf, int srcRGB, int dstRGB, int srcAlpha, int dstAlpha);
+    public abstract void blendEquationSeparatei(int buf, int modeRGB, int modeAlpha);
+    public abstract void colorMaski(int buf, boolean r, boolean g, boolean b, boolean a);
     public abstract void blendFunc(int sfactor, int dfactor);
     public abstract void blendFuncSeparate(int srcRGB, int dstRGB, int srcAlpha, int dstAlpha);
     public abstract void blendEquation(int mode);
@@ -327,6 +335,15 @@ public abstract class RenderBackend {
     public abstract void viewport(int x, int y, int width, int height);
     public abstract void depthRange(double nearVal, double farVal);
     public abstract void scissor(int x, int y, int width, int height);
+    public abstract void viewportIndexed(int index, float x, float y, float w, float h);
+    public abstract void scissorIndexed(int index, int x, int y, int w, int h);
+    public abstract void depthRangeIndexed(int index, double near, double far);
+    public abstract void clipControl(int origin, int depth);
+    public abstract void sampleMaski(int maskNumber, int mask);
+    public abstract void minSampleShading(float value);
+    public abstract void patchParameteri(int pname, int value);
+    public abstract void patchParameterfv(int pname, FloatBuffer values);
+    public abstract void clampColor(int target, int clamp);
     public abstract void clearColor(float red, float green, float blue, float alpha);
     public abstract void clearDepth(double depth);
     public abstract void clearStencil(int s);
@@ -339,10 +356,17 @@ public abstract class RenderBackend {
     public void multiDrawArraysIndirectCount(int mode, long indirect, long drawcount, int maxdrawcount, int stride) { throw new UnsupportedOperationException(getName() + ": indirect draw-count buffers unsupported"); }
     public void multiDrawElementsIndirectCount(int mode, int type, long indirect, long drawcount, int maxdrawcount, int stride) { throw new UnsupportedOperationException(getName() + ": indirect draw-count buffers unsupported"); }
     public abstract void copyBufferSubData(int readTarget, int writeTarget, long readOffset, long writeOffset, long size);
-    public void provokingVertex(int provokeMode) {}
+    public abstract void provokingVertex(int provokeMode);
+
+    private static boolean beginDraw() {
+        if (DepthEcho.skipsDraw()) return false;
+        if (DepthPeel.begin()) return true;
+        DepthEcho.restoreReplayDepthMask();
+        return false;
+    }
 
     public final void drawArrays(int mode, int first, int count) {
-        if (DepthEcho.skipsDraw() || !DepthPeel.begin()) return;
+        if (!beginDraw()) return;
         try {
             issueDrawArrays(mode, first, count);
         } finally {
@@ -358,7 +382,7 @@ public abstract class RenderBackend {
     }
 
     public final void drawElements(int mode, int count, int type, long indices) {
-        if (DepthEcho.skipsDraw() || !DepthPeel.begin()) return;
+        if (!beginDraw()) return;
         try {
             issueDrawElements(mode, count, type, indices);
         } finally {
@@ -374,7 +398,7 @@ public abstract class RenderBackend {
     }
 
     public final void drawElements(int mode, ByteBuffer indices) {
-        if (DepthEcho.skipsDraw() || !DepthPeel.begin()) return;
+        if (!beginDraw()) return;
         try {
             issueDrawElements(mode, indices);
         } finally {
@@ -390,7 +414,7 @@ public abstract class RenderBackend {
     }
 
     public final void drawElements(int mode, IntBuffer indices) {
-        if (DepthEcho.skipsDraw() || !DepthPeel.begin()) return;
+        if (!beginDraw()) return;
         try {
             issueDrawElements(mode, indices);
         } finally {
@@ -406,7 +430,7 @@ public abstract class RenderBackend {
     }
 
     public final void drawElements(int mode, ShortBuffer indices) {
-        if (DepthEcho.skipsDraw() || !DepthPeel.begin()) return;
+        if (!beginDraw()) return;
         try {
             issueDrawElements(mode, indices);
         } finally {
@@ -422,7 +446,7 @@ public abstract class RenderBackend {
     }
 
     public final void drawElements(int mode, int count, int type, ByteBuffer indices) {
-        if (DepthEcho.skipsDraw() || !DepthPeel.begin()) return;
+        if (!beginDraw()) return;
         try {
             issueDrawElements(mode, count, type, indices);
         } finally {
@@ -438,7 +462,7 @@ public abstract class RenderBackend {
     }
 
     public final void multiDrawElementsIndirect(int mode, int type, long indirect, int drawcount, int stride) {
-        if (DepthEcho.skipsDraw() || !DepthPeel.begin()) return;
+        if (!beginDraw()) return;
         try {
             issueMultiDrawElementsIndirect(mode, type, indirect, drawcount, stride);
         } finally {
@@ -453,8 +477,24 @@ public abstract class RenderBackend {
         }
     }
 
+    public final void drawElementsInstancedBaseVertexBaseInstance(int mode, int count, int type, long indices, int primcount, int basevertex, int baseinstance) {
+        if (!beginDraw()) return;
+        try {
+            issueDrawElementsInstancedBaseVertexBaseInstance(mode, count, type, indices, primcount, basevertex, baseinstance);
+        } finally {
+            DepthPeel.end();
+        }
+        if (DepthEcho.begin()) {
+            try {
+                issueDrawElementsInstancedBaseVertexBaseInstance(mode, count, type, indices, primcount, basevertex, baseinstance);
+            } finally {
+                DepthEcho.end();
+            }
+        }
+    }
+
     public final void drawElementsInstanced(int mode, int count, int type, long indices, int primcount) {
-        if (DepthEcho.skipsDraw() || !DepthPeel.begin()) return;
+        if (!beginDraw()) return;
         try {
             issueDrawElementsInstanced(mode, count, type, indices, primcount);
         } finally {
@@ -470,7 +510,7 @@ public abstract class RenderBackend {
     }
 
     public final void drawArraysInstanced(int mode, int first, int count, int primcount) {
-        if (DepthEcho.skipsDraw() || !DepthPeel.begin()) return;
+        if (!beginDraw()) return;
         try {
             issueDrawArraysInstanced(mode, first, count, primcount);
         } finally {
@@ -486,7 +526,7 @@ public abstract class RenderBackend {
     }
 
     public final void drawElementsBaseVertex(int mode, int count, int type, long indices, int baseVertex) {
-        if (DepthEcho.skipsDraw() || !DepthPeel.begin()) return;
+        if (!beginDraw()) return;
         try {
             issueDrawElementsBaseVertex(mode, count, type, indices, baseVertex);
         } finally {
@@ -502,7 +542,7 @@ public abstract class RenderBackend {
     }
 
     public final void multiDrawElementsBaseVertex(int mode, long pCount, int type, long pIndices, int drawcount, long pBaseVertex) {
-        if (DepthEcho.skipsDraw() || !DepthPeel.begin()) return;
+        if (!beginDraw()) return;
         try {
             issueMultiDrawElementsBaseVertex(mode, pCount, type, pIndices, drawcount, pBaseVertex);
         } finally {
@@ -518,7 +558,7 @@ public abstract class RenderBackend {
     }
 
     public final void multiDrawArrays(int mode, IntBuffer firsts, IntBuffer counts) {
-        if (DepthEcho.skipsDraw() || !DepthPeel.begin()) return;
+        if (!beginDraw()) return;
         try {
             issueMultiDrawArrays(mode, firsts, counts);
         } finally {
@@ -545,6 +585,13 @@ public abstract class RenderBackend {
     protected abstract void issueDrawElementsBaseVertex(int mode, int count, int type, long indices, int baseVertex);
     protected abstract void issueMultiDrawElementsBaseVertex(int mode, long pCount, int type, long pIndices, int drawcount, long pBaseVertex);
     protected abstract void issueMultiDrawArrays(int mode, IntBuffer firsts, IntBuffer counts);
+    protected abstract void issueDrawElementsInstancedBaseVertexBaseInstance(int mode, int count, int type, long indices, int primcount, int basevertex, int baseinstance);
+
+    @FunctionalInterface
+    protected interface InstancedBaseVertexDraw {
+        void draw(int mode, int count, int type, long indices, int primcount, int basevertex, int baseinstance);
+    }
+
     public void drawRangeElements(int mode, int start, int end, int count, int type, long indices) {
         drawElements(mode, count, type, indices);
     }
@@ -659,7 +706,7 @@ public abstract class RenderBackend {
     public abstract int getTexLevelParameteri(int target, int level, int pname);
     public abstract void generateMipmap(int target);
     public abstract void pixelStorei(int pname, int param);
-    public void sampleCoverage(float value, boolean invert) {}
+    public abstract void sampleCoverage(float value, boolean invert);
 
 
     public abstract int genSamplers();
@@ -771,6 +818,8 @@ public abstract class RenderBackend {
     public abstract void vertexAttrib2f(int index, float v0, float v1);
     public abstract void vertexAttrib3f(int index, float v0, float v1, float v2);
     public abstract void vertexAttrib4f(int index, float v0, float v1, float v2, float v3);
+    public abstract void vertexAttribI4i(int index, int v0, int v1, int v2, int v3);
+    public abstract void vertexAttribI4ui(int index, int v0, int v1, int v2, int v3);
 
     public abstract int genBuffers();
     public abstract void deleteBuffers(int buffer);
@@ -782,6 +831,9 @@ public abstract class RenderBackend {
     public abstract void uniformBlockBinding(int program, int blockIndex, int binding);
     public abstract int getIndexedBufferBinding(int target, int index);
     public abstract int getIntegerIndexed(int pname, int index);
+    public abstract float getFloatIndexed(int pname, int index);
+    public abstract double getDoubleIndexed(int pname, int index);
+    public abstract long getInteger64Indexed(int pname, int index);
     public abstract void bufferData(int target, long size, int usage);
     public abstract void bufferData(int target, ByteBuffer data, int usage);
     public abstract void bufferData(int target, FloatBuffer data, int usage);
@@ -839,6 +891,28 @@ public abstract class RenderBackend {
     public abstract void vertexAttribFormat(int attribindex, int size, int type, boolean normalized, int relativeoffset);
     public abstract void vertexAttribIFormat(int attribindex, int size, int type, int relativeoffset);
     public abstract void vertexAttribBinding(int attribindex, int bindingindex);
+    public abstract void vertexBindingDivisor(int bindingindex, int divisor);
+    public int getVertexAttribi(int index, int pname) {
+        throw new UnsupportedOperationException("glGetVertexAttribiv(0x" + Integer.toHexString(pname) + ") is not supported by " + getClass().getSimpleName());
+    }
+    public void getVertexAttribiv(int index, int pname, IntBuffer params) {
+        throw new UnsupportedOperationException("glGetVertexAttribiv(0x" + Integer.toHexString(pname) + ") is not supported by " + getClass().getSimpleName());
+    }
+    public void getVertexAttribfv(int index, int pname, FloatBuffer params) {
+        throw new UnsupportedOperationException("glGetVertexAttribfv(0x" + Integer.toHexString(pname) + ") is not supported by " + getClass().getSimpleName());
+    }
+    public void getVertexAttribdv(int index, int pname, DoubleBuffer params) {
+        throw new UnsupportedOperationException("glGetVertexAttribdv(0x" + Integer.toHexString(pname) + ") is not supported by " + getClass().getSimpleName());
+    }
+    public void getVertexAttribIiv(int index, int pname, IntBuffer params) {
+        throw new UnsupportedOperationException("glGetVertexAttribIiv(0x" + Integer.toHexString(pname) + ") is not supported by " + getClass().getSimpleName());
+    }
+    public void getVertexAttribIuiv(int index, int pname, IntBuffer params) {
+        throw new UnsupportedOperationException("glGetVertexAttribIuiv(0x" + Integer.toHexString(pname) + ") is not supported by " + getClass().getSimpleName());
+    }
+    public long getVertexAttribPointer(int index, int pname) {
+        throw new UnsupportedOperationException("glGetVertexAttribPointerv(0x" + Integer.toHexString(pname) + ") is not supported by " + getClass().getSimpleName());
+    }
 
     public abstract int createTextures(int target);
     public abstract void bindTextureUnit(int unit, int texture);
@@ -869,6 +943,7 @@ public abstract class RenderBackend {
     public abstract int getTextureLevelParameteri(int texture, int level, int pname);
 
     public abstract int getInteger(int pname);
+    public abstract long getInteger64(int pname);
     public abstract void getInteger(int pname, IntBuffer params);
     public void getInteger(int pname, int[] params) { if (params.length > 0) params[0] = getInteger(pname); }
     public abstract float getFloat(int pname);
@@ -919,6 +994,7 @@ public abstract class RenderBackend {
 
     // Debug output
     public boolean supportsDebugOutput() { return false; }
+    public boolean supportsDebugGroups() { return false; }
     public int setupDebugOutput(DebugMessageHandler handler) { return 0; }
     public int disableDebugOutput() { return 0; }
 

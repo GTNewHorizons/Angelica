@@ -50,7 +50,9 @@ class UniformLocationKindTest {
         registerLocation(SAMPLER_LOC, "u_sampler");
         registerLocation(IMAGE_LOC, "u_image");
         registerLocation(BUFFER_TEXTURE_LOC, "u_records");
-        prog.applyBufferTextures(List.of("u_records"), List.of("", "u_records"));
+        prog.vertex.applyBufferTextures(List.of("u_records"));
+        prog.fragment.applyBufferTextures(List.of("", "u_records"));
+        prog.collectBufferTextureNames();
         prog.allSamplerNames.add("u_sampler");
         prog.allImageNames.add("u_image");
         prog.buildUniformSlotArrays();
@@ -107,8 +109,8 @@ class UniformLocationKindTest {
             final int gen = st.ssboBindGen;
             backend.uniform1i(BUFFER_TEXTURE_LOC, unit);
             assertEquals(unit, prog.locationSamplerUnit[BUFFER_TEXTURE_LOC]);
-            assertArrayEquals(new int[] { unit }, prog.vertexBufferTextureUnits);
-            assertArrayEquals(new int[] { 0, unit }, prog.fragmentBufferTextureUnits);
+            assertArrayEquals(new int[] { unit }, prog.vertex.bufferTextureUnits);
+            assertArrayEquals(new int[] { 0, unit }, prog.fragment.bufferTextureUnits);
             assertNotEquals(gen, st.ssboBindGen, "a changed unit must rebind the storage buffers");
         }
     }

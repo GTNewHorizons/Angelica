@@ -5,11 +5,8 @@ import com.gtnewhorizons.angelica.glsm.stacks.ColorMaskStack;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
 
-import static com.gtnewhorizons.angelica.glsm.backend.BackendManager.RENDER_BACKEND;
-
 /// A draw between [#beginTracking] and [#endTracking] is left to the caller's replay instead of repeated. A replay
-/// ignores the depth mask, which a previous renderer may leak differently into the pass and the replay, and repeats
-/// set GL state through the backend, never the GLSM cache.
+/// ignores the depth mask, which a previous renderer may leak differently into the pass and the replay.
 public final class DepthEcho {
 
     private static int framebuffer;
@@ -85,8 +82,9 @@ public final class DepthEcho {
     public static boolean skipsDraw() {
         if (!replaying) return false;
         if (replaySkips()) return true;
-        if (!GLSMDepthStencilAlpha.getDepthState().isEnabled()) {
-            RENDER_BACKEND.depthMask(true);
+        final GLContextState glCtx = GLStateManager.ctx();
+        if (!glCtx.depthState.isEnabled()) {
+            GLSMDepthStencilAlpha.setDepthMaskInternal(glCtx, true);
             replayDepthWrite = true;
         }
         return false;
@@ -111,20 +109,22 @@ public final class DepthEcho {
             hit = true;
             return false;
         }
-        RENDER_BACKEND.bindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, framebuffer);
-        RENDER_BACKEND.depthMask(true);
+        final GLContextState glCtx = GLStateManager.ctx();
+        GLSMFramebuffer.bindFramebufferInternal(glCtx, GL30.GL_DRAW_FRAMEBUFFER, framebuffer);
+        GLSMDepthStencilAlpha.setDepthMaskInternal(glCtx, true);
         return true;
     }
 
     public static void end() {
-        RENDER_BACKEND.depthMask(false);
-        RENDER_BACKEND.bindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, source);
+        final GLContextState glCtx = GLStateManager.ctx();
+        GLSMDepthStencilAlpha.setDepthMaskInternal(glCtx, false);
+        GLSMFramebuffer.bindFramebufferInternal(glCtx, GL30.GL_DRAW_FRAMEBUFFER, source);
     }
 
-    private static void restoreReplayDepthMask() {
+    public static void restoreReplayDepthMask() {
         if (!replayDepthWrite) return;
         replayDepthWrite = false;
-        RENDER_BACKEND.depthMask(GLSMDepthStencilAlpha.getDepthState().isEnabled());
+        GLSMDepthStencilAlpha.setDepthMaskInternal(GLStateManager.ctx(), false);
     }
 
     private static boolean echoes() {

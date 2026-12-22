@@ -21,7 +21,7 @@ class PerFrameBlockDedupTest {
         final ProgramObject prog = new ProgramObject();
         prog.blockSize[blockIdx] = BLOCK_SIZE;
         prog.nextUniformLocation = 1;
-        prog.blockMemberInfo[blockIdx].put(0, new UniformMemberInfo(offset, 4, 0, false, 1, 1, Spvc.SPVC_BASETYPE_FP32, 1));
+        prog.blockMemberInfo[blockIdx].put(0, new UniformMemberInfo(offset, 4, 0, 1, 1, Spvc.SPVC_BASETYPE_FP32, 1));
         prog.buildUniformSlotArrays();
         return prog;
     }

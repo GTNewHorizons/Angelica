@@ -87,15 +87,15 @@ public class TextureInfoCache {
     }
 
     public void onTexImage2D(int target, int level, int internalformat, int width, int height, int border, int format, int type, @Nullable Buffer pixels) {
-        if (isTrackedTarget(target) && level == 0) defineLevelZero(GLSMTextures.getBoundTextureForServerState(), target, internalformat, width, height);
+        if (isTrackedTarget(target) && level == 0) defineLevelZero(boundTexture(target), target, internalformat, width, height);
     }
 
     public void onTexImage2D(int target, int level, int internalformat, int width, int height, int border, int format, int type, long pixels_buffer_offset) {
-        if (isTrackedTarget(target) && level == 0) defineLevelZero(GLSMTextures.getBoundTextureForServerState(), target, internalformat, width, height);
+        if (isTrackedTarget(target) && level == 0) defineLevelZero(boundTexture(target), target, internalformat, width, height);
     }
 
     public void onCopyTexImage2D(int target, int level, int internalformat, int width, int height) {
-        if (isTrackedTarget(target) && level == 0) defineLevelZero(GLSMTextures.getBoundTextureForServerState(), target, internalformat, width, height);
+        if (isTrackedTarget(target) && level == 0) defineLevelZero(boundTexture(target), target, internalformat, width, height);
     }
 
     public void onTextureImage2D(int texture, int target, int level, int internalformat, int width, int height) {
@@ -103,7 +103,7 @@ public class TextureInfoCache {
     }
 
     public void onTexStorage2D(int target, int internalformat, int width, int height) {
-        if (isTrackedTarget(target)) defineLevelZero(GLSMTextures.getBoundTextureForServerState(), target, internalformat, width, height);
+        if (isTrackedTarget(target)) defineLevelZero(boundTexture(target), target, internalformat, width, height);
     }
 
     public void onTexBuffer(int texture, int internalformat, int buffer) {
@@ -116,7 +116,7 @@ public class TextureInfoCache {
     }
 
     public void onTexSubImage2D(int target, int level) {
-        if (isTrackedTarget(target) && level == 0) onContentsChanged(GLSMTextures.getBoundTextureForServerState());
+        if (isTrackedTarget(target) && level == 0) onContentsChanged(boundTexture(target));
     }
 
     public static boolean isGenericCompressedInternalFormat(int internalFormat) {
@@ -145,6 +145,10 @@ public class TextureInfoCache {
                  GL40.GL_PROXY_TEXTURE_CUBE_MAP_ARRAY -> true;
             default -> false;
         };
+    }
+
+    static int boundTexture(int target) {
+        return GLSMTextures.getBoundTextureForServerState(GLSMTextures.getActiveTextureUnitForServerState(), TextureTargets.bindingTarget(target));
     }
 
     private static boolean isTrackedTarget(int target) {

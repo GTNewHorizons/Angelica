@@ -41,6 +41,9 @@ public final class CowDispatch {
     public static final byte TEXTURE_BINDING = 21;
     public static final byte TEX_ENV = 22;
     public static final byte SCISSOR = 23;
+    public static final byte ARRAY = 24;
+    public static final byte DRAW_BUFFERS = 25;
+    public static final byte READ_BUFFER = 26;
 
     public static byte kindOf(CowStateStack<?> s) {
         final Class<?> c = s.getClass();
@@ -68,6 +71,9 @@ public final class CowDispatch {
         if (c == TextureBindingStack.class) return TEXTURE_BINDING;
         if (c == TexEnvState.class) return TEX_ENV;
         if (c == ScissorStateStack.class) return SCISSOR;
+        if (c == ArrayStateStack.class) return ARRAY;
+        if (c == DrawBuffersStack.class) return DRAW_BUFFERS;
+        if (c == ReadBufferStack.class) return READ_BUFFER;
         throw new IllegalStateException("Unknown CowStateStack class: " + c.getName());
     }
 
@@ -97,6 +103,9 @@ public final class CowDispatch {
             case TEXTURE_BINDING -> ((TextureBindingStack) s).topSlotChanged();
             case TEX_ENV -> ((TexEnvState) s).topSlotChanged();
             case SCISSOR -> ((ScissorStateStack) s).topSlotChanged();
+            case ARRAY -> ((ArrayStateStack) s).topSlotChanged();
+            case DRAW_BUFFERS -> ((DrawBuffersStack) s).topSlotChanged();
+            case READ_BUFFER -> ((ReadBufferStack) s).topSlotChanged();
             default -> throw new IllegalStateException("Unknown kind: " + kind);
         };
     }
@@ -127,6 +136,9 @@ public final class CowDispatch {
             case TEXTURE_BINDING -> ((TextureBindingStack) s).slotChanged(slot);
             case TEX_ENV -> ((TexEnvState) s).slotChanged(slot);
             case SCISSOR -> ((ScissorStateStack) s).slotChanged(slot);
+            case ARRAY -> ((ArrayStateStack) s).slotChanged(slot);
+            case DRAW_BUFFERS -> ((DrawBuffersStack) s).slotChanged(slot);
+            case READ_BUFFER -> ((ReadBufferStack) s).slotChanged(slot);
             default -> throw new IllegalStateException("Unknown kind: " + kind);
         };
     }
@@ -157,6 +169,9 @@ public final class CowDispatch {
             case TEXTURE_BINDING -> ((TextureBindingStack) s).restoreSlot(slot);
             case TEX_ENV -> ((TexEnvState) s).restoreSlot(slot);
             case SCISSOR -> ((ScissorStateStack) s).restoreSlot(slot);
+            case ARRAY -> ((ArrayStateStack) s).restoreSlot(slot);
+            case DRAW_BUFFERS -> ((DrawBuffersStack) s).restoreSlot(slot);
+            case READ_BUFFER -> ((ReadBufferStack) s).restoreSlot(slot);
             default -> throw new IllegalStateException("Unknown kind: " + kind);
         }
     }

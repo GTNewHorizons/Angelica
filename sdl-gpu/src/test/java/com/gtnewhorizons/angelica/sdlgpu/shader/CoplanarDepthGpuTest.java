@@ -114,7 +114,7 @@ class CoplanarDepthGpuTest {
 
     private static long createPipeline(String vertexSource, String fragmentSource, int compareOp, boolean depthWrite) {
         final int prog = GpuTestPrograms.link(sm, vertexSource, fragmentSource);
-        assertEquals(1, sm.getProgram(prog).vertexResources.numUBOs(), "the matrix block must be the only vertex UBO, pushed at slot 0");
+        assertEquals(1, sm.getProgram(prog).vertex.resources.numUBOs(), "the matrix block must be the only vertex UBO, pushed at slot 0");
         return GpuTestPrograms.pipeline(store, sm, prog, colorFormat, depthFormat, cache -> {
             cache.depthTestEnabled = true;
             cache.depthWriteEnabled = depthWrite;

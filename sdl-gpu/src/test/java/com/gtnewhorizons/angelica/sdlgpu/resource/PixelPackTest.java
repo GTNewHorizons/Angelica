@@ -1,6 +1,7 @@
 package com.gtnewhorizons.angelica.sdlgpu.resource;
 
 import com.gtnewhorizons.angelica.glsm.GLTypes;
+import com.gtnewhorizons.angelica.gpu.texture.PackState;
 import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -9,7 +10,6 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
-import org.lwjgl.opengl.GL21;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.system.MemoryUtil;
 
@@ -17,8 +17,15 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.stream.Stream;
 
+import static com.gtnewhorizons.angelica.gpu.texture.PixelTestBuffers.SENTINEL;
+import static com.gtnewhorizons.angelica.gpu.texture.PixelTestBuffers.b;
+import static com.gtnewhorizons.angelica.gpu.texture.PixelTestBuffers.le16;
+import static com.gtnewhorizons.angelica.gpu.texture.PixelTestBuffers.le32;
+import static com.gtnewhorizons.angelica.gpu.texture.PixelTestBuffers.f32;
+import static com.gtnewhorizons.angelica.gpu.texture.PixelTestBuffers.direct;
+import static com.gtnewhorizons.angelica.gpu.texture.PixelTestBuffers.read;
+import static com.gtnewhorizons.angelica.gpu.texture.PixelTestBuffers.ps;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -27,62 +34,9 @@ import static org.lwjgl.sdl.SDLGPU.*;
 
 class PixelPackTest {
 
-    private static final int SENTINEL = 0xEE;
-
     @BeforeEach
     void littleEndianHost() {
         assumeTrue(ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN);
-    }
-
-    private static byte[] b(int... v) {
-        final byte[] out = new byte[v.length];
-        for (int i = 0; i < v.length; i++) out[i] = (byte) v[i];
-        return out;
-    }
-
-    private static byte[] le16(int... v) {
-        final byte[] out = new byte[v.length * 2];
-        for (int i = 0; i < v.length; i++) {
-            out[i * 2] = (byte) v[i];
-            out[i * 2 + 1] = (byte) (v[i] >>> 8);
-        }
-        return out;
-    }
-
-    private static byte[] le32(int... v) {
-        final byte[] out = new byte[v.length * 4];
-        for (int i = 0; i < v.length; i++) {
-            out[i * 4] = (byte) v[i];
-            out[i * 4 + 1] = (byte) (v[i] >>> 8);
-            out[i * 4 + 2] = (byte) (v[i] >>> 16);
-            out[i * 4 + 3] = (byte) (v[i] >>> 24);
-        }
-        return out;
-    }
-
-    private static byte[] f32(float... v) {
-        final int[] bits = new int[v.length];
-        for (int i = 0; i < v.length; i++) bits[i] = Float.floatToRawIntBits(v[i]);
-        return le32(bits);
-    }
-
-    private static ByteBuffer direct(byte[] content, int size) {
-        final ByteBuffer buf = ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder());
-        for (int i = 0; i < size; i++) buf.put(i, (byte) SENTINEL);
-        for (int i = 0; i < content.length; i++) buf.put(i, content[i]);
-        return buf;
-    }
-
-    private static byte[] read(ByteBuffer buf, int len) {
-        final byte[] out = new byte[len];
-        for (int i = 0; i < len; i++) out[i] = buf.get(i);
-        return out;
-    }
-
-    private static PackState ps(int alignment) {
-        final PackState ps = new PackState();
-        ps.alignment = alignment;
-        return ps;
     }
 
     private static byte[] pack1(int sdlFormat, byte[] texel, boolean readPixels, int format, int type) {
@@ -151,31 +105,21 @@ class PixelPackTest {
     }
 
     @Test
-    void glBaseFormatFollowsMesa() {
-        assertEquals(GL11.GL_RGB, PixelPack.glBaseFormat(GL11.GL_RGB8));
-        assertEquals(GL11.GL_RGB, PixelPack.glBaseFormat(GL30.GL_R11F_G11F_B10F));
-        assertEquals(GL11.GL_RGB, PixelPack.glBaseFormat(GL30.GL_RGB16UI));
-        assertEquals(GL11.GL_RGBA, PixelPack.glBaseFormat(GL11.GL_RGBA8));
-        assertEquals(GL11.GL_RGBA, PixelPack.glBaseFormat(GL11.GL_RGB10_A2));
-        assertEquals(GL11.GL_RGBA, PixelPack.glBaseFormat(GL21.GL_SRGB8_ALPHA8));
-        assertEquals(GL11.GL_RGBA, PixelPack.glBaseFormat(GL30.GL_RGBA16F));
-        assertEquals(GL11.GL_RED, PixelPack.glBaseFormat(GL30.GL_R16F));
-        assertEquals(GL11.GL_RED, PixelPack.glBaseFormat(GL30.GL_R8I));
-        assertEquals(GL30.GL_RG, PixelPack.glBaseFormat(GL30.GL_RG32UI));
-        assertEquals(GL11.GL_ALPHA, PixelPack.glBaseFormat(GL11.GL_ALPHA8));
-        assertEquals(GL11.GL_LUMINANCE, PixelPack.glBaseFormat(1));
-        assertEquals(GL11.GL_LUMINANCE_ALPHA, PixelPack.glBaseFormat(GL11.GL_LUMINANCE8_ALPHA8));
-        assertEquals(GL11.GL_INTENSITY, PixelPack.glBaseFormat(GL11.GL_INTENSITY16));
-        assertEquals(GL11.GL_DEPTH_COMPONENT, PixelPack.glBaseFormat(GL30.GL_DEPTH_COMPONENT32F));
-        assertEquals(GL30.GL_DEPTH_STENCIL, PixelPack.glBaseFormat(GL30.GL_DEPTH24_STENCIL8));
-        assertEquals(GL11.GL_STENCIL_INDEX, PixelPack.glBaseFormat(GL30.GL_STENCIL_INDEX8));
-        assertEquals(-1, PixelPack.glBaseFormat(0x1234));
+    void packColorRejectsUnknownAndNonColorBaseFormats() {
         assertThrows(IllegalArgumentException.class, () -> packBase(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, -1, b(0, 0, 0, 0), true, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE));
         assertThrows(IllegalArgumentException.class, () -> packBase(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, GL11.GL_DEPTH_COMPONENT, b(0, 0, 0, 0), true, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE));
     }
 
     private static byte[] readPix(int sdlFormat, byte[] texel, int format, int type) {
         return pack1(sdlFormat, texel, true, format, type);
+    }
+
+    private static byte[] readRow(int sdlFormat, byte[] row, int width, int format, int type) {
+        final ByteBuffer src = direct(row, row.length);
+        final int outSize = width * GLTypes.pixelBytes(format, type);
+        final ByteBuffer dst = direct(new byte[0], outSize);
+        PixelPack.packColor(MemoryUtil.memAddress(src), sdlFormat, storageBase(sdlFormat), row.length, width, 1, false, true, format, type, ps(1), MemoryUtil.memAddress(dst));
+        return read(dst, outSize);
     }
 
     private static byte[] getTex(int sdlFormat, byte[] texel, int format, int type) {
@@ -257,6 +201,9 @@ class PixelPackTest {
         assertArrayEquals(le16(0xFC01), readPix(SDL_GPU_TEXTUREFORMAT_B5G6R5_UNORM, le16(0xFC01), GL11.GL_RGB, GL12.GL_UNSIGNED_SHORT_5_6_5));
         assertArrayEquals(b(132, 0, 255, 255), readPix(SDL_GPU_TEXTUREFORMAT_B5G5R5A1_UNORM, le16(0xC01F), GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE));
         assertArrayEquals(b(255, 136, 0, 68), readPix(SDL_GPU_TEXTUREFORMAT_B4G4R4A4_UNORM, le16(0x4F80), GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE));
+        assertArrayEquals(b(255, 0, 0, 255, 0, 255, 0, 255), readRow(SDL_GPU_TEXTUREFORMAT_B5G6R5_UNORM, le16(0xF800, 0x07E0), 2, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE));
+        assertArrayEquals(b(255, 0, 0, 255, 0, 255, 0, 0), readRow(SDL_GPU_TEXTUREFORMAT_B5G5R5A1_UNORM, le16(0xFC00, 0x03E0), 2, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE));
+        assertArrayEquals(b(255, 0, 0, 255, 0, 255, 0, 0), readRow(SDL_GPU_TEXTUREFORMAT_B4G4R4A4_UNORM, le16(0xFF00, 0x00F0), 2, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE));
     }
 
     @Test
@@ -405,14 +352,8 @@ class PixelPackTest {
     void packAlignment() {
         final byte[] src = b(1, 2, 3, 4, 5, 6);
         assertArrayEquals(b(1, 2, 3, 4, 5, 6, SENTINEL), packR8(src, 3, 2, GL11.GL_RED, GL11.GL_UNSIGNED_BYTE, ps(1), false, 7));
-        assertEquals(6L, PixelPack.imageSize(GL11.GL_RED, GL11.GL_UNSIGNED_BYTE, 3, 2, ps(1)));
         assertArrayEquals(b(1, 2, 3, SENTINEL, 4, 5, 6, SENTINEL), packR8(src, 3, 2, GL11.GL_RED, GL11.GL_UNSIGNED_BYTE, ps(4), false, 8));
-        assertEquals(7L, PixelPack.imageSize(GL11.GL_RED, GL11.GL_UNSIGNED_BYTE, 3, 2, ps(4)));
         assertArrayEquals(b(1, 2, 3, SENTINEL, SENTINEL, SENTINEL, SENTINEL, SENTINEL, 4, 5, 6, SENTINEL), packR8(src, 3, 2, GL11.GL_RED, GL11.GL_UNSIGNED_BYTE, ps(8), false, 12));
-        assertEquals(11L, PixelPack.imageSize(GL11.GL_RED, GL11.GL_UNSIGNED_BYTE, 3, 2, ps(8)));
-        assertEquals(12, PixelPack.rowStride(GL11.GL_RGB, GL11.GL_UNSIGNED_BYTE, 3, ps(4)));
-        assertEquals(24, PixelPack.rowStride(GL30.GL_RG, GL11.GL_FLOAT, 3, ps(8)));
-        assertEquals(24, PixelPack.rowStride(GL30.GL_DEPTH_STENCIL, GL30.GL_FLOAT_32_UNSIGNED_INT_24_8_REV, 3, ps(4)));
     }
 
     @Test
@@ -420,7 +361,6 @@ class PixelPackTest {
         final PackState rl = ps(1);
         rl.rowLength = 5;
         assertArrayEquals(b(1, 2, SENTINEL, SENTINEL, SENTINEL, 3, 4, SENTINEL), packR8(b(1, 2, 3, 4), 2, 2, GL11.GL_RED, GL11.GL_UNSIGNED_BYTE, rl, false, 8));
-        assertEquals(7L, PixelPack.imageSize(GL11.GL_RED, GL11.GL_UNSIGNED_BYTE, 2, 2, rl));
 
         final PackState skip = ps(1);
         skip.rowLength = 4;
@@ -429,7 +369,6 @@ class PixelPackTest {
         final byte[] out = packR8(b(7, 8), 2, 1, GL11.GL_RED, GL11.GL_UNSIGNED_BYTE, skip, false, 12);
         final byte[] expected = b(SENTINEL, SENTINEL, SENTINEL, SENTINEL, SENTINEL, SENTINEL, SENTINEL, SENTINEL, SENTINEL, 7, 8, SENTINEL);
         assertArrayEquals(expected, out);
-        assertEquals(11L, PixelPack.imageSize(GL11.GL_RED, GL11.GL_UNSIGNED_BYTE, 2, 1, skip));
 
         final PackState rgbSkip = ps(4);
         rgbSkip.skipPixels = 1;
@@ -481,115 +420,12 @@ class PixelPackTest {
         assertArrayEquals(b(0x11, 0x22, 0x33, 0x44), read(dub, 4));
     }
 
-    private static byte[] depth(int type, int outBytes, PackState ps, boolean flip, float... z) {
-        final ByteBuffer s = direct(f32(z), z.length * 4);
-        final ByteBuffer d = direct(new byte[0], outBytes);
-        PixelPack.packDepth(MemoryUtil.memAddress(s), z.length * 4, z.length, 1, flip, type, ps, MemoryUtil.memAddress(d));
-        return read(d, outBytes);
-    }
-
-    @Test
-    void packDepthTypes() {
-        final float[] z = {0.0f, 0.5f, 1.0f, 0.25f};
-        assertArrayEquals(f32(z), depth(GL11.GL_FLOAT, 16, ps(4), false, z));
-        assertArrayEquals(le32(0, 0x7FFFFFFF, 0xFFFFFFFF, 0x3FFFFFFF), depth(GL11.GL_UNSIGNED_INT, 16, ps(4), false, z));
-        assertArrayEquals(le16(0, 0x8000, 0xFFFF, 0x4000), depth(GL11.GL_UNSIGNED_SHORT, 8, ps(4), false, z));
-        assertArrayEquals(b(0, 127, 255, 63), depth(GL11.GL_UNSIGNED_BYTE, 4, ps(4), false, z));
-        assertArrayEquals(b(0, 63, 127, 31), depth(GL11.GL_BYTE, 4, ps(4), false, z));
-        assertArrayEquals(le16(0, 16383, 32767, 8191), depth(GL11.GL_SHORT, 8, ps(4), false, z));
-        assertArrayEquals(le32(0, 1073741823, 2147483647, 536870911), depth(GL11.GL_INT, 16, ps(4), false, z));
-        assertArrayEquals(le16(0x0000, 0x3800, 0x3C00, 0x3400), depth(GL30.GL_HALF_FLOAT, 8, ps(4), false, z));
-    }
-
-    @Test
-    void packDepthFlipAndSwap() {
-        final ByteBuffer s = direct(f32(0.0f, 1.0f), 8);
-        final ByteBuffer d = direct(new byte[0], 4);
-        final PackState swap = ps(1);
-        swap.swapBytes = true;
-        PixelPack.packDepth(MemoryUtil.memAddress(s), 4, 1, 2, true, GL11.GL_UNSIGNED_SHORT, swap, MemoryUtil.memAddress(d));
-        assertArrayEquals(b(0xFF, 0xFF, 0x00, 0x00), read(d, 4));
-    }
-
-    private static byte[] stencil(int type, int outBytes) {
-        final ByteBuffer s = direct(b(0, 1, 0x80, 0xFF), 4);
-        final ByteBuffer d = direct(new byte[0], outBytes);
-        PixelPack.packStencil(MemoryUtil.memAddress(s), 4, 4, 1, false, type, ps(4), MemoryUtil.memAddress(d));
-        return read(d, outBytes);
-    }
-
-    @Test
-    void packStencilTypes() {
-        assertArrayEquals(b(0, 1, 0x80, 0xFF), stencil(GL11.GL_UNSIGNED_BYTE, 4));
-        assertArrayEquals(b(0, 1, 0x00, 0x7F), stencil(GL11.GL_BYTE, 4));
-        assertArrayEquals(le16(0, 1, 128, 255), stencil(GL11.GL_UNSIGNED_SHORT, 8));
-        assertArrayEquals(le16(0, 1, 128, 255), stencil(GL11.GL_SHORT, 8));
-        assertArrayEquals(le32(0, 1, 128, 255), stencil(GL11.GL_UNSIGNED_INT, 16));
-        assertArrayEquals(le32(0, 1, 128, 255), stencil(GL11.GL_INT, 16));
-        assertArrayEquals(f32(0.0f, 1.0f, 128.0f, 255.0f), stencil(GL11.GL_FLOAT, 16));
-        assertArrayEquals(le16(0x0000, 0x3C00, 0x5800, 0x5BF8), stencil(GL30.GL_HALF_FLOAT, 8));
-    }
-
-    @Test
-    void packStencilFlipRows() {
-        final ByteBuffer s = direct(b(1, 2, 3, 4), 4);
-        final ByteBuffer d = direct(new byte[0], 8);
-        PixelPack.packStencil(MemoryUtil.memAddress(s), 2, 2, 2, true, GL11.GL_UNSIGNED_BYTE, ps(4), MemoryUtil.memAddress(d));
-        assertArrayEquals(b(3, 4, SENTINEL, SENTINEL, 1, 2, SENTINEL, SENTINEL), read(d, 8));
-    }
-
-    private static byte[] depthStencil(int type, int outBytes, PackState ps) {
-        final ByteBuffer z = direct(f32(1.0f, 0.5f), 8);
-        final ByteBuffer st = direct(b(0xFF, 0x12), 2);
-        final ByteBuffer d = direct(new byte[0], outBytes);
-        PixelPack.packDepthStencil(MemoryUtil.memAddress(z), MemoryUtil.memAddress(st), 8, 2, 2, 1, false, type, ps, MemoryUtil.memAddress(d));
-        return read(d, outBytes);
-    }
-
-    @Test
-    void packDepthStencilTypes() {
-        assertArrayEquals(le32(0xFFFFFFFF, 0x7FFFFF12), depthStencil(GL30.GL_UNSIGNED_INT_24_8, 8, ps(4)));
-        final byte[] f = new byte[16];
-        System.arraycopy(f32(1.0f), 0, f, 0, 4);
-        System.arraycopy(le32(0xFF), 0, f, 4, 4);
-        System.arraycopy(f32(0.5f), 0, f, 8, 4);
-        System.arraycopy(le32(0x12), 0, f, 12, 4);
-        assertArrayEquals(f, depthStencil(GL30.GL_FLOAT_32_UNSIGNED_INT_24_8_REV, 16, ps(4)));
-        final PackState swap = ps(4);
-        swap.swapBytes = true;
-        assertArrayEquals(b(0xFF, 0xFF, 0xFF, 0xFF, 0x7F, 0xFF, 0xFF, 0x12), depthStencil(GL30.GL_UNSIGNED_INT_24_8, 8, swap));
-    }
-
-    @Test
-    void validateRejectsBadCombinations() {
-        assertThrows(IllegalArgumentException.class, () -> PixelPack.validate(GL11.GL_RGBA, GL12.GL_UNSIGNED_SHORT_5_6_5));
-        assertThrows(IllegalArgumentException.class, () -> PixelPack.validate(GL12.GL_BGR, GL12.GL_UNSIGNED_SHORT_5_6_5));
-        assertThrows(IllegalArgumentException.class, () -> PixelPack.validate(GL11.GL_RGBA, GL30.GL_UNSIGNED_INT_10F_11F_11F_REV));
-        assertThrows(IllegalArgumentException.class, () -> PixelPack.validate(GL30.GL_RGB_INTEGER, GL11.GL_FLOAT));
-        assertThrows(IllegalArgumentException.class, () -> PixelPack.validate(GL30.GL_DEPTH_STENCIL, GL11.GL_UNSIGNED_INT));
-        assertThrows(IllegalArgumentException.class, () -> PixelPack.validate(GL11.GL_DEPTH_COMPONENT, GL30.GL_UNSIGNED_INT_24_8));
-        assertThrows(IllegalArgumentException.class, () -> PixelPack.validate(GL11.GL_RGBA, GL11.GL_DOUBLE));
-        assertThrows(IllegalArgumentException.class, () -> PixelPack.validate(GL11.GL_RGBA, GL30.GL_UNSIGNED_INT_5_9_9_9_REV));
-        assertDoesNotThrow(() -> PixelPack.validate(GL30.GL_RGBA_INTEGER, GL12.GL_UNSIGNED_INT_2_10_10_10_REV));
-        assertDoesNotThrow(() -> PixelPack.validate(GL11.GL_STENCIL_INDEX, GL11.GL_FLOAT));
-        assertDoesNotThrow(() -> PixelPack.validate(GL30.GL_DEPTH_STENCIL, GL30.GL_UNSIGNED_INT_24_8));
-        assertDoesNotThrow(() -> PixelPack.validate(GL11.GL_RGB, GL30.GL_UNSIGNED_INT_10F_11F_11F_REV));
-    }
-
     @Test
     void packColorRejectsIntegerMismatchAndUnknownSources() {
         assertThrows(IllegalArgumentException.class, () -> readPix(SDL_GPU_TEXTUREFORMAT_R32G32B32A32_FLOAT, f32(0, 0, 0, 0), GL30.GL_RGBA_INTEGER, GL11.GL_UNSIGNED_BYTE));
         assertThrows(IllegalArgumentException.class, () -> readPix(SDL_GPU_TEXTUREFORMAT_R8_UINT, b(1), GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE));
         assertThrows(IllegalArgumentException.class, () -> readPix(SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM, b(0, 0, 0, 0), GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE));
         assertThrows(IllegalArgumentException.class, () -> readPix(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, b(0, 0, 0, 0), GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT));
-    }
-
-    @Test
-    void formatClassifiers() {
-        assertEquals(true, PixelPack.isDepthFormat(GL11.GL_DEPTH_COMPONENT));
-        assertEquals(true, PixelPack.isStencilFormat(GL11.GL_STENCIL_INDEX));
-        assertEquals(true, PixelPack.isDepthStencilFormat(GL30.GL_DEPTH_STENCIL));
-        assertEquals(false, PixelPack.isDepthFormat(GL11.GL_RGBA));
     }
 
     static Stream<Arguments> uploads() {
@@ -609,7 +445,11 @@ class PixelPackTest {
             Arguments.of("RGB bytes into RGB10_A2", GL11.GL_RGB, GL11.GL_UNSIGNED_BYTE, SDL_GPU_TEXTUREFORMAT_R10G10B10A2_UNORM, b(255, 0, 51), le32(1023 | 205 << 20 | 3 << 30)),
             Arguments.of("RGBA floats into RGB10_A2", GL11.GL_RGBA, GL11.GL_FLOAT, SDL_GPU_TEXTUREFORMAT_R10G10B10A2_UNORM, f32(1.0f, 0.0f, 0.2f, 1.0f), le32(1023 | 205 << 20 | 3 << 30)),
             Arguments.of("luminance into RGB10_A2", GL11.GL_LUMINANCE, GL11.GL_UNSIGNED_BYTE, SDL_GPU_TEXTUREFORMAT_R10G10B10A2_UNORM, b(51), le32(205 | 205 << 10 | 205 << 20 | 3 << 30)),
-            Arguments.of("red floats into bytes", GL11.GL_RED, GL11.GL_FLOAT, SDL_GPU_TEXTUREFORMAT_R8_UNORM, f32(1.0f, 2.0f), b(255, 255)));
+            Arguments.of("alpha into RGBA8", GL11.GL_ALPHA, GL11.GL_UNSIGNED_BYTE, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, b(10, 20), b(255, 255, 255, 10, 255, 255, 255, 20)),
+            Arguments.of("luminance alpha into RGBA8", GL11.GL_LUMINANCE_ALPHA, GL11.GL_UNSIGNED_BYTE, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, b(10, 20, 30, 40), b(10, 10, 10, 20, 30, 30, 30, 40)),
+            Arguments.of("red floats into bytes", GL11.GL_RED, GL11.GL_FLOAT, SDL_GPU_TEXTUREFORMAT_R8_UNORM, f32(1.0f, 2.0f), b(255, 255)),
+            Arguments.of("RGBA bytes into B5G6R5", GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, SDL_GPU_TEXTUREFORMAT_B5G6R5_UNORM, b(255, 0, 0, 255, 0, 255, 0, 255), le16(0xF800, 0x07E0)),
+            Arguments.of("5_6_5 into RGBA8", GL11.GL_RGB, GL12.GL_UNSIGNED_SHORT_5_6_5, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, le16(0xF800, 0x07E0), b(255, 0, 0, 255, 0, 255, 0, 255)));
     }
 
     @ParameterizedTest(name = "{0}")
@@ -626,6 +466,7 @@ class PixelPackTest {
     void uploadsRejectShortBuffers() {
         final ByteBuffer src = direct(b(1, 2, 3), 3);
         assertThrows(IndexOutOfBoundsException.class, () -> PixelOps.prepareUploadBuffer(GL12.GL_BGRA, GL11.GL_UNSIGNED_BYTE, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, src, 1, 1));
+        assertThrows(IndexOutOfBoundsException.class, () -> PixelOps.prepareUploadBuffer(GL11.GL_LUMINANCE_ALPHA, GL11.GL_UNSIGNED_BYTE, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, src, 2, 1));
     }
 
     @Test

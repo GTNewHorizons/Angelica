@@ -42,6 +42,8 @@ public final class TracyFramePlots {
     private static final PlotDelta P_GL_PROGRAM_SWITCHES = new PlotDelta("gl.programSwitches");
     private static final long P_GL_TEX_AWAITING_RELEASE = Tracy.plotHandle("gl.texAwaitingRelease");
     private static final PlotDelta P_GLSM_BUFFER_DELETES = new PlotDelta("glsm.bufferDeletes");
+    private static final PlotDelta P_GLSM_CONVERT_READBACK_BYTES = new PlotDelta("glsm.convertReadbackBytes", TracyBackend.PLOT_FORMAT_MEMORY);
+    private static final PlotDelta P_GLSM_CONVERT_ROTATED_BYTES = new PlotDelta("glsm.convertRotatedBytes", TracyBackend.PLOT_FORMAT_MEMORY);
     private static final PlotDelta P_GLSM_BRACKETS = new PlotDelta("glsm.brackets");
     private static final PlotDelta P_GLSM_COW_SLOTS = new PlotDelta("glsm.cowSlots");
     private static final PlotDelta P_GLSM_POP_RESTORES = new PlotDelta("glsm.popRestores");
@@ -201,6 +203,8 @@ public final class TracyFramePlots {
         P_GL_PROGRAM_SWITCHES.plot(GLSMPrograms.programSwitches);
         Tracy.plotInt(P_GL_TEX_AWAITING_RELEASE, GLSMTextureLifetime.deferredTexturesAwaitingRelease());
         P_GLSM_BUFFER_DELETES.plot(GLSMBuffers.bufferDeletes);
+        P_GLSM_CONVERT_READBACK_BYTES.plot(GLSMDraws.convertReadbackBytes);
+        P_GLSM_CONVERT_ROTATED_BYTES.plot(GLSMDraws.convertRotatedBytes);
         P_GLSM_BRACKETS.plot(GLSMAttribStack.attribPushes);
         P_GLSM_COW_SLOTS.plot(GLSMAttribStack.attribSlotsSaved);
         P_GLSM_POP_RESTORES.plot(GLSMAttribStack.attribValueRestores);

@@ -34,21 +34,23 @@ public class TextureUnitArray {
     public int texMatIdentityGen;
 
     public TextureUnitArray() {
-        bindings = new TextureBindingStack[GLStateManager.MAX_TEXTURE_UNITS];
-        states = new TextureUnitBooleanStateStack[GLStateManager.MAX_TEXTURE_UNITS];
-        texture1DStates = new TextureUnitBooleanStateStack[GLStateManager.MAX_TEXTURE_UNITS];
-        texture3DStates = new TextureUnitBooleanStateStack[GLStateManager.MAX_TEXTURE_UNITS];
-        textureCubeMapStates = new TextureUnitBooleanStateStack[GLStateManager.MAX_TEXTURE_UNITS];
-        texGenSStates = new TextureUnitBooleanStateStack[GLStateManager.MAX_TEXTURE_UNITS];
-        texGenTStates = new TextureUnitBooleanStateStack[GLStateManager.MAX_TEXTURE_UNITS];
-        texGenRStates = new TextureUnitBooleanStateStack[GLStateManager.MAX_TEXTURE_UNITS];
-        texGenQStates = new TextureUnitBooleanStateStack[GLStateManager.MAX_TEXTURE_UNITS];
-        texGenStates = new TexGenState[GLStateManager.MAX_TEXTURE_UNITS];
-        texEnvStates = new TexEnvState[GLStateManager.MAX_TEXTURE_UNITS];
+        bindings = new TextureBindingStack[GLStateManager.MAX_ACTIVE_TEXTURE_UNITS];
+        states = new TextureUnitBooleanStateStack[GLStateManager.MAX_TEXTURE_COORDS];
+        texture1DStates = new TextureUnitBooleanStateStack[GLStateManager.MAX_TEXTURE_COORDS];
+        texture3DStates = new TextureUnitBooleanStateStack[GLStateManager.MAX_TEXTURE_COORDS];
+        textureCubeMapStates = new TextureUnitBooleanStateStack[GLStateManager.MAX_TEXTURE_COORDS];
+        texGenSStates = new TextureUnitBooleanStateStack[GLStateManager.MAX_TEXTURE_COORDS];
+        texGenTStates = new TextureUnitBooleanStateStack[GLStateManager.MAX_TEXTURE_COORDS];
+        texGenRStates = new TextureUnitBooleanStateStack[GLStateManager.MAX_TEXTURE_COORDS];
+        texGenQStates = new TextureUnitBooleanStateStack[GLStateManager.MAX_TEXTURE_COORDS];
+        texGenStates = new TexGenState[GLStateManager.MAX_TEXTURE_COORDS];
+        texEnvStates = new TexEnvState[GLStateManager.MAX_TEXTURE_COORDS];
         textureMatricies = new Matrix4fStack[GLStateManager.MAX_TEXTURE_UNITS];
 
-        for (int i = 0; i < GLStateManager.MAX_TEXTURE_UNITS; i++) {
+        for (int i = 0; i < GLStateManager.MAX_ACTIVE_TEXTURE_UNITS; i++) {
             bindings[i] = member(new TextureBindingStack(StackIdAllocator.nextId(), i));
+        }
+        for (int i = 0; i < GLStateManager.MAX_TEXTURE_COORDS; i++) {
             states[i] = track(new TextureUnitBooleanStateStack(GL11.GL_TEXTURE_2D, i));
             texture1DStates[i] = track(new TextureUnitBooleanStateStack(GL11.GL_TEXTURE_1D, i));
             texture3DStates[i] = track(new TextureUnitBooleanStateStack(GL12.GL_TEXTURE_3D, i));
@@ -59,6 +61,8 @@ public class TextureUnitArray {
             texGenQStates[i] = track(new TextureUnitBooleanStateStack(GL11.GL_TEXTURE_GEN_Q, i));
             texGenStates[i] = new TexGenState();
             texEnvStates[i] = member(new TexEnvState(StackIdAllocator.nextId()));
+        }
+        for (int i = 0; i < GLStateManager.MAX_TEXTURE_UNITS; i++) {
             textureMatricies[i] = new Matrix4fStack(GLStateManager.MAX_TEXTURE_STACK_DEPTH);
         }
     }
@@ -80,6 +84,20 @@ public class TextureUnitArray {
 
     public TextureBindingStack getTextureUnitBindings(int index) {
         return bindings[index];
+    }
+
+    public TextureUnitBooleanStateStack getUnitCapability(int cap, int index) {
+        return switch (cap) {
+            case GL11.GL_TEXTURE_1D -> texture1DStates[index];
+            case GL11.GL_TEXTURE_2D -> states[index];
+            case GL12.GL_TEXTURE_3D -> texture3DStates[index];
+            case GL13.GL_TEXTURE_CUBE_MAP -> textureCubeMapStates[index];
+            case GL11.GL_TEXTURE_GEN_S -> texGenSStates[index];
+            case GL11.GL_TEXTURE_GEN_T -> texGenTStates[index];
+            case GL11.GL_TEXTURE_GEN_R -> texGenRStates[index];
+            case GL11.GL_TEXTURE_GEN_Q -> texGenQStates[index];
+            default -> throw new IllegalArgumentException("Not a per-unit texture capability: 0x" + Integer.toHexString(cap));
+        };
     }
 
     public TextureUnitBooleanStateStack getTextureUnitStates(int index) {
@@ -130,8 +148,10 @@ public class TextureUnitArray {
     public boolean equals(Object state) {
         if (this == state) return true;
         if (!(state instanceof TextureUnitArray textureUnitArray)) return false;
-        for (int i = 0; i < GLStateManager.MAX_TEXTURE_UNITS; i++) {
+        for (int i = 0; i < GLStateManager.MAX_ACTIVE_TEXTURE_UNITS; i++) {
             if (!bindings[i].sameAs(textureUnitArray.bindings[i])) return false;
+        }
+        for (int i = 0; i < GLStateManager.MAX_TEXTURE_COORDS; i++) {
             if (!states[i].sameAs(textureUnitArray.states[i])) return false;
             if (!texture1DStates[i].sameAs(textureUnitArray.texture1DStates[i])) return false;
             if (!texture3DStates[i].sameAs(textureUnitArray.texture3DStates[i])) return false;

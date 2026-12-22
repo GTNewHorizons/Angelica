@@ -5,6 +5,7 @@ import com.gtnewhorizons.angelica.glsm.stacks.CowStateStack;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL13;
 
 import java.util.Arrays;
 
@@ -27,6 +28,14 @@ public final class StateSet {
     public static final int R_PROGRAM = 1 << 14;
     public static final int R_SCISSOR = 1 << 15;
     public static final int R_HINT = 1 << 16;
+    public static final int R_BUFFER_BLEND = 1 << 17;
+    public static final int R_VIEWPORT_ARRAY = 1 << 18;
+    public static final int R_SCISSOR_ARRAY = 1 << 19;
+    public static final int R_CLIP_CONTROL = 1 << 20;
+    public static final int R_SAMPLE_COVERAGE = 1 << 21;
+    public static final int R_CLAMP_COLOR = 1 << 22;
+    public static final int R_READ_BUFFER = 1 << 23;
+    public static final int R_GENERIC_CURRENT = 1 << 24;
 
     public static final int B_FRAG_COLORBUF = 1;
     public static final int B_FRAG_TEXTURE = 1 << 1;
@@ -43,6 +52,7 @@ public final class StateSet {
     public final int restore;
     public final int bump;
     public final boolean blendSnapshot;
+    public final int genMask;
     public final DisplayListCommand pushCommand;
 
     StateSet(int glMask, long[] members, int restore, int bump, boolean blendSnapshot) {
@@ -51,6 +61,7 @@ public final class StateSet {
         this.restore = restore;
         this.bump = bump;
         this.blendSnapshot = blendSnapshot;
+        this.genMask = GLStateManager.primaryContext().generationMask(members);
         this.pushCommand = () -> GLSMAttribStack.pushStateLive(this);
     }
 
@@ -84,6 +95,7 @@ public final class StateSet {
     public static final StateSet BLOCK_ENTITY_PASS = buildBlockEntityPass();
 
     private static CowStateStack<?>[] batchMembers() {
+        final GLContextState glCtx = GLStateManager.ctx();
         return new CowStateStack<?>[] {
             GLSMBlend.getBlendState(), GLSMDepthStencilAlpha.getAlphaState(), GLSMDepthStencilAlpha.getDepthState(),
             GLSMBlend.getColorMask(), GLSMRasterizer.getPolygonState(),
@@ -96,14 +108,15 @@ public final class StateSet {
             GLSMLighting.getLightDataStates()[0], GLSMLighting.getLightDataStates()[1],
             GLSMLighting.getColorMaterial(), GLSMLighting.getColorMaterialFace(), GLSMLighting.getColorMaterialParameter(),
             GLSMLighting.getLightModel(), GLSMLighting.getFrontMaterial(), GLSMLighting.getBackMaterial(),
-            GLSMLighting.getNormalizeState(), GLSMLighting.getRescaleNormalState()
+            GLSMLighting.getNormalizeState(), GLSMLighting.getRescaleNormalState(),
+            glCtx.bufferBlendEnables, glCtx.bufferBlendFuncs, glCtx.bufferBlendEquations, glCtx.bufferColorMasks
         };
     }
 
     private static StateSet buildBatch() {
         return new StateSet(0,
             ids(batchMembers()),
-            R_BLEND | R_DEPTH | R_COLOR_MASK | R_POLYGON | R_TEXTURE | R_ACTIVE_UNIT,
+            R_BLEND | R_DEPTH | R_COLOR_MASK | R_POLYGON | R_TEXTURE | R_ACTIVE_UNIT | R_BUFFER_BLEND,
             B_FRAG_COLORBUF | B_LIGHTING,
             true);
     }
@@ -117,7 +130,7 @@ public final class StateSet {
         all[batch.length + 3] = GLSMRasterizer.getShadeModelState();
         return new StateSet(0,
             ids(all),
-            R_BLEND | R_DEPTH | R_COLOR_MASK | R_POLYGON | R_TEXTURE | R_ACTIVE_UNIT,
+            R_BLEND | R_DEPTH | R_COLOR_MASK | R_POLYGON | R_TEXTURE | R_ACTIVE_UNIT | R_BUFFER_BLEND,
             B_FRAG_COLORBUF | B_LIGHTING | B_CURRENT | B_FRAG_FOG,
             true);
     }
@@ -224,21 +237,30 @@ public final class StateSet {
             restore |= R_DEPTH;
         }
         if ((mask & GL11.GL_COLOR_BUFFER_BIT) != 0) {
-            restore |= R_BLEND | R_COLOR_MASK | R_CLEAR_COLOR | R_DRAW_BUFFER | R_LOGIC_OP;
+            restore |= R_BLEND | R_COLOR_MASK | R_CLEAR_COLOR | R_DRAW_BUFFER | R_LOGIC_OP | R_BUFFER_BLEND | R_CLAMP_COLOR;
             bump |= B_FRAG_COLORBUF;
         }
+        if ((mask & GL11.GL_ENABLE_BIT) != 0) {
+            restore |= R_BUFFER_BLEND | R_SCISSOR_ARRAY;
+        }
+        if ((mask & GL11.GL_PIXEL_MODE_BIT) != 0) {
+            restore |= R_READ_BUFFER;
+        }
+        if ((mask & GL13.GL_MULTISAMPLE_BIT) != 0) {
+            restore |= R_SAMPLE_COVERAGE;
+        }
         if ((mask & GL11.GL_CURRENT_BIT) != 0) {
-            restore |= R_SECONDARY_COLOR;
+            restore |= R_SECONDARY_COLOR | R_GENERIC_CURRENT;
             bump |= B_CURRENT;
         }
         if ((mask & GL11.GL_STENCIL_BUFFER_BIT) != 0) {
             restore |= R_STENCIL;
         }
         if ((mask & GL11.GL_VIEWPORT_BIT) != 0) {
-            restore |= R_VIEWPORT;
+            restore |= R_VIEWPORT | R_VIEWPORT_ARRAY;
         }
         if ((mask & GL11.GL_SCISSOR_BIT) != 0) {
-            restore |= R_SCISSOR;
+            restore |= R_SCISSOR | R_SCISSOR_ARRAY;
         }
         if ((mask & GL11.GL_LINE_BIT) != 0) {
             restore |= R_LINE;
@@ -263,6 +285,7 @@ public final class StateSet {
             bump |= B_FRAG_FOG;
         }
         if ((mask & GL11.GL_TRANSFORM_BIT) != 0) {
+            restore |= R_CLIP_CONTROL;
             bump |= B_TRANSFORM;
         }
 

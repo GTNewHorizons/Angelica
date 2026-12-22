@@ -1,17 +1,22 @@
 package com.gtnewhorizons.angelica.sdlgpu;
 
+import com.gtnewhorizons.angelica.sdlgpu.pipeline.EBOSplitScanner;
 import com.gtnewhorizons.angelica.sdlgpu.resource.ResourceManager;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL31;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 class UboShadowSubDataTest {
 
@@ -66,6 +71,48 @@ class UboShadowSubDataTest {
         } finally {
             MemoryUtil.memFree(old);
             backend.bindBuffer(GL31.GL_UNIFORM_BUFFER, 0);
+            backend.deleteBuffers(glId);
+        }
+    }
+
+    @Test
+    void restartSplitsAreCachedPerIndexUntilTheBufferChanges() {
+        final int glId = backend.genBuffers();
+        backend.bindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, glId);
+        final ByteBuffer shadow = resourceManager.getOrAllocEboShadow(glId, 8);
+        final ByteBuffer payload = ByteBuffer.allocateDirect(2).order(ByteOrder.nativeOrder());
+        try {
+            for (int i = 0; i < 4; i++) shadow.putShort(i * 2, (short) i);
+            final EBOSplitScanner.EboSplit[] atOne = resourceManager.getOrScanSplits(glId, GL11.GL_UNSIGNED_SHORT, 1);
+            final EBOSplitScanner.EboSplit[] atThree = resourceManager.getOrScanSplits(glId, GL11.GL_UNSIGNED_SHORT, 3);
+            assertEquals(2, atOne.length);
+            assertEquals(1, atThree.length);
+            assertSame(atOne, resourceManager.getOrScanSplits(glId, GL11.GL_UNSIGNED_SHORT, 1));
+            assertSame(atThree, resourceManager.getOrScanSplits(glId, GL11.GL_UNSIGNED_SHORT, 3));
+
+            payload.putShort(0, (short) 9);
+            backend.bufferSubData(GL15.GL_ELEMENT_ARRAY_BUFFER, 2, payload);
+            assertEquals(1, resourceManager.getOrScanSplits(glId, GL11.GL_UNSIGNED_SHORT, 1).length);
+        } finally {
+            backend.bindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, 0);
+            backend.deleteBuffers(glId);
+        }
+        assertNull(resourceManager.getOrScanSplits(glId, GL11.GL_UNSIGNED_SHORT, 1));
+    }
+
+    @Test
+    void indexShadowFollowsArrayTargetWritesAndDropsWhenOutOfRange() {
+        final int glId = backend.genBuffers();
+        backend.bindBuffer(GL15.GL_ARRAY_BUFFER, glId);
+        final ByteBuffer shadow = resourceManager.getOrAllocEboShadow(glId, 8);
+        final ByteBuffer payload = ByteBuffer.allocateDirect(4).put(0, (byte) 7);
+        try {
+            backend.bufferSubData(GL15.GL_ARRAY_BUFFER, 4, payload);
+            assertEquals((byte) 7, shadow.get(4));
+            backend.bufferSubData(GL15.GL_ARRAY_BUFFER, 6, payload);
+            assertNull(resourceManager.getEboShadow(glId));
+        } finally {
+            backend.bindBuffer(GL15.GL_ARRAY_BUFFER, 0);
             backend.deleteBuffers(glId);
         }
     }

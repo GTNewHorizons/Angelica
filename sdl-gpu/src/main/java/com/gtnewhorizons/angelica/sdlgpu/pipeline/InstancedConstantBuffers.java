@@ -34,7 +34,7 @@ final class InstancedConstantBuffers {
         this.resources = resources;
     }
 
-    long buffer(float x, float y, float z, float w, int instances, DrawDispatch.FanUploadSink upload) {
+    long buffer(float x, float y, float z, float w, int instances, DrawDispatch.UploadSink upload) {
         final long xy = Hashing.packHiLo(Float.floatToRawIntBits(x), Float.floatToRawIntBits(y));
         final long zw = Hashing.packHiLo(Float.floatToRawIntBits(z), Float.floatToRawIntBits(w));
         final long key = Hashing.fmix64(Hashing.fmix64(0L, xy), zw);

@@ -5,11 +5,13 @@ import com.gtnewhorizons.angelica.glsm.hooks.PerFrameUniformBlock;
 import com.gtnewhorizons.angelica.glsm.shader.GlslVulkanPreprocess;
 import com.gtnewhorizons.angelica.glsm.shader.GlslVulkanPreprocess.Edit;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderIndex;
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.glsm.shader.SpirvCompiler;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL32;
+import org.lwjgl.opengl.GL40;
 import org.lwjgl.opengl.GL43;
 import org.lwjgl.util.shaderc.Shaderc;
 import org.taumc.glsl.grammar.GLSLParser;
@@ -25,14 +27,26 @@ public final class ShaderTransform {
     private ShaderTransform() {}
 
     public static int shaderKindFor(int glShaderType) {
-        if (glShaderType == GL20.GL_VERTEX_SHADER) return Shaderc.shaderc_vertex_shader;
-        if (glShaderType == GL32.GL_GEOMETRY_SHADER) return Shaderc.shaderc_geometry_shader;
-        if (glShaderType == GL43.GL_COMPUTE_SHADER) return Shaderc.shaderc_compute_shader;
-        return Shaderc.shaderc_fragment_shader;
+        return switch (shaderTypeFor(glShaderType)) {
+            case VERTEX -> Shaderc.shaderc_vertex_shader;
+            case TESSELATION_CONTROL -> Shaderc.shaderc_tess_control_shader;
+            case TESSELATION_EVAL -> Shaderc.shaderc_tess_evaluation_shader;
+            case GEOMETRY -> Shaderc.shaderc_geometry_shader;
+            case FRAGMENT -> Shaderc.shaderc_fragment_shader;
+            case COMPUTE -> Shaderc.shaderc_compute_shader;
+        };
     }
 
-    public static boolean isGraphics(int glShaderType) {
-        return glShaderType == GL20.GL_VERTEX_SHADER || glShaderType == GL20.GL_FRAGMENT_SHADER;
+    public static ShaderType shaderTypeFor(int glShaderType) {
+        return switch (glShaderType) {
+            case GL20.GL_VERTEX_SHADER -> ShaderType.VERTEX;
+            case GL40.GL_TESS_CONTROL_SHADER -> ShaderType.TESSELATION_CONTROL;
+            case GL40.GL_TESS_EVALUATION_SHADER -> ShaderType.TESSELATION_EVAL;
+            case GL32.GL_GEOMETRY_SHADER -> ShaderType.GEOMETRY;
+            case GL20.GL_FRAGMENT_SHADER -> ShaderType.FRAGMENT;
+            case GL43.GL_COMPUTE_SHADER -> ShaderType.COMPUTE;
+            default -> throw new IllegalArgumentException("Unknown GL shader type " + glShaderType);
+        };
     }
 
     public record Transformed(String source, Set<String> boolUniforms) {}
@@ -67,21 +81,24 @@ public final class ShaderTransform {
         final String body = source.substring(headerLen);
         final ShaderIndex index = new ShaderIndex(tree, body);
         final List<Edit> edits = new ArrayList<>();
-        if (isGraphics(glShaderType)) {
+        final ShaderType stage = shaderTypeFor(glShaderType);
+        final boolean injected = options.injectedStages().contains(stage);
+        if (injected) {
             PerFrameBlockInjector.collectEdits(index, perFrame, perPass, edits);
         }
         final GlslVulkanPreprocess.Metadata meta = GlslVulkanPreprocess.collectEdits(index, glShaderType, debugName, options.samplerlessReadonlyImages(), edits);
-        if (glShaderType == GL20.GL_VERTEX_SHADER && options.clipDistanceBlock()) {
+        final boolean clipZStage = stage == options.clipZStage();
+        if (clipZStage && options.clipDistanceBlock()) {
             // Before ClipZRemap: `precise gl_Position;` must follow the gl_PerVertex redeclaration at the same offset.
             ClipDistanceDeclaration.collectEdits(index, edits);
         }
-        if (glShaderType == GL20.GL_VERTEX_SHADER && options.clipZRemap() && !ClipZRemap.collectEdits(tree, edits)) {
-            LOG.warn("No main() found in vertex shader '{}'; its clip-space depth stays in OpenGL's -1..1 range", debugName);
+        if (clipZStage && options.clipZRemap() && !ClipZRemap.collectEdits(index, stage, edits)) {
+            LOG.warn("No {} found in {} shader '{}'; its clip-space depth stays in OpenGL's -1..1 range", stage == ShaderType.GEOMETRY ? "EmitVertex()" : "main()", stage, debugName);
         }
         final List<TextureDeclarations.Declaration> textureDeclarations = TextureDeclarations.collect(index);
         final Set<String> strippedSamplers = options.stripUnusedSamplers() ? SamplerStripper.collectEdits(index, textureDeclarations, edits) : Set.of();
-        final boolean movedSamplers = isGraphics(glShaderType) && SamplerOverflow.collectEdits(index, textureDeclarations, strippedSamplers, debugName, options.samplerSlots(), options.textureSlots(), edits);
-        if (glShaderType == GL20.GL_FRAGMENT_SHADER && options.hoistDerivatives()) {
+        final boolean movedSamplers = injected && SamplerOverflow.collectEdits(index, textureDeclarations, strippedSamplers, debugName, options.samplerSlots(), options.textureSlots(), edits);
+        if (stage == ShaderType.FRAGMENT && options.hoistDerivatives()) {
             DerivativeHoisting.collectEdits(index, edits);
         }
         final boolean needsSamplerless = meta.needsSamplerless() || movedSamplers;

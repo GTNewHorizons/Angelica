@@ -4,7 +4,6 @@ import com.gtnewhorizons.angelica.glsm.GLSMBuffers;
 import com.gtnewhorizons.angelica.glsm.GLSMFramebuffer;
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
 import com.gtnewhorizons.angelica.glsm.GLStateManager;
-import com.gtnewhorizons.angelica.glsm.stacks.TextureBindingStack;
 import com.gtnewhorizons.angelica.glsm.texture.TextureTargets;
 import org.lwjgl.opengl.GL11;
 
@@ -26,34 +25,38 @@ public class DSAUnsupported implements DSAAccess {
 
     @Override
     public void textureImage2D(int texture, int target, int level, int internalformat, int width, int height, int border, int format, int type, ByteBuffer pixels) {
-        final int cachedBinding = previousBinding(target);
-        RENDER_BACKEND.bindTexture(target, texture);
+        final int bindTarget = TextureTargets.bindingTarget(target);
+        final int cachedBinding = previousBinding(bindTarget);
+        GLSMTextures.bindTextureInternal(bindTarget, texture);
         RENDER_BACKEND.texImage2D(target, level, internalformat, width, height, border, format, type, pixels);
-        RENDER_BACKEND.bindTexture(target, cachedBinding);
+        GLSMTextures.bindTextureInternal(bindTarget, cachedBinding);
     }
 
     @Override
     public void textureImage2D(int texture, int target, int level, int internalformat, int width, int height, int border, int format, int type, IntBuffer pixels) {
-        final int cachedBinding = previousBinding(target);
-        RENDER_BACKEND.bindTexture(target, texture);
+        final int bindTarget = TextureTargets.bindingTarget(target);
+        final int cachedBinding = previousBinding(bindTarget);
+        GLSMTextures.bindTextureInternal(bindTarget, texture);
         RENDER_BACKEND.texImage2D(target, level, internalformat, width, height, border, format, type, pixels);
-        RENDER_BACKEND.bindTexture(target, cachedBinding);
+        GLSMTextures.bindTextureInternal(bindTarget, cachedBinding);
     }
 
     @Override
     public void textureSubImage2D(int texture, int target, int level, int xoffset, int yoffset, int width, int height, int format, int type, ByteBuffer pixels) {
-        final int cachedBinding = previousBinding(target);
-        RENDER_BACKEND.bindTexture(target, texture);
+        final int bindTarget = TextureTargets.bindingTarget(target);
+        final int cachedBinding = previousBinding(bindTarget);
+        GLSMTextures.bindTextureInternal(bindTarget, texture);
         RENDER_BACKEND.texSubImage2D(target, level, xoffset, yoffset, width, height, format, type, pixels);
-        RENDER_BACKEND.bindTexture(target, cachedBinding);
+        GLSMTextures.bindTextureInternal(bindTarget, cachedBinding);
     }
 
     @Override
     public void textureSubImage2D(int texture, int target, int level, int xoffset, int yoffset, int width, int height, int format, int type, IntBuffer pixels) {
-        final int cachedBinding = previousBinding(target);
-        RENDER_BACKEND.bindTexture(target, texture);
+        final int bindTarget = TextureTargets.bindingTarget(target);
+        final int cachedBinding = previousBinding(bindTarget);
+        GLSMTextures.bindTextureInternal(bindTarget, texture);
         RENDER_BACKEND.texSubImage2D(target, level, xoffset, yoffset, width, height, format, type, pixels);
-        RENDER_BACKEND.bindTexture(target, cachedBinding);
+        GLSMTextures.bindTextureInternal(bindTarget, cachedBinding);
     }
 
     @Override
@@ -79,14 +82,12 @@ public class DSAUnsupported implements DSAAccess {
 
     @Override
     public void readBuffer(int framebuffer, int buffer) {
-        GLSMFramebuffer.glBindFramebuffer(GL30.GL_FRAMEBUFFER, framebuffer);
-        RENDER_BACKEND.readBuffer(buffer);
+        GLSMFramebuffer.editFramebufferReadBuffer(framebuffer, buffer);
     }
 
     @Override
     public void drawBuffers(int framebuffer, IntBuffer buffers) {
-        GLSMFramebuffer.glBindFramebuffer(GL30.GL_FRAMEBUFFER, framebuffer);
-        RENDER_BACKEND.drawBuffers(buffers);
+        GLSMFramebuffer.editFramebufferDrawBuffers(framebuffer, buffers);
     }
 
     @Override
@@ -107,16 +108,16 @@ public class DSAUnsupported implements DSAAccess {
 
     @Override
     public int getTexLevelParameteri(int texture, int level, int pname) {
-        final int previous = previous2D();
-        RENDER_BACKEND.bindTexture(GL11.GL_TEXTURE_2D, texture);
+        final int previous = previousBinding(GL11.GL_TEXTURE_2D);
+        GLSMTextures.bindTextureInternal(GL11.GL_TEXTURE_2D, texture);
         final int result = RENDER_BACKEND.getTexLevelParameteri(GL11.GL_TEXTURE_2D, level, pname);
-        RENDER_BACKEND.bindTexture(GL11.GL_TEXTURE_2D, previous);
+        GLSMTextures.bindTextureInternal(GL11.GL_TEXTURE_2D, previous);
         return result;
     }
 
     @Override
     public void copyTexSubImage2D(int destTexture, int target, int i, int i1, int i2, int i3, int i4, int width, int height) {
-        final int previous = previous2D();
+        final int previous = previousBinding(GL11.GL_TEXTURE_2D);
         GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, destTexture);
         RENDER_BACKEND.copyTexSubImage2D(target, i, i1, i2, i3, i4, width, height);
         GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, previous);
@@ -173,27 +174,20 @@ public class DSAUnsupported implements DSAAccess {
     }
 
     private static int previousBinding(int target) {
-        return target == GL11.GL_TEXTURE_2D ? previous2D() : RENDER_BACKEND.getInteger(TextureTargets.bindingQuery(target));
-    }
-
-    private static int previous2D() {
-        if (GLStateManager.isCachingEnabled()) {
-            final TextureBindingStack slot = GLSMTextures.getTextures().getTextureUnitBindings(GLSMTextures.getActiveTextureUnit());
-            final int t = slot.getTarget();
-            if (t == 0 || t == GL11.GL_TEXTURE_2D) return slot.getBinding();
-        }
-        return RENDER_BACKEND.getInteger(GL11.GL_TEXTURE_BINDING_2D);
+        final int bindTarget = TextureTargets.bindingTarget(target);
+        if (GLStateManager.isCachingEnabled()) return GLSMTextures.getTextures().getTextureUnitBindings(GLSMTextures.getActiveTextureUnit()).getBinding(bindTarget);
+        return RENDER_BACKEND.getInteger(TextureTargets.bindingQuery(bindTarget));
     }
 
     private static int bindForEdit(int target, int texture) {
         final int previous = previousBinding(target);
         if (target == GL11.GL_TEXTURE_2D) GLSMTextures.glBindTexture(target, texture);
-        else RENDER_BACKEND.bindTexture(target, texture);
+        else GLSMTextures.bindTextureInternal(target, texture);
         return previous;
     }
 
     private static void restoreBinding(int target, int previous) {
         if (target == GL11.GL_TEXTURE_2D) GLSMTextures.glBindTexture(target, previous);
-        else RENDER_BACKEND.bindTexture(target, previous);
+        else GLSMTextures.bindTextureInternal(target, previous);
     }
 }

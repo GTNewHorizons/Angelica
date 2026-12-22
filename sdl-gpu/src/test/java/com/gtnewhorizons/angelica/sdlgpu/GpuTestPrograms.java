@@ -1,10 +1,10 @@
 package com.gtnewhorizons.angelica.sdlgpu;
 
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
 import com.gtnewhorizons.angelica.sdlgpu.pipeline.PipelineCache;
 import com.gtnewhorizons.angelica.sdlgpu.pipeline.PipelineStore;
 import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager;
-import com.gtnewhorizons.angelica.spirv.reflect.ResourceCounts;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.sdl.SDLError;
 
@@ -17,8 +17,6 @@ import java.util.function.Consumer;
 import javax.imageio.ImageIO;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.lwjgl.sdl.SDLGPU.SDL_GPU_SHADERSTAGE_FRAGMENT;
-import static org.lwjgl.sdl.SDLGPU.SDL_GPU_SHADERSTAGE_VERTEX;
 
 public final class GpuTestPrograms {
 
@@ -38,11 +36,8 @@ public final class GpuTestPrograms {
         final ShaderManager.ProgramObject po = sm.getProgram(program);
         assertTrue(po != null && po.linked, "link failed: " + (po == null ? "no program" : po.infoLog));
 
-        final ResourceCounts vr = po.vertexResources;
-        final ResourceCounts fr = po.fragmentResources;
-        po.sdlVertexShader = sm.createSDLShader(po.vertexSpirv, SDL_GPU_SHADERSTAGE_VERTEX, vr.numSamplers(), vr.numUBOs(), vr.numStorageBuffers(), vr.numStorageTextures());
-        po.sdlFragmentShader = sm.createSDLShader(po.fragmentSpirv, SDL_GPU_SHADERSTAGE_FRAGMENT, fr.numSamplers(), fr.numUBOs(), fr.numStorageBuffers(), fr.numStorageTextures());
-        assertTrue(po.sdlVertexShader != 0 && po.sdlFragmentShader != 0, "SDL shader creation failed: " + SDLError.SDL_GetError());
+        sm.ensureSdlShaders(po);
+        assertTrue(po.sdl(ShaderType.VERTEX).sdlShader != 0 && po.sdl(ShaderType.FRAGMENT).sdlShader != 0, "SDL shader creation failed: " + SDLError.SDL_GetError());
         return program;
     }
 
@@ -58,8 +53,8 @@ public final class GpuTestPrograms {
         final ShaderManager.ProgramObject po = sm.getProgram(program);
         final ContextState cs = new ContextState();
         final PipelineCache cache = cs.pipeline;
-        cache.vertexShader = po.sdlVertexShader;
-        cache.fragmentShader = po.sdlFragmentShader;
+        cache.vertexShader = po.sdl(ShaderType.VERTEX).sdlShader;
+        cache.fragmentShader = po.sdl(ShaderType.FRAGMENT).sdlShader;
         cache.programId = program;
         cache.maxFragOutputLocation = po.maxFragOutputLocation;
         cache.setVertexInputs(po.vertexInputMask, po.vertexInputVecSize, po.vertexInputBaseType, po.vertexInputName, po.vertexInputSetId);

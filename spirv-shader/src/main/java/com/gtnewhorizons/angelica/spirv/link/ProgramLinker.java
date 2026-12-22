@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.spirv.link;
 
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.spirv.transform.SamplerOverflow;
 import com.gtnewhorizons.angelica.spirv.patch.SpirvPatcher;
 import com.gtnewhorizons.angelica.spirv.reflect.BlockReflection;
@@ -15,9 +16,32 @@ import static com.gtnewhorizons.angelica.spirv.transform.PerFrameBlockInjector.B
 
 public final class ProgramLinker {
 
+    private static final ShaderType[] PIPELINE_ORDER = {
+        ShaderType.VERTEX, ShaderType.TESSELATION_CONTROL, ShaderType.TESSELATION_EVAL, ShaderType.GEOMETRY, ShaderType.FRAGMENT
+    };
+    private static final int PRE_RASTER_STAGE_COUNT = PIPELINE_ORDER.length - 1;
+
     private ProgramLinker() {}
 
-    public static void applyStageImages(LinkedProgram prog, StageReflection stage, boolean vertex) {
+    public static void linkVaryings(LinkedProgram prog) {
+        StageProgram producer = null;
+        for (ShaderType type : PIPELINE_ORDER) {
+            final StageProgram consumer = prog.stages[type.ordinal()];
+            if (consumer.spirv == null) continue;
+            if (producer != null) SpirvPatcher.applyVaryingMatch(consumer.spirv, producer.reflection, consumer.reflection);
+            producer = consumer;
+        }
+    }
+
+    public static StageProgram lastPreRasterStage(LinkedProgram prog) {
+        for (int i = PRE_RASTER_STAGE_COUNT - 1; i >= 0; i--) {
+            final StageProgram stage = prog.stages[PIPELINE_ORDER[i].ordinal()];
+            if (stage.spirv != null) return stage;
+        }
+        throw new IllegalStateException("Program has no vertex, tessellation or geometry stage");
+    }
+
+    public static void applyStageImages(LinkedProgram prog, StageReflection stage, ShaderType type) {
         final List<String> reflected = stage.storageImageNames();
         final List<String> names = new ArrayList<>(reflected.size());
         final boolean[] moved = new boolean[reflected.size()];
@@ -36,15 +60,10 @@ public final class ProgramLinker {
                 prog.allImageNames.add(name);
             }
         }
-        if (vertex) {
-            prog.vertexImageNames = names;
-            prog.vertexImageIsMovedSampler = moved;
-            prog.vertexMovedSamplerRead = read;
-        } else {
-            prog.fragmentImageNames = names;
-            prog.fragmentImageIsMovedSampler = moved;
-            prog.fragmentMovedSamplerRead = read;
-        }
+        final StageProgram target = prog.stages[type.ordinal()];
+        target.imageNames = names;
+        target.imageIsMovedSampler = moved;
+        target.movedSamplerRead = read;
     }
 
     public static void registerMovedSamplerLocations(LinkedProgram prog, List<String> imageNames, boolean[] read) {
@@ -53,20 +72,17 @@ public final class ProgramLinker {
         }
     }
 
-    public static void applyUboMembers(LinkedProgram prog, StageReflection refl, boolean isVertex) {
-        if (refl.uboSize() > 0) {
-            if (isVertex) prog.vertexUboSize = refl.uboSize();
-            else prog.fragmentUboSize = refl.uboSize();
-        }
+    public static void applyUboMembers(LinkedProgram prog, StageReflection refl, ShaderType type) {
+        final StageProgram target = prog.stages[type.ordinal()];
+        if (refl.uboSize() > 0) target.uboSize = refl.uboSize();
         for (UboMember m : refl.uboMembers()) {
             final int loc = ensureLocation(prog, m.name(), m.arrayLen());
             final UniformMemberInfo info = new UniformMemberInfo(
-                m.offset(), m.size(), m.arrayStride(), isVertex,
+                m.offset(), m.size(), m.arrayStride(),
                 m.vectorSize(), m.columns(), m.baseType(), m.arrayLen()
             );
             prog.locationToMemberInfo.put(loc, info);
-            if (isVertex) prog.vertexMemberInfo.put(loc, info);
-            else prog.fragmentMemberInfo.put(loc, info);
+            target.memberInfo.put(loc, info);
         }
     }
 
@@ -80,7 +96,7 @@ public final class ProgramLinker {
                 final int loc = ensureLocation(prog, m.name(), m.arrayLen());
                 if (prog.blockMemberInfo[b].containsKey(loc)) continue;
                 prog.blockMemberInfo[b].put(loc, new UniformMemberInfo(
-                    m.offset(), m.size(), m.arrayStride(), false,
+                    m.offset(), m.size(), m.arrayStride(),
                     m.vectorSize(), m.columns(), m.baseType(), m.arrayLen()));
             }
         }
@@ -114,24 +130,24 @@ public final class ProgramLinker {
         prog.arrayLenByLocation.remove(base);
         for (int i = 0; i < len; i++) prog.locationToName.remove(base + i);
         prog.locationToMemberInfo.remove(base);
-        prog.vertexMemberInfo.remove(base);
-        prog.fragmentMemberInfo.remove(base);
+        for (StageProgram stage : prog.stages) stage.memberInfo.remove(base);
         for (int b = 0; b < BLOCK_COUNT; b++) prog.blockMemberInfo[b].remove(base);
     }
 
     public static void applyAttribLocationsAndInputMask(LinkedProgram prog, StageReflection vs) {
         prog.resolvedAttribLocations.clear();
         prog.activeAttribNames = null;
-        if (vs.vsInputs().isEmpty() || prog.vertexSpirv == null) return;
-        prog.vertexInputMask = SpirvPatcher.patchAttribLocations(prog.vertexSpirv, vs, prog.attribLocationBindings,
+        if (vs.inputs().isEmpty() || prog.vertex.spirv == null) return;
+        prog.vertexInputMask = SpirvPatcher.patchAttribLocations(prog.vertex.spirv, vs, prog.attribLocationBindings,
             prog.vertexInputVecSize, prog.vertexInputBaseType, prog.vertexInputName, prog.resolvedAttribLocations);
     }
 
-    public static void registerSamplerLocations(LinkedProgram prog, StageReflection... stages) {
+    public static void registerSamplerLocations(LinkedProgram prog) {
         final Set<String> read = new HashSet<>();
-        for (StageReflection stage : stages) {
-            for (String name : stage.samplerNames()) {
-                if (!stage.unusedSamplerNames().contains(name)) read.add(name);
+        for (StageProgram stage : prog.stages) {
+            final StageReflection refl = stage.reflection;
+            for (String name : refl.samplerNames()) {
+                if (!refl.unusedSamplerNames().contains(name)) read.add(name);
             }
         }
         for (String name : prog.allSamplerNames) {
@@ -140,24 +156,22 @@ public final class ProgramLinker {
     }
 
     public static void linkCompute(LinkedProgram prog, StageReflection refl, Set<String> boolUniforms) {
-        prog.vertexSamplerNames = List.of();
-        prog.fragmentSamplerNames = refl.samplerNames();
+        prog.compute.reflection = refl;
+        prog.compute.samplerNames = refl.samplerNames();
         prog.allSamplerNames.clear();
         prog.allSamplerNames.addAll(refl.samplerNames());
-        prog.vertexImageNames = List.of();
-        prog.vertexImageIsMovedSampler = LinkedProgram.NO_FLAGS;
-        prog.vertexMovedSamplerRead = LinkedProgram.NO_FLAGS;
         prog.allImageNames.clear();
         prog.hasReadMovedSamplers = false;
-        applyStageImages(prog, refl, false);
+        applyStageImages(prog, refl, ShaderType.COMPUTE);
         prog.imageTextureUnits.clear();
-        prog.applyBufferTextures(List.of(), refl.bufferTextureNames());
+        prog.compute.applyBufferTextures(refl.bufferTextureNames());
+        prog.collectBufferTextureNames();
         prog.boolUniforms.clear();
         prog.boolUniforms.addAll(boolUniforms);
 
-        applyUboMembers(prog, refl, false);
+        applyUboMembers(prog, refl, ShaderType.COMPUTE);
         registerExtraNames(prog, refl);
-        registerSamplerLocations(prog, refl);
+        registerSamplerLocations(prog);
         for (final String name : prog.allImageNames) ensureLocation(prog, name);
         for (final String name : prog.allBufferTextureNames) ensureLocation(prog, name);
         prog.buildUniformSlotArrays();

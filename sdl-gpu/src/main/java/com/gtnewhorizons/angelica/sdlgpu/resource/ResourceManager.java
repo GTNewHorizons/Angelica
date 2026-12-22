@@ -2,6 +2,8 @@ package com.gtnewhorizons.angelica.sdlgpu.resource;
 
 import java.util.function.LongConsumer;
 import com.gtnewhorizons.angelica.glsm.texture.TextureInfo;
+import com.gtnewhorizons.angelica.glsm.GLTypes;
+import com.gtnewhorizons.angelica.glsm.backend.BufferParams;
 import com.gtnewhorizons.angelica.sdlgpu.pipeline.Hashing;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -33,7 +35,6 @@ import java.nio.FloatBuffer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
@@ -115,11 +116,9 @@ public final class ResourceManager {
     private final Int2ObjectOpenHashMap<ByteBuffer> arrayShadows = new Int2ObjectOpenHashMap<>();
     private final IntOpenHashSet arrayShadowWanted = new IntOpenHashSet();
     private final ArrayDeque<ByteBuffer> pendingFreeShadows = new ArrayDeque<>();
-    private final Int2LongOpenHashMap eboShadowVersions = new Int2LongOpenHashMap();
-    private long nextEboShadowVersion = 1;
 
-    private record EboSplitKey(int glId, long version, int indexType, int sentinel) {}
-    private final ConcurrentHashMap<EboSplitKey, EBOSplitScanner.EboSplit[]> splitCache = new ConcurrentHashMap<>();
+    private record EboSplitEntry(int indexType, int sentinel, EBOSplitScanner.EboSplit[] splits, EboSplitEntry next) {}
+    private final Int2ObjectOpenHashMap<EboSplitEntry> splitCache = new Int2ObjectOpenHashMap<>();
     private final Int2ObjectOpenHashMap<TextureSamplerState> texSamplerStates = new Int2ObjectOpenHashMap<>();
     private final Int2ObjectOpenHashMap<TextureSamplerState> samplerObjectStates = new Int2ObjectOpenHashMap<>();
     private final Int2ObjectOpenHashMap<FboState> fboStates = new Int2ObjectOpenHashMap<>();
@@ -233,7 +232,7 @@ public final class ResourceManager {
         if (PixelOps.isDepthFormat(sdlFormat)) {
             return SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
         }
-        if (isIntegerFormat(sdlFormat)) {
+        if (PixelOps.isSdlFormatInteger(sdlFormat)) {
             return SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_READ
                  | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE
                  | SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ;
@@ -932,7 +931,6 @@ public final class ResourceManager {
         final PboStaging droppedPboStaging;
         final ByteBuffer droppedPlainStaging;
         final PersistentMapping droppedPm;
-        final boolean hadEboShadow;
         wLock.lock();
         try {
             final long handle = bufferHandles.remove(glId);
@@ -946,7 +944,7 @@ public final class ResourceManager {
             droppedPlainStaging = removePlainMappingLocked(glId);
             droppedPboStaging = pboStagingData.remove(glId);
             deleteUboShadow(glId);
-            hadEboShadow = deleteEboShadow(glId);
+            deleteEboShadow(glId);
             deleteArrayShadow(glId);
             if (handle != 0) {
                 if (keepWhileAttached && textureBufferStoreRefs.get(glId) > 0) {
@@ -960,7 +958,6 @@ public final class ResourceManager {
         } finally {
             wLock.unlock();
         }
-        if (hadEboShadow) invalidateSplitCacheFor(glId);
         if (droppedPboStaging != null) {
             memFree(droppedPboStaging.bytes());
         }
@@ -1426,36 +1423,23 @@ public final class ResourceManager {
         try { eboShadowWanted.add(glId); } finally { wLock.unlock(); }
     }
 
-    public void dropEboShadow(int bufferGlId) {
-        wLock.lock();
-        try {
-            final ByteBuffer existing = eboShadows.remove(bufferGlId);
-            if (existing != null) pendingFreeShadows.add(existing);
-            eboShadowVersions.remove(bufferGlId);
-        } finally { wLock.unlock(); }
-        invalidateSplitCacheFor(bufferGlId);
+    public void mirrorEboShadowFull(int glId, ByteBuffer data) {
+        final int len = data.remaining();
+        ByteRegionCopy.copyByteRegion(data, data.position(), getOrAllocEboShadow(glId, len), 0, len);
+        invalidateSplitCacheFor(glId);
     }
 
-    public long bumpEboShadowVersion(int bufferGlId) {
-        wLock.lock();
-        try {
-            final long v = ++nextEboShadowVersion;
-            eboShadowVersions.put(bufferGlId, v);
-            return v;
-        } finally { wLock.unlock(); }
+    private void removeEboShadowLocked(int glId) {
+        final ByteBuffer existing = eboShadows.remove(glId);
+        if (existing != null) pendingFreeShadows.add(existing);
+        splitCache.remove(glId);
     }
 
-    public long getEboShadowVersion(int bufferGlId) {
-        rLock.lock();
-        try { return eboShadowVersions.get(bufferGlId); } finally { rLock.unlock(); }
-    }
-
-    private boolean deleteEboShadow(int bufferGlId) {
+    private void deleteEboShadow(int bufferGlId) {
         final ByteBuffer existing = eboShadows.remove(bufferGlId);
         if (existing != null) memFree(existing);
-        eboShadowVersions.remove(bufferGlId);
+        splitCache.remove(bufferGlId);
         eboShadowWanted.remove(bufferGlId);
-        return existing != null;
     }
 
     public boolean canShadowArrayBuffer(int size) {
@@ -1504,23 +1488,36 @@ public final class ResourceManager {
         shadow.position(0).limit(len);
     }
 
-    public void mirrorArrayShadowRegion(int glId, ByteBuffer data, int dstOffset) {
+    /** @return true if the buffer had an index shadow */
+    public boolean mirrorShadowRegions(int glId, ByteBuffer data, long dstOffset) {
+        rLock.lock();
+        try {
+            if (!eboShadows.containsKey(glId) && !arrayShadows.containsKey(glId)) return false;
+        } finally { rLock.unlock(); }
         wLock.lock();
         try {
-            final ByteBuffer shadow = arrayShadows.get(glId);
-            if (shadow == null) return;
-            final int len = data.remaining();
-            if (dstOffset < 0 || dstOffset + len > shadow.capacity()) {
-                removeArrayShadowLocked(glId);
-                return;
-            }
-            ByteRegionCopy.copyByteRegion(data, data.position(), shadow, dstOffset, len);
+            if (!copyIntoShadow(arrayShadows.get(glId), data, dstOffset)) removeArrayShadowLocked(glId);
+            final ByteBuffer eboShadow = eboShadows.get(glId);
+            if (!copyIntoShadow(eboShadow, data, dstOffset)) removeEboShadowLocked(glId);
+            splitCache.remove(glId);
+            return eboShadow != null;
         } finally { wLock.unlock(); }
     }
 
-    public void dropArrayShadow(int glId) {
+    private static boolean copyIntoShadow(ByteBuffer shadow, ByteBuffer data, long dstOffset) {
+        if (shadow == null) return true;
+        final int len = data.remaining();
+        if (dstOffset < 0 || dstOffset + len > shadow.capacity()) return false;
+        ByteRegionCopy.copyByteRegion(data, data.position(), shadow, (int) dstOffset, len);
+        return true;
+    }
+
+    public void dropShadows(int glId) {
         wLock.lock();
-        try { removeArrayShadowLocked(glId); } finally { wLock.unlock(); }
+        try {
+            removeArrayShadowLocked(glId);
+            removeEboShadowLocked(glId);
+        } finally { wLock.unlock(); }
     }
 
     private void removeArrayShadowLocked(int glId) {
@@ -1535,24 +1532,39 @@ public final class ResourceManager {
     }
 
     public EBOSplitScanner.EboSplit[] getOrScanSplits(int glId, int indexType, int sentinel) {
-        if (!hasEboShadow(glId)) return null;
-        final long version = getEboShadowVersion(glId);
-        final EboSplitKey key = new EboSplitKey(glId, version, indexType, sentinel);
-        return splitCache.computeIfAbsent(key, k -> {
-            final ByteBuffer shadow = getEboShadow(glId);
+        rLock.lock();
+        try {
+            if (!eboShadows.containsKey(glId)) return null;
+            final EBOSplitScanner.EboSplit[] cached = findSplitsLocked(glId, indexType, sentinel);
+            if (cached != null) return cached;
+        } finally { rLock.unlock(); }
+        wLock.lock();
+        try {
+            final EBOSplitScanner.EboSplit[] cached = findSplitsLocked(glId, indexType, sentinel);
+            if (cached != null) return cached;
+            final ByteBuffer shadow = eboShadows.get(glId);
             if (shadow == null) return null;
-            final int indexBytes = (indexType == GL11.GL_UNSIGNED_SHORT) ? 2 : 4;
-            return EBOSplitScanner.scanIndices(shadow, shadow.capacity() / indexBytes, indexType, sentinel);
-        });
+            final EBOSplitScanner.EboSplit[] splits = EBOSplitScanner.scanIndices(shadow, shadow.capacity() / GLTypes.sizeBytes(indexType), indexType, sentinel);
+            splitCache.put(glId, new EboSplitEntry(indexType, sentinel, splits, splitCache.get(glId)));
+            return splits;
+        } finally { wLock.unlock(); }
+    }
+
+    private EBOSplitScanner.EboSplit[] findSplitsLocked(int glId, int indexType, int sentinel) {
+        for (EboSplitEntry e = splitCache.get(glId); e != null; e = e.next) {
+            if (e.indexType == indexType && e.sentinel == sentinel) return e.splits;
+        }
+        return null;
     }
 
     public void invalidateSplitCacheFor(int glId) {
-        if (splitCache.isEmpty()) return;
-        splitCache.entrySet().removeIf(e -> e.getKey().glId == glId);
+        wLock.lock();
+        try { splitCache.remove(glId); } finally { wLock.unlock(); }
     }
 
     public void clearSplitCache() {
-        splitCache.clear();
+        wLock.lock();
+        try { splitCache.clear(); } finally { wLock.unlock(); }
     }
 
     public TextureSamplerState getOrCreateTexSamplerState(int textureGlId) {
@@ -2844,27 +2856,6 @@ public final class ResourceManager {
         };
     }
 
-    static boolean isIntegerFormat(int sdlFormat) {
-        return sdlFormat == SDL_GPU_TEXTUREFORMAT_R8_UINT
-            || sdlFormat == SDL_GPU_TEXTUREFORMAT_R8G8_UINT
-            || sdlFormat == SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UINT
-            || sdlFormat == SDL_GPU_TEXTUREFORMAT_R16_UINT
-            || sdlFormat == SDL_GPU_TEXTUREFORMAT_R16G16_UINT
-            || sdlFormat == SDL_GPU_TEXTUREFORMAT_R16G16B16A16_UINT
-            || sdlFormat == SDL_GPU_TEXTUREFORMAT_R32_UINT
-            || sdlFormat == SDL_GPU_TEXTUREFORMAT_R32G32_UINT
-            || sdlFormat == SDL_GPU_TEXTUREFORMAT_R32G32B32A32_UINT
-            || sdlFormat == SDL_GPU_TEXTUREFORMAT_R8_INT
-            || sdlFormat == SDL_GPU_TEXTUREFORMAT_R8G8_INT
-            || sdlFormat == SDL_GPU_TEXTUREFORMAT_R8G8B8A8_INT
-            || sdlFormat == SDL_GPU_TEXTUREFORMAT_R16_INT
-            || sdlFormat == SDL_GPU_TEXTUREFORMAT_R16G16_INT
-            || sdlFormat == SDL_GPU_TEXTUREFORMAT_R16G16B16A16_INT
-            || sdlFormat == SDL_GPU_TEXTUREFORMAT_R32_INT
-            || sdlFormat == SDL_GPU_TEXTUREFORMAT_R32G32_INT
-            || sdlFormat == SDL_GPU_TEXTUREFORMAT_R32G32B32A32_INT;
-    }
-
     private static int mapTextureType(int glTarget) {
         return switch (glTarget) {
             case GL11.GL_TEXTURE_2D -> SDL_GPU_TEXTURETYPE_2D;
@@ -2953,6 +2944,7 @@ public final class ResourceManager {
         uboShadows.clear();
         for (ByteBuffer bb : eboShadows.values()) memFree(bb);
         eboShadows.clear();
+        splitCache.clear();
         eboShadowWanted.clear();
         for (ByteBuffer bb : arrayShadows.values()) memFree(bb);
         arrayShadows.clear();

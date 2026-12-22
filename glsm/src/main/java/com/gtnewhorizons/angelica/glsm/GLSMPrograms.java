@@ -101,6 +101,7 @@ public final class GLSMPrograms {
                 GLDebug.debugMessage("Activating Program - " + program + ":" + programName);
             }
             RENDER_BACKEND.useProgram(program);
+            glCtx.setEffectiveProgram(program);
             if (GLSMHooks.PROGRAM_CHANGE.hasListeners()) {
                 GLSMHooks.programChangeEvent.previousProgram = prev;
                 GLSMHooks.programChangeEvent.newProgram = program;
@@ -178,6 +179,7 @@ public final class GLSMPrograms {
             ProgramBinaryCache.markRetrievable(program);
         }
         RENDER_BACKEND.linkProgram(program);
+        ProvokingVertexEmulation.onProgramLinked();
         if (RENDER_BACKEND.getProgrami(program, GL20.GL_LINK_STATUS) == GL11.GL_TRUE) {
             CompatUniformManager.onLinkProgram(program);
         } else if (ShaderManager.isEnabled()) {
@@ -198,6 +200,7 @@ public final class GLSMPrograms {
     public static void glProgramBinary(int program, int binaryFormat, ByteBuffer binary) {
         rejectExitCapture();
         RENDER_BACKEND.programBinary(program, binaryFormat, binary);
+        ProvokingVertexEmulation.onProgramLinked();
         if (RENDER_BACKEND.getProgrami(program, GL20.GL_LINK_STATUS) == GL11.GL_TRUE) {
             CompatUniformManager.onLinkProgram(program);
         }

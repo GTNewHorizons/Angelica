@@ -1,6 +1,7 @@
 package com.gtnewhorizons.angelica.spirv.link;
 
 import com.gtnewhorizons.angelica.glsm.hooks.PerFrameUniformBlock;
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.glsm.shader.UniformType;
 import com.gtnewhorizons.angelica.glsm.hooks.PerFrameUniformBlock.Member;
 import com.gtnewhorizons.angelica.spirv.transform.PerFrameBlockInjector;
@@ -45,9 +46,9 @@ class PerFrameBlockLocationRoutingTest {
         final String injected = ShaderTransformChain.inject(SOURCE, PER_FRAME, PER_PASS);
         final ByteBuffer spirv = compileOrFail(injected, Shaderc.shaderc_fragment_shader);
         try {
-            final StageReflection refl = SpirvReflector.reflect(spirv, false, 0);
+            final StageReflection refl = SpirvReflector.reflectStage(spirv, ShaderType.FRAGMENT, 0);
             final LinkedProgram prog = new LinkedProgram(16);
-            ProgramLinker.applyUboMembers(prog, refl, false);
+            ProgramLinker.applyUboMembers(prog, refl, ShaderType.FRAGMENT);
             ProgramLinker.applyBlockMembers(prog, refl);
             prog.buildUniformSlotArrays();
             return prog;
@@ -80,8 +81,8 @@ class PerFrameBlockLocationRoutingTest {
         final LinkedProgram prog = linkedProgram();
         for (String name : List.of("cameraPosition", "frameTimeCounter", "gbufferModelView")) {
             final int loc = prog.nameToLocation.getInt(name);
-            assertNull(prog.vsInfoBySlot[loc], name + " must not also be a VS UBO member");
-            assertNull(prog.fsInfoBySlot[loc], name + " must not also be an FS UBO member");
+            assertNull(prog.vertex.memberInfo.get(loc), name + " must not also be a VS UBO member");
+            assertNull(prog.fragment.memberInfo.get(loc), name + " must not also be an FS UBO member");
         }
     }
 
@@ -92,7 +93,7 @@ class PerFrameBlockLocationRoutingTest {
         assertTrue(loc >= 0);
         assertNull(prog.blockInfoBySlot[PerFrameBlockInjector.BLOCK_PER_FRAME][loc], "packOwned is not a block member");
         assertNull(prog.blockInfoBySlot[PerFrameBlockInjector.BLOCK_PER_PASS][loc], "packOwned is not a block member");
-        assertNotNull(prog.fsInfoBySlot[loc], "packOwned must remain a normal FS UBO member");
+        assertNotNull(prog.fragment.memberInfo.get(loc), "packOwned must remain a normal FS UBO member");
     }
 
     @Test

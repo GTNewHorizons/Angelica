@@ -12,23 +12,26 @@ import com.gtnewhorizons.angelica.glsm.stacks.CowDispatch;
 import com.gtnewhorizons.angelica.glsm.stacks.CowStateStack;
 import com.gtnewhorizons.angelica.glsm.stacks.RetainedState;
 import com.gtnewhorizons.angelica.glsm.states.AlphaState;
+import com.gtnewhorizons.angelica.glsm.states.BooleanState;
 import com.gtnewhorizons.angelica.glsm.states.PixelStoreState;
 import com.gtnewhorizons.angelica.glsm.states.SamplerUnitArray;
 import com.gtnewhorizons.angelica.glsm.states.TextureBinding;
+import com.gtnewhorizons.angelica.glsm.texture.TextureTargets;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
-import org.lwjgl.opengl.GL31;
 import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL21;
 import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.GL45;
 import java.util.List;
 
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.MAX_ATTRIB_STACK_DEPTH;
-import static com.gtnewhorizons.angelica.glsm.GLStateManager.MAX_TEXTURE_UNITS;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.RETAINED_SLOT;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.beforeUncapturedStateChange;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.ctx;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.primaryContext;
+import static com.gtnewhorizons.angelica.glsm.GLStateManager.recordError;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.rejectExitCapture;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.warnOnce;
 import static com.gtnewhorizons.angelica.glsm.backend.BackendManager.RENDER_BACKEND;
@@ -55,6 +58,8 @@ public final class GLSMAttribStack {
     }
 
     static final int CLIENT_ATTRIB_STACK_DEPTH = 16;
+    private static final int SAVED_RESTART = 1;
+    private static final int SAVED_RESTART_FIXED = 2;
     public static void glPushClientAttrib(int mask) {
         rejectExitCapture();
         final GLContextState glCtx = ctx();
@@ -75,8 +80,13 @@ public final class GLSMAttribStack {
                 saved.boundEBO = glCtx.vaos.boundEBO;
                 saved.clientActiveTextureUnit = glCtx.clientActiveTextureUnit;
                 glCtx.vaos.saveClientArrays(saved);
+                glCtx.clientAttribSavedRestart[sp] = (glCtx.primitiveRestartState.isEnabled() ? SAVED_RESTART : 0)
+                    | (glCtx.primitiveRestartFixedIndexState.isEnabled() ? SAVED_RESTART_FIXED : 0);
+                glCtx.clientAttribSavedRestartIndex[sp] = glCtx.primitiveRestartIndex;
             }
             glCtx.clientAttribStackPointer = sp + 1;
+        } else {
+            recordError(GL11.GL_STACK_OVERFLOW);
         }
     }
 
@@ -101,14 +111,20 @@ public final class GLSMAttribStack {
                 if (glCtx.boundPixelUnpackBuffer != unpackBuffer) GLSMBuffers.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, unpackBuffer);
             }
             if ((mask & GL11.GL_CLIENT_VERTEX_ARRAY_BIT) != 0) {
-                restoreClientArrays(glCtx, glCtx.clientAttribSavedArrays[sp]);
+                if (!restoreClientArrays(glCtx, glCtx.clientAttribSavedArrays[sp])) return;
+                final int restart = glCtx.clientAttribSavedRestart[sp];
+                glCtx.primitiveRestartState.setEnabled((restart & SAVED_RESTART) != 0);
+                glCtx.primitiveRestartFixedIndexState.setEnabled((restart & SAVED_RESTART_FIXED) != 0);
+                GLSMDraws.restorePrimitiveRestartIndex(glCtx, glCtx.clientAttribSavedRestartIndex[sp]);
             }
+        } else {
+            recordError(GL11.GL_STACK_UNDERFLOW);
         }
     }
 
-    private static void restoreClientArrays(GLContextState glCtx, VAOManager.ClientArrays saved) {
+    private static boolean restoreClientArrays(GLContextState glCtx, VAOManager.ClientArrays saved) {
         final VAOManager vaos = glCtx.vaos;
-        if (!vaos.vaoMap.containsKey(saved.boundVAO)) return;
+        if (!vaos.vaoMap.containsKey(saved.boundVAO)) return false;
         GLSMVertexInput.bindVertexArrayInternal(glCtx, saved.boundVAO);
         glCtx.clientActiveTextureUnit = saved.clientActiveTextureUnit;
         if (vaos.isSavedVboLive(saved)) {
@@ -122,6 +138,7 @@ public final class GLSMAttribStack {
             if (glCtx.boundVBO != saved.boundVBO) GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, saved.boundVBO);
         }
         if (vaos.boundEBO != saved.boundEBO && vaos.isSavedEboLive(saved)) GLSMBuffers.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, saved.boundEBO);
+        return true;
     }
 
     public static void pushState(int mask) {
@@ -153,6 +170,7 @@ public final class GLSMAttribStack {
         final int depthBefore = glCtx.attribDepth;
         glCtx.attribSets[depthBefore] = set;
         glCtx.savedBatchStateGen[depthBefore] = glCtx.batchStateGeneration;
+        glCtx.saveGenerations(depthBefore);
 
         snapshotGenerations(glCtx, set.bump);
 
@@ -229,6 +247,9 @@ public final class GLSMAttribStack {
 
             int changed = 0;
             long unitsChanged = 0L;
+            final boolean blendBefore = glCtx.blendMode.isEnabled();
+            final boolean blendTouched = glCtx.blendMode.cowDepths().claimedAt(poppedDepth);
+            final boolean scissorBefore = glCtx.scissorTest.isEnabled();
 
             if ((restore & StateSet.R_PROGRAM) != 0) {
                 glCtx.programStack.setValue(glCtx.activeProgram);
@@ -272,7 +293,8 @@ public final class GLSMAttribStack {
             glCtx.restoreChangedMask = changed;
             glCtx.restoreUnitChangedMask = unitsChanged;
 
-            applyRestoredState(set, blendSnapshotted);
+            applyRestoredState(set, blendSnapshotted,
+                capabilityClobbers(blendBefore, glCtx.blendMode.isEnabled(), blendTouched, scissorBefore, glCtx.scissorTest.isEnabled()));
         } finally {
             glCtx.poppingAttributes = prevPoppingAttributes;
         }
@@ -336,8 +358,12 @@ public final class GLSMAttribStack {
             final int[] restoreBitById = glCtx.restoreBitById;
             final int[] restoreUnitById = glCtx.restoreUnitById;
             final byte[] kindById = glCtx.kindById;
+            final int[] genMaskById = glCtx.genMaskById;
             int changed = 0;
+            int gens = 0;
             long unitsChanged = 0L;
+            final boolean blendBefore = glCtx.blendMode.isEnabled();
+            final boolean scissorBefore = glCtx.scissorTest.isEnabled();
             for (int i = first; i < in.count; i++) {
                 final int id = in.ids[i];
                 final CowStateStack<?> cow = stackById[id];
@@ -351,11 +377,13 @@ public final class GLSMAttribStack {
                     if (unit >= 0) unitsChanged |= 1L << Math.min(unit, 63);
                 }
                 CowDispatch.restoreSlot(kind, cow, RETAINED_SLOT);
+                gens |= genMaskById[id];
                 if (id == alphaFuncId || id == alphaTestId) alphaChanged = true;
             }
+            glCtx.bumpGenerations(gens);
             glCtx.restoreChangedMask = changed;
             glCtx.restoreUnitChangedMask = unitsChanged;
-            issueRestoredBackendState(glCtx, -1);
+            issueRestoredBackendState(glCtx, -1, capabilityClobbers(blendBefore, glCtx.blendMode.isEnabled(), false, scissorBefore, glCtx.scissorTest.isEnabled()));
             glCtx.lightingGeneration++;
             glCtx.fragmentGeneration++;
             glCtx.colorGeneration++;
@@ -420,6 +448,25 @@ public final class GLSMAttribStack {
         RENDER_BACKEND.cullFace(glCtx.polygonState.getCullFaceMode());
         RENDER_BACKEND.frontFace(glCtx.polygonState.getFrontFace());
 
+        issueBufferBlendState(glCtx, 0);
+        issueViewportArrays(glCtx);
+        issueScissorArrays(glCtx);
+        if (glCtx.clipControl.getInt(0) != GL20.GL_LOWER_LEFT || glCtx.clipControl.getInt(1) != GL45.GL_NEGATIVE_ONE_TO_ONE) issueClipControl(glCtx);
+        issueSampleCoverage(glCtx);
+        GLSMCurrentAttribs.replayGenericCurrent(glCtx);
+        if (glCtx.clampReadColor.getValue() != GL30.GL_FIXED_ONLY) RENDER_BACKEND.clampColor(GL30.GL_CLAMP_READ_COLOR, glCtx.clampReadColor.getValue());
+        GLSMDraws.issueProvokingVertex(glCtx);
+        if (glCtx.primitiveRestartIndex != 0 && !RenderSystem.isGLES()) RENDER_BACKEND.primitiveRestartIndex(glCtx.primitiveRestartIndex);
+        replayEnabled(glCtx.primitiveRestartState);
+        replayEnabled(glCtx.primitiveRestartFixedIndexState);
+        replayEnabled(glCtx.cubeMapSeamlessState);
+        replayEnabled(glCtx.sampleShadingState);
+        replayEnabled(glCtx.sampleMaskState);
+        if (glCtx.sampleMaskValue != GLContextState.ALL_SAMPLES_MASK) RENDER_BACKEND.sampleMaski(0, glCtx.sampleMaskValue);
+        if (glCtx.minSampleShadingValue != 0.0f) RENDER_BACKEND.minSampleShading(glCtx.minSampleShadingValue);
+        GLSMDraws.replayPatchParameters(glCtx);
+        if (glCtx.boundRenderbuffer != 0) RENDER_BACKEND.bindRenderbuffer(GL30.GL_RENDERBUFFER, glCtx.boundRenderbuffer);
+
         final SamplerUnitArray samplerUnits = glCtx.samplerUnits;
         for (int i = 0; i <= samplerUnits.getHighestBoundUnit(); i++) {
             final int sampler = samplerUnits.get(i);
@@ -427,19 +474,20 @@ public final class GLSMAttribStack {
         }
 
         for (int i = 0; i <= glCtx.maxBoundTextureUnit; i++) {
-            final TextureBinding b = glCtx.textures.getTextureUnitBindings(i);
             RENDER_BACKEND.activeTexture(GL13.GL_TEXTURE0 + i);
-            RENDER_BACKEND.bindTexture(b.getTarget() == 0 ? GL11.GL_TEXTURE_2D : b.getTarget(), b.getBinding());
-            if (restoreBufferTexture(glCtx, i, b.getBufferBinding())) RENDER_BACKEND.bindTexture(GL31.GL_TEXTURE_BUFFER, b.getBufferBinding());
+            issueUnitBindings(glCtx.textures.getTextureUnitBindings(i), true);
         }
         RENDER_BACKEND.activeTexture(GL13.GL_TEXTURE0 + GLSMTextures.getActiveTextureUnit());
         if (glCtx.defaultVAO == 0 && primaryContext().defaultVAO != 0) glCtx.defaultVAO = RENDER_BACKEND.genVertexArrays();
         if (!glCtx.vaos.isInitialized()) glCtx.vaos.init(glCtx.defaultVAO);
         RENDER_BACKEND.bindVertexArray(glCtx.boundVAO != 0 ? glCtx.boundVAO : glCtx.defaultVAO);
         RENDER_BACKEND.useProgram(glCtx.activeProgram);
+        glCtx.setEffectiveProgram(glCtx.activeProgram);
         glCtx.ffp.invalidateProgram();
         RENDER_BACKEND.bindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, glCtx.drawFramebuffer);
         RENDER_BACKEND.bindFramebuffer(GL30.GL_READ_FRAMEBUFFER, glCtx.readFramebuffer);
+        GLSMFramebuffer.issueDrawBuffers(glCtx);
+        RENDER_BACKEND.readBuffer(glCtx.readBuffer.getValue());
         glCtx.dirtyColorAttrib = true;
         glCtx.dirtyNormalAttrib = true;
         glCtx.dirtyTexCoordAttrib = true;
@@ -447,14 +495,22 @@ public final class GLSMAttribStack {
         glCtx.dirtyEntityIdsAttrib = true;
     }
 
-    static void trackBufferTextureUnit(GLContextState glCtx, int unit, int texture) {
-        if (texture != 0) glCtx.bufferTextureUnits |= 1L << Math.min(unit, 63);
-        else if (unit < 63) glCtx.bufferTextureUnits &= ~(1L << unit);
+    private static int issueUnitBindings(TextureBinding b, boolean everyTarget) {
+        final int last = b.lastTargetIndex();
+        final int supported = RenderSystem.textureTargets();
+        int calls = 0;
+        for (int t = 0; t < TextureTargets.TARGET_COUNT; t++) {
+            if (t != last && (supported & (1 << t)) != 0 && issueTargetBinding(b, t, everyTarget)) calls++;
+        }
+        if (issueTargetBinding(b, last, everyTarget)) calls++;
+        b.markBackendMatches();
+        return calls;
     }
 
-    private static boolean restoreBufferTexture(GLContextState glCtx, int unit, int texture) {
-        if (texture == 0 && (glCtx.bufferTextureUnits & (1L << Math.min(unit, 63))) == 0) return false;
-        trackBufferTextureUnit(glCtx, unit, texture);
+    private static boolean issueTargetBinding(TextureBinding b, int index, boolean force) {
+        final int binding = b.getBindingAt(index);
+        if (!force && binding == 0 && !b.backendMayHold(index)) return false;
+        RENDER_BACKEND.bindTexture(TextureTargets.target(index), binding);
         return true;
     }
 
@@ -467,8 +523,152 @@ public final class GLSMAttribStack {
         }
     }
 
-    private static void issueRestoredBackendState(GLContextState glCtx, int restore) {
+    private static void replayEnabled(BooleanState state) {
+        if (state.isEnabled()) state.applyToBackend();
+    }
+
+    private static final int CLOBBER_FUNC = 1;
+    private static final int CLOBBER_EQUATION = 1 << 1;
+    private static final int CLOBBER_MASK = 1 << 2;
+    private static final int CLOBBER_BLEND_ENABLE = 1 << 3;
+    private static final int CLOBBER_VIEWPORT = 1 << 4;
+    private static final int CLOBBER_SCISSOR = 1 << 5;
+    private static final int CLOBBER_SCISSOR_ENABLE = 1 << 6;
+    private static final int CLOBBER_ALL = -1;
+
+    private static boolean isBlendOverridden() {
+        final DeferredBlendHandler bh = GLSMHooks.blendHandler;
+        return bh != null && bh.isOverrideHeld();
+    }
+
+    private static void issueBufferBlendState(GLContextState glCtx, int issued) {
+        final BlendStateStack blend = glCtx.blendState;
+        if ((issued & CLOBBER_FUNC) == 0 && !isBlendOverridden()) {
+            GLSMBlend.issueBlendFunc(blend);
+            blend.clearFuncUnknownState();
+            attribBackendCalls++;
+        }
+        if ((issued & CLOBBER_EQUATION) == 0) {
+            RENDER_BACKEND.blendEquationSeparate(blend.getEquationRgb(), blend.getEquationAlpha());
+            attribBackendCalls++;
+        }
+        if ((issued & CLOBBER_MASK) == 0 && !isDepthColorOverridden()) {
+            RENDER_BACKEND.colorMask(glCtx.colorMask.red, glCtx.colorMask.green, glCtx.colorMask.blue, glCtx.colorMask.alpha);
+            attribBackendCalls++;
+        }
+        if ((issued & CLOBBER_BLEND_ENABLE) == 0) {
+            glCtx.blendMode.applyToBackend();
+            attribBackendCalls++;
+        }
+        issueSplitBuffers(glCtx, CLOBBER_ALL);
+    }
+
+    private static void issueSplitBuffers(GLContextState glCtx, int clobbered) {
+        final boolean funcs = (clobbered & CLOBBER_FUNC) != 0 && glCtx.bufferBlendFuncs.isSplit() && !isBlendOverridden();
+        final boolean equations = (clobbered & CLOBBER_EQUATION) != 0 && glCtx.bufferBlendEquations.isSplit();
+        final boolean masks = (clobbered & CLOBBER_MASK) != 0 && glCtx.bufferColorMasks.isSplit() && !isDepthColorOverridden();
+        final boolean enables = (clobbered & CLOBBER_BLEND_ENABLE) != 0 && glCtx.bufferBlendEnables.isSplit();
+        if (!funcs && !equations && !masks && !enables) return;
+        for (int i = 1; i < GLStateManager.MAX_DRAW_BUFFERS; i++) {
+            if (funcs) {
+                GLSMBlend.issueBufferBlendFunc(glCtx, i);
+                attribBackendCalls++;
+            }
+            if (equations) {
+                RENDER_BACKEND.blendEquationSeparatei(i, GLSMBlend.bufferBlendEquation(glCtx, i, false), GLSMBlend.bufferBlendEquation(glCtx, i, true));
+                attribBackendCalls++;
+            }
+            if (masks) {
+                final int bits = GLSMBlend.bufferColorMask(glCtx, i);
+                RENDER_BACKEND.colorMaski(i, (bits & GLSMBlend.MASK_RED) != 0, (bits & GLSMBlend.MASK_GREEN) != 0, (bits & GLSMBlend.MASK_BLUE) != 0, (bits & GLSMBlend.MASK_ALPHA) != 0);
+                attribBackendCalls++;
+            }
+            if (enables) {
+                if (glCtx.bufferBlendEnables.getInt(i) != 0) {
+                    RENDER_BACKEND.enablei(GL11.GL_BLEND, i);
+                } else {
+                    RENDER_BACKEND.disablei(GL11.GL_BLEND, i);
+                }
+                attribBackendCalls++;
+            }
+        }
+    }
+
+    private static void issueViewportArrays(GLContextState glCtx) {
+        RENDER_BACKEND.viewport(glCtx.viewportState.x, glCtx.viewportState.y, glCtx.viewportState.width, glCtx.viewportState.height);
+        RENDER_BACKEND.depthRange(glCtx.viewportState.depthRangeNear, glCtx.viewportState.depthRangeFar);
+        attribBackendCalls += 2;
+        issueSplitViewports(glCtx);
+    }
+
+    private static void issueSplitViewports(GLContextState glCtx) {
+        if (!GLSMRasterizer.viewportFloatsIntegral(glCtx)) {
+            RENDER_BACKEND.viewportIndexed(0, GLSMRasterizer.viewportValue(glCtx, 0, 0), GLSMRasterizer.viewportValue(glCtx, 0, 1),
+                GLSMRasterizer.viewportValue(glCtx, 0, 2), GLSMRasterizer.viewportValue(glCtx, 0, 3));
+            attribBackendCalls++;
+        }
+        final boolean rects = glCtx.viewportRects.isSplit();
+        final boolean ranges = glCtx.depthRanges.isSplit();
+        if (!rects && !ranges) return;
+        for (int i = 1; i < GLStateManager.MAX_VIEWPORTS; i++) {
+            if (rects) {
+                RENDER_BACKEND.viewportIndexed(i, GLSMRasterizer.viewportValue(glCtx, i, 0), GLSMRasterizer.viewportValue(glCtx, i, 1),
+                    GLSMRasterizer.viewportValue(glCtx, i, 2), GLSMRasterizer.viewportValue(glCtx, i, 3));
+                attribBackendCalls++;
+            }
+            if (ranges) {
+                RENDER_BACKEND.depthRangeIndexed(i, GLSMDepthStencilAlpha.depthRangeValue(glCtx, i, false), GLSMDepthStencilAlpha.depthRangeValue(glCtx, i, true));
+                attribBackendCalls++;
+            }
+        }
+    }
+
+    private static void issueScissorArrays(GLContextState glCtx) {
+        RENDER_BACKEND.scissor(glCtx.scissorState.x, glCtx.scissorState.y, glCtx.scissorState.width, glCtx.scissorState.height);
+        glCtx.scissorTest.applyToBackend();
+        attribBackendCalls += 2;
+        issueSplitScissors(glCtx, CLOBBER_ALL);
+    }
+
+    private static void issueSplitScissors(GLContextState glCtx, int clobbered) {
+        final boolean rects = (clobbered & CLOBBER_SCISSOR) != 0 && glCtx.scissorRects.isSplit();
+        final boolean enables = (clobbered & CLOBBER_SCISSOR_ENABLE) != 0 && glCtx.scissorEnables.isSplit();
+        if (!rects && !enables) return;
+        for (int i = 1; i < GLStateManager.MAX_VIEWPORTS; i++) {
+            if (rects) {
+                RENDER_BACKEND.scissorIndexed(i, GLSMRasterizer.scissorValue(glCtx, i, 0), GLSMRasterizer.scissorValue(glCtx, i, 1),
+                    GLSMRasterizer.scissorValue(glCtx, i, 2), GLSMRasterizer.scissorValue(glCtx, i, 3));
+                attribBackendCalls++;
+            }
+            if (enables) {
+                if (glCtx.scissorEnables.getInt(i) != 0) {
+                    RENDER_BACKEND.enablei(GL11.GL_SCISSOR_TEST, i);
+                } else {
+                    RENDER_BACKEND.disablei(GL11.GL_SCISSOR_TEST, i);
+                }
+                attribBackendCalls++;
+            }
+        }
+    }
+
+    private static int capabilityClobbers(boolean blendBefore, boolean blendAfter, boolean blendTouched, boolean scissorBefore, boolean scissorAfter) {
+        int clobbered = 0;
+        if (blendBefore != blendAfter || (blendTouched && GLStateManager.vendorIsAMD())) clobbered |= CLOBBER_BLEND_ENABLE;
+        if (scissorBefore != scissorAfter) clobbered |= CLOBBER_SCISSOR_ENABLE;
+        return clobbered;
+    }
+
+    private static void issueClipControl(GLContextState glCtx) {
+        RENDER_BACKEND.clipControl(glCtx.clipControl.getInt(0), glCtx.clipControl.getInt(1));
+    }
+
+    private static void issueSampleCoverage(GLContextState glCtx) {
+        RENDER_BACKEND.sampleCoverage(glCtx.sampleCoverage.getFloat(0), glCtx.sampleCoverage.getInt(1) != 0);
+    }
+
+    private static void issueRestoredBackendState(GLContextState glCtx, int restore, int capabilityClobbers) {
         final int changed = glCtx.restoreChangedMask;
+        int clobbered = capabilityClobbers;
         if ((restore & StateSet.R_DEPTH) != 0 && (changed & StateSet.R_DEPTH) != 0) {
             attribValueRestores++;
             RENDER_BACKEND.depthFunc(glCtx.depthState.getFunc());
@@ -484,13 +684,14 @@ public final class GLSMAttribStack {
             final BlendStateStack blend = glCtx.blendState;
             if ((changed & StateSet.R_BLEND) != 0 || blend.isFuncUnknown()) {
                 attribValueRestores++;
-                final DeferredBlendHandler restoreBlendHandler = GLSMHooks.blendHandler;
-                if (restoreBlendHandler == null || !restoreBlendHandler.isOverrideHeld()) {
+                if (!isBlendOverridden()) {
                     GLSMBlend.issueBlendFunc(blend);
                     attribBackendCalls++;
                     blend.clearFuncUnknownState();
+                    clobbered |= CLOBBER_FUNC;
                 }
                 if ((changed & StateSet.R_BLEND) != 0) {
+                    clobbered |= CLOBBER_EQUATION;
                     RENDER_BACKEND.blendEquationSeparate(blend.getEquationRgb(), blend.getEquationAlpha());
                     attribBackendCalls++;
                     RENDER_BACKEND.blendColor(
@@ -503,16 +704,41 @@ public final class GLSMAttribStack {
             attribValueRestores++;
             RENDER_BACKEND.colorMask(glCtx.colorMask.red, glCtx.colorMask.green, glCtx.colorMask.blue, glCtx.colorMask.alpha);
             attribBackendCalls++;
+            clobbered |= CLOBBER_MASK;
         }
         if ((restore & StateSet.R_CLEAR_COLOR) != 0 && (changed & StateSet.R_CLEAR_COLOR) != 0) {
             attribValueRestores++;
             RENDER_BACKEND.clearColor(glCtx.clearColor.getRed(), glCtx.clearColor.getGreen(), glCtx.clearColor.getBlue(), glCtx.clearColor.getAlpha());
             attribBackendCalls++;
         }
-        if ((restore & StateSet.R_DRAW_BUFFER) != 0 && (changed & StateSet.R_DRAW_BUFFER) != 0 && glCtx.drawFramebuffer == 0) {
+        if ((restore & StateSet.R_DRAW_BUFFER) != 0 && (changed & StateSet.R_DRAW_BUFFER) != 0) {
             attribValueRestores++;
-            RENDER_BACKEND.drawBuffer(glCtx.drawBuffer.getValue());
+            GLSMFramebuffer.applyRestoredDrawBuffers(glCtx, glCtx.drawBuffer.restored());
             attribBackendCalls++;
+        }
+        if ((restore & StateSet.R_READ_BUFFER) != 0 && (changed & StateSet.R_READ_BUFFER) != 0) {
+            attribValueRestores++;
+            GLSMFramebuffer.applyRestoredReadBuffer(glCtx, glCtx.readBuffer.restored());
+            attribBackendCalls++;
+        }
+        if ((restore & StateSet.R_CLAMP_COLOR) != 0 && (changed & StateSet.R_CLAMP_COLOR) != 0) {
+            attribValueRestores++;
+            RENDER_BACKEND.clampColor(GL30.GL_CLAMP_READ_COLOR, glCtx.clampReadColor.getValue());
+            attribBackendCalls++;
+        }
+        if ((restore & StateSet.R_CLIP_CONTROL) != 0 && (changed & StateSet.R_CLIP_CONTROL) != 0) {
+            attribValueRestores++;
+            issueClipControl(glCtx);
+            attribBackendCalls++;
+        }
+        if ((restore & StateSet.R_SAMPLE_COVERAGE) != 0 && (changed & StateSet.R_SAMPLE_COVERAGE) != 0) {
+            attribValueRestores++;
+            issueSampleCoverage(glCtx);
+            attribBackendCalls++;
+        }
+        if ((restore & StateSet.R_GENERIC_CURRENT) != 0 && (changed & StateSet.R_GENERIC_CURRENT) != 0) {
+            attribValueRestores++;
+            attribBackendCalls += GLSMCurrentAttribs.issueRestoredGenericCurrent(glCtx);
         }
         if ((restore & StateSet.R_LOGIC_OP) != 0 && (changed & StateSet.R_LOGIC_OP) != 0) {
             attribValueRestores++;
@@ -535,11 +761,13 @@ public final class GLSMAttribStack {
             RENDER_BACKEND.viewport(glCtx.viewportState.x, glCtx.viewportState.y, glCtx.viewportState.width, glCtx.viewportState.height);
             RENDER_BACKEND.depthRange(glCtx.viewportState.depthRangeNear, glCtx.viewportState.depthRangeFar);
             attribBackendCalls += 2;
+            clobbered |= CLOBBER_VIEWPORT;
         }
         if ((restore & StateSet.R_SCISSOR) != 0 && (changed & StateSet.R_SCISSOR) != 0) {
             attribValueRestores++;
             RENDER_BACKEND.scissor(glCtx.scissorState.x, glCtx.scissorState.y, glCtx.scissorState.width, glCtx.scissorState.height);
             attribBackendCalls++;
+            clobbered |= CLOBBER_SCISSOR;
         }
         if ((restore & StateSet.R_LINE) != 0 && (changed & StateSet.R_LINE) != 0) {
             attribValueRestores++;
@@ -564,24 +792,35 @@ public final class GLSMAttribStack {
             RENDER_BACKEND.frontFace(glCtx.polygonState.getFrontFace());
             attribBackendCalls += 4;
         }
+        if ((restore & StateSet.R_BUFFER_BLEND) != 0 && (changed & StateSet.R_BUFFER_BLEND) != 0) {
+            attribValueRestores++;
+            issueBufferBlendState(glCtx, clobbered);
+        } else {
+            issueSplitBuffers(glCtx, clobbered);
+        }
+        if ((restore & StateSet.R_VIEWPORT_ARRAY) != 0 && (changed & StateSet.R_VIEWPORT_ARRAY) != 0) {
+            attribValueRestores++;
+            issueViewportArrays(glCtx);
+        } else if ((clobbered & CLOBBER_VIEWPORT) != 0) {
+            issueSplitViewports(glCtx);
+        }
+        if ((restore & StateSet.R_SCISSOR_ARRAY) != 0 && (changed & StateSet.R_SCISSOR_ARRAY) != 0) {
+            attribValueRestores++;
+            issueScissorArrays(glCtx);
+        } else {
+            issueSplitScissors(glCtx, clobbered);
+        }
         final boolean textureBitSet = (restore & StateSet.R_TEXTURE) != 0 && (changed & StateSet.R_TEXTURE) != 0;
         final boolean activeUnitBitSet = (restore & StateSet.R_ACTIVE_UNIT) != 0;
         if (textureBitSet || activeUnitBitSet) {
             boolean unitTouched = false;
             if (textureBitSet) {
                 final long unitsChanged = glCtx.restoreUnitChangedMask;
-                for (int i = 0; i < MAX_TEXTURE_UNITS; i++) {
+                for (int i = 0; i <= glCtx.maxBoundTextureUnit; i++) {
                     if ((unitsChanged & (1L << Math.min(i, 63))) != 0) {
-                        final TextureBinding restored = glCtx.textures.getTextureUnitBindings(i);
-                        final int restoredTarget = restored.getTarget() != 0 ? restored.getTarget() : GL11.GL_TEXTURE_2D;
                         RENDER_BACKEND.activeTexture(GL13.GL_TEXTURE0 + i);
-                        RENDER_BACKEND.bindTexture(restoredTarget, restored.getBinding());
-                        if (restoreBufferTexture(glCtx, i, restored.getBufferBinding())) {
-                            RENDER_BACKEND.bindTexture(GL31.GL_TEXTURE_BUFFER, restored.getBufferBinding());
-                            attribBackendCalls++;
-                        }
+                        attribBackendCalls += 1 + issueUnitBindings(glCtx.textures.getTextureUnitBindings(i), false);
                         attribValueRestores++;
-                        attribBackendCalls += 2;
                         unitTouched = true;
                     }
                 }
@@ -597,11 +836,11 @@ public final class GLSMAttribStack {
     /**
      * After popping GLSM stacks, apply restored state to the GL driver.
      */
-    private static void applyRestoredState(StateSet set, boolean blendSnapshotted) {
+    private static void applyRestoredState(StateSet set, boolean blendSnapshotted, int capabilityClobbers) {
         final GLContextState glCtx = ctx();
         final int restore = set.restore;
         final int changed = glCtx.restoreChangedMask;
-        issueRestoredBackendState(glCtx, restore);
+        issueRestoredBackendState(glCtx, restore, capabilityClobbers);
 
         final int bump = set.bump;
         final int depth = glCtx.attribDepth;
@@ -638,6 +877,7 @@ public final class GLSMAttribStack {
             attribValueRestores++;
             attribBackendCalls++;
         }
+        glCtx.bumpMovedGenerations(depth, set.genMask);
     }
 
     public static void glPushAttrib(int mask) {
@@ -647,6 +887,12 @@ public final class GLSMAttribStack {
             if (mode == RecordMode.COMPILE) {
                 return;
             }
+        }
+        if (ctx().attribDepth >= MAX_ATTRIB_STACK_DEPTH) {
+            rejectExitCapture();
+            recordError(GL11.GL_STACK_OVERFLOW);
+            warnOnce("pushattrib-overflow", "glPushAttrib called with a full attrib stack (max depth {}); ignoring", MAX_ATTRIB_STACK_DEPTH);
+            return;
         }
         GLDebug.pushGroup("pushState");
         pushState(mask);
@@ -662,6 +908,7 @@ public final class GLSMAttribStack {
         }
         if (ctx().attribDepth == 0) {
             rejectExitCapture();
+            recordError(GL11.GL_STACK_UNDERFLOW);
             warnOnce("popattrib-underflow", "glPopAttrib called with an empty attrib stack; ignoring");
             return;
         }

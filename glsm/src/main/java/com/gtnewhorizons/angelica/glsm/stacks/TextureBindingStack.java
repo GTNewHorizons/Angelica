@@ -13,9 +13,6 @@ public final class TextureBindingStack extends TextureBinding implements CowStat
         cow = new CowDepths(StateSet.R_TEXTURE, unit);
         cow.id = id;
         stack = new TextureBinding[GLStateManager.STATE_SLOTS];
-        for (int i = 0; i < GLStateManager.STATE_SLOTS; i++) {
-            stack[i] = new TextureBinding();
-        }
     }
 
     @Override
@@ -25,22 +22,29 @@ public final class TextureBindingStack extends TextureBinding implements CowStat
 
     @Override
     public boolean slotChanged(int slot) {
-        return !sameAs(stack[slot]);
+        final TextureBinding saved = stack[slot];
+        return slot == GLStateManager.RETAINED_SLOT ? !sameAs(saved) || lastTargetIndex() != saved.lastTargetIndex() : !savedSameAs(saved);
     }
 
     @Override
     public void captureSlot(int s) {
-        stack[s].set(this);
+        TextureBinding slot = stack[s];
+        if (slot == null) {
+            slot = new TextureBinding();
+            stack[s] = slot;
+        }
+        slot.set(this);
     }
 
     @Override
     public void restoreSlot(int s) {
-        set(stack[s]);
+        if (s == GLStateManager.RETAINED_SLOT) set(stack[s]);
+        else restoreSavedFrom(stack[s]);
     }
 
     @Override
     public boolean topSlotChanged() {
-        return !cow.isEmpty() && !sameAs(stack[cow.top()]);
+        return !cow.isEmpty() && !savedSameAs(stack[cow.top()]);
     }
 
     @Override

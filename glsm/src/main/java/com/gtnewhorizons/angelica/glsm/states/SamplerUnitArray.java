@@ -33,13 +33,18 @@ public class SamplerUnitArray {
         return true;
     }
 
-    public void unbindEverywhere(int sampler) {
+    public boolean unbindEverywhere(int sampler) {
         final int[] local = samplers;
-        if (local == null) return;
+        if (local == null) return false;
+        boolean unbound = false;
         for (int i = 0; i <= highestBoundUnit; i++) {
-            if (local[i] == sampler) local[i] = 0;
+            if (local[i] == sampler) {
+                local[i] = 0;
+                unbound = true;
+            }
         }
         trimUnboundUnits();
+        return unbound;
     }
 
     private void trimUnboundUnits() {

@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.sdlgpu.compute;
 
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
 import com.gtnewhorizons.angelica.sdlgpu.device.Device;
 import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
@@ -460,7 +461,7 @@ public final class ComputeBinder implements ComputeDispatchSink {
 
     private long resolveStorageBufHandle(ContextState st, int slot) {
         final ShaderManager.ProgramObject prog = st.boundProgramObj;
-        final int glId = StorageBufferBinder.glBufferForSlot(resourceManager, st, prog != null ? prog.fragmentBufferTextureUnits : ShaderManager.ProgramObject.EMPTY_UNITS, slot);
+        final int glId = StorageBufferBinder.glBufferForSlot(resourceManager, st, prog != null ? prog.compute.bufferTextureUnits : ShaderManager.ProgramObject.EMPTY_UNITS, slot);
         return resourceManager.getTextureStoreHandle(glId);
     }
 
@@ -613,9 +614,9 @@ public final class ComputeBinder implements ComputeDispatchSink {
         for (int i = 0; i < uboSlots.length; i++) {
             final ByteBuffer view;
             if (i < isDefault.length && isDefault[i]) {
-                if (us.fsUniformBuf == null || prog.fragmentUboSize <= 0) continue;
-                view = us.fsUniformBuf;
-                view.position(0).limit(prog.fragmentUboSize);
+                view = us.uniformBuf[ShaderType.COMPUTE.ordinal()];
+                if (view == null || prog.compute.uboSize <= 0) continue;
+                view.position(0).limit(prog.compute.uboSize);
             } else if (uniformBlockOverrides != null && i < uniformBlockOverrides.length && uniformBlockOverrides[i] != null) {
                 view = uniformBlockOverrides[i];
                 view.position(0);

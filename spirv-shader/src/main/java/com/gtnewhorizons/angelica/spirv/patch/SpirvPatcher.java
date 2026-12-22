@@ -2,11 +2,10 @@ package com.gtnewhorizons.angelica.spirv.patch;
 
 import com.gtnewhorizons.angelica.spirv.link.BindingAssignment;
 import com.gtnewhorizons.angelica.spirv.link.BindingPolicy;
-import com.gtnewhorizons.angelica.spirv.reflect.FsInput;
 import com.gtnewhorizons.angelica.spirv.reflect.SpirvReflector;
 import com.gtnewhorizons.angelica.spirv.reflect.StageReflection;
-import com.gtnewhorizons.angelica.spirv.reflect.VsInput;
-import com.gtnewhorizons.angelica.spirv.reflect.VsOutput;
+import com.gtnewhorizons.angelica.spirv.reflect.StageVariable;
+import com.gtnewhorizons.angelica.spirv.util.SpirvWords;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntIterator;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
@@ -17,12 +16,14 @@ import org.lwjgl.util.spvc.Spv;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.util.Arrays;
-import java.util.HashMap;
+import java.util.BitSet;
 import java.util.List;
 
 public final class SpirvPatcher {
 
     private static final Logger LOG = LogManager.getLogger("Angelica-SPIRV");
+
+    private static final int NO_LOCATION = Integer.MIN_VALUE;
 
     private SpirvPatcher() {}
 
@@ -39,9 +40,9 @@ public final class SpirvPatcher {
 
     // SPIRV-Cross cuts a name at '(' and, for Metal (MoltenVK included), lets a function called bias or level hide the sample option
     private static void keepFunctionSignaturesInNames(IntBuffer words) {
-        for (int i = SPIRV_HEADER_WORDS; i < words.limit(); i = nextInstruction(words, i)) {
-            if ((words.get(i) & 0xFFFF) != Spv.SpvOpName) continue;
-            for (int w = i + 2; w < nextInstruction(words, i); w++) {
+        for (int i = SpirvWords.HEADER_WORDS; i < words.limit(); i = SpirvWords.next(words, i)) {
+            if (SpirvWords.opcode(words, i) != Spv.SpvOpName) continue;
+            for (int w = i + 2; w < SpirvWords.next(words, i); w++) {
                 int chars = words.get(w);
                 for (int shift = 0; shift < Integer.SIZE; shift += Byte.SIZE) {
                     if ((chars >>> shift & 0xFF) == '(') chars ^= ('(' ^ '_') << shift;
@@ -52,14 +53,8 @@ public final class SpirvPatcher {
     }
 
     private static void patchSpirvDecorations(IntBuffer words, Int2IntOpenHashMap idToNewSet, Int2IntOpenHashMap idToNewBinding) {
-        final int wordCount = words.limit();
-        int i = 5; // skip header
-        while (i < wordCount) {
-            final int word0 = words.get(i);
-            final int opcode = word0 & 0xFFFF;
-            final int instrLen = (word0 >>> 16) & 0xFFFF;
-            if (instrLen == 0) break; // malformed
-            if (opcode == 71 && instrLen >= 4) { // OpDecorate
+        for (int i = SpirvWords.HEADER_WORDS; i < words.limit(); i = SpirvWords.next(words, i)) {
+            if (SpirvWords.opcode(words, i) == Spv.SpvOpDecorate && SpirvWords.length(words.get(i)) >= 4) {
                 final int targetId = words.get(i + 1);
                 if (idToNewSet.containsKey(targetId)) {
                     final int decoration = words.get(i + 2);
@@ -70,30 +65,65 @@ public final class SpirvPatcher {
                     }
                 }
             }
-            i += instrLen;
         }
     }
 
-    public static void applyVaryingMatch(ByteBuffer fragmentSpirv, StageReflection vs, StageReflection fs) {
-        if (vs.vsOutputs().isEmpty() || fs.fsInputs().isEmpty() || fragmentSpirv == null) return;
-        final HashMap<String, Integer> vsOutLocs = new HashMap<>(vs.vsOutputs().size() * 2);
-        for (VsOutput o : vs.vsOutputs()) vsOutLocs.put(o.name(), o.originalLocation());
-        final IntBuffer fsBuf = fragmentSpirv.asIntBuffer();
-        for (FsInput fi : fs.fsInputs()) {
-            final Integer vsLoc = vsOutLocs.get(fi.name());
-            if (vsLoc == null || vsLoc == fi.originalLocation()) continue;
-            if (fsBuf.get(fi.binaryOffset()) != fi.originalLocation()) {
-                LOG.error("applyVaryingMatch: SPIR-V binary offset sanity check failed for '{}' (expected {}, got {})", fi.name(), fi.originalLocation(), fsBuf.get(fi.binaryOffset()));
+    public static void applyVaryingMatch(ByteBuffer consumerSpirv, StageReflection producer, StageReflection consumer) {
+        if (producer.outputs().isEmpty() || consumer.inputs().isEmpty() || consumerSpirv == null) return;
+        final Object2IntOpenHashMap<String> producerLocs = newLocationMap(producer.outputs().size());
+        final Object2IntOpenHashMap<String> producerPatchLocs = newLocationMap(producer.outputs().size());
+        int usedEnd = 0;
+        for (StageVariable o : producer.outputs()) {
+            (o.patch() ? producerPatchLocs : producerLocs).put(o.name(), o.location());
+            usedEnd = Math.max(usedEnd, o.location() + o.locationCount());
+        }
+        final List<StageVariable> inputs = consumer.inputs();
+        final int count = inputs.size();
+        final int[] finalLoc = new int[count];
+        final BitSet matched = new BitSet();
+        for (int i = 0; i < count; i++) {
+            final StageVariable in = inputs.get(i);
+            finalLoc[i] = (in.patch() ? producerPatchLocs : producerLocs).getInt(in.name());
+            if (finalLoc[i] != NO_LOCATION) {
+                matched.set(finalLoc[i], finalLoc[i] + in.locationCount());
+                usedEnd = Math.max(usedEnd, finalLoc[i] + in.locationCount());
+            }
+            usedEnd = Math.max(usedEnd, in.location() + in.locationCount());
+        }
+        int nextFree = usedEnd;
+        for (int i = 0; i < count; i++) {
+            if (finalLoc[i] != NO_LOCATION) continue;
+            final StageVariable in = inputs.get(i);
+            final int next = matched.nextSetBit(in.location());
+            if (next >= 0 && next < in.location() + in.locationCount()) {
+                finalLoc[i] = nextFree;
+                nextFree += in.locationCount();
+            } else {
+                finalLoc[i] = in.location();
+            }
+        }
+        final IntBuffer buf = consumerSpirv.asIntBuffer();
+        for (int i = 0; i < count; i++) {
+            final StageVariable in = inputs.get(i);
+            if (finalLoc[i] == in.location()) continue;
+            if (buf.get(in.binaryOffset()) != in.location()) {
+                LOG.error("applyVaryingMatch: SPIR-V binary offset sanity check failed for '{}' (expected {}, got {})", in.name(), in.location(), buf.get(in.binaryOffset()));
                 continue;
             }
-            fsBuf.put(fi.binaryOffset(), vsLoc);
+            buf.put(in.binaryOffset(), finalLoc[i]);
         }
+    }
+
+    private static Object2IntOpenHashMap<String> newLocationMap(int expected) {
+        final Object2IntOpenHashMap<String> m = new Object2IntOpenHashMap<>(expected);
+        m.defaultReturnValue(NO_LOCATION);
+        return m;
     }
 
     public static int patchAttribLocations(ByteBuffer spirv, StageReflection vs, Object2IntOpenHashMap<String> bindings, int[] outVecSize, int[] outBaseType, String[] outName, Object2IntOpenHashMap<String> resolvedOut) {
         final int maxVertexAttribs = outVecSize.length;
         final IntBuffer vsBuf = spirv.asIntBuffer();
-        final List<VsInput> inputs = vs.vsInputs();
+        final List<StageVariable> inputs = vs.inputs();
         final int count = inputs.size();
         final int[] finalLoc = new int[count];
         int taken = 0;
@@ -109,7 +139,7 @@ public final class SpirvPatcher {
         int movers = 0;
         for (int i = 0; i < count; i++) {
             if (finalLoc[i] != -1) continue;
-            final int original = inputs.get(i).originalLocation();
+            final int original = inputs.get(i).location();
             if (original >= 0 && original < maxVertexAttribs && (taken & (1 << original)) == 0) {
                 finalLoc[i] = original;
                 taken |= 1 << original;
@@ -121,14 +151,14 @@ public final class SpirvPatcher {
         for (int n = 0; n < movers; n++) {
             int pick = -1;
             for (int i = 0; i < count; i++) {
-                if (finalLoc[i] == -1 && (pick == -1 || inputs.get(i).originalLocation() < inputs.get(pick).originalLocation())) {
+                if (finalLoc[i] == -1 && (pick == -1 || inputs.get(i).location() < inputs.get(pick).location())) {
                     pick = i;
                 }
             }
             final int free = Integer.numberOfTrailingZeros(~taken);
             if (free >= maxVertexAttribs) {
-                LOG.error("applyAttribLocations: no free vertex attribute slot for '{}'; leaving it at {}", inputs.get(pick).name(), inputs.get(pick).originalLocation());
-                finalLoc[pick] = inputs.get(pick).originalLocation();
+                LOG.error("applyAttribLocations: no free vertex attribute slot for '{}'; leaving it at {}", inputs.get(pick).name(), inputs.get(pick).location());
+                finalLoc[pick] = inputs.get(pick).location();
             } else {
                 finalLoc[pick] = free;
                 taken |= 1 << free;
@@ -139,12 +169,12 @@ public final class SpirvPatcher {
         int seen = 0;
         if (outName != null) Arrays.fill(outName, null);
         for (int i = 0; i < count; i++) {
-            final VsInput vi = inputs.get(i);
+            final StageVariable vi = inputs.get(i);
             int loc = finalLoc[i];
-            if (loc != vi.originalLocation()) {
-                if (vsBuf.get(vi.binaryOffset()) != vi.originalLocation()) {
-                    LOG.error("applyAttribLocations: sanity check failed for '{}' (expected {}, got {})", vi.name(), vi.originalLocation(), vsBuf.get(vi.binaryOffset()));
-                    loc = vi.originalLocation();
+            if (loc != vi.location()) {
+                if (vsBuf.get(vi.binaryOffset()) != vi.location()) {
+                    LOG.error("applyAttribLocations: sanity check failed for '{}' (expected {}, got {})", vi.name(), vi.location(), vsBuf.get(vi.binaryOffset()));
+                    loc = vi.location();
                 } else {
                     vsBuf.put(vi.binaryOffset(), loc);
                 }
@@ -164,24 +194,17 @@ public final class SpirvPatcher {
         return mask;
     }
 
-    private static String inputNameAtLocation(List<VsInput> inputs, int[] finalLoc, int limit, int loc) {
+    private static String inputNameAtLocation(List<StageVariable> inputs, int[] finalLoc, int limit, int loc) {
         for (int i = 0; i < limit; i++) {
             if (finalLoc[i] == loc) return inputs.get(i).name();
         }
         return "<unknown>";
     }
 
-    private static final int SPIRV_HEADER_WORDS = 5; // magic, version, generator, bound, schema
-
-    private static int nextInstruction(IntBuffer w, int i) {
-        final int len = w.get(i) >>> 16;
-        return len == 0 ? w.limit() : i + len;
-    }
-
     public static boolean usesImageAtomics(ByteBuffer spirv) {
         final IntBuffer w = spirv.asIntBuffer();
-        for (int i = SPIRV_HEADER_WORDS; i < w.limit(); i = nextInstruction(w, i)) {
-            if ((w.get(i) & 0xFFFF) == Spv.SpvOpImageTexelPointer) return true;
+        for (int i = SpirvWords.HEADER_WORDS; i < w.limit(); i = SpirvWords.next(w, i)) {
+            if (SpirvWords.opcode(w, i) == Spv.SpvOpImageTexelPointer) return true;
         }
         return false;
     }
@@ -191,19 +214,17 @@ public final class SpirvPatcher {
         int lx = 1, ly = 1, lz = 1;
         boolean foundLiteral = false;
         boolean sawExecutionModeId = false;
-        for (int i = SPIRV_HEADER_WORDS; i < w.limit(); i = nextInstruction(w, i)) {
-            final int word0 = w.get(i);
-            final int opcode = word0 & 0xFFFF;
-            final int instrLen = word0 >>> 16;
-            if (opcode == 16 && instrLen >= 6) { // SpvOpExecutionMode
+        for (int i = SpirvWords.HEADER_WORDS; i < w.limit(); i = SpirvWords.next(w, i)) {
+            final int opcode = SpirvWords.opcode(w, i);
+            if (opcode == Spv.SpvOpExecutionMode && SpirvWords.length(w.get(i)) >= 6) {
                 final int mode = w.get(i + 2);
-                if (mode == 17) { // SpvExecutionModeLocalSize
+                if (mode == Spv.SpvExecutionModeLocalSize) {
                     lx = w.get(i + 3);
                     ly = w.get(i + 4);
                     lz = w.get(i + 5);
                     foundLiteral = true;
                 }
-            } else if (opcode == 331) { // SpvOpExecutionModeId
+            } else if (opcode == Spv.SpvOpExecutionModeId) {
                 sawExecutionModeId = true;
             }
         }
