@@ -1,7 +1,9 @@
 package com.gtnewhorizons.angelica.sdlgpu.glsm;
 
 import com.gtnewhorizons.angelica.glsm.GLSMBlend;
+import com.gtnewhorizons.angelica.glsm.GLSMDepthStencilAlpha;
 import com.gtnewhorizons.angelica.glsm.GLSMDraws;
+import com.gtnewhorizons.angelica.glsm.GLSMEnable;
 import com.gtnewhorizons.angelica.glsm.GLSMFramebuffer;
 import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
 import com.gtnewhorizons.angelica.glsm.GLSMRasterizer;
@@ -20,6 +22,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
@@ -30,6 +33,7 @@ import org.lwjgl.system.MemoryUtil;
 import org.opentest4j.AssertionFailedError;
 
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.function.IntUnaryOperator;
 import java.util.stream.Stream;
 
@@ -37,6 +41,7 @@ import static com.gtnewhorizons.angelica.sdlgpu.glsm.GlsmSdlHeadlessRig.RED;
 import static com.gtnewhorizons.angelica.sdlgpu.glsm.GlsmSdlHeadlessRig.assertUniform;
 import static com.gtnewhorizons.angelica.sdlgpu.glsm.GlsmSdlHeadlessRig.createSolidMipTexture;
 import static com.gtnewhorizons.angelica.sdlgpu.glsm.GlsmSdlHeadlessRig.readTextureLevel;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -50,6 +55,7 @@ class GlsmSdlMipAttachmentTest {
     private static final int CLEAR = 0xFF204080;
     private static final int BASE = 0xFF10C030;
     private static final int SLICE_SIZE = 4;
+    private static final int DEPTH_SIZE = 4;
     private static final int[] SLICE_COLORS = {0xFFC02010, 0xFF10C030, 0xFF3060E0};
     private static final String FETCH_SLICE = """
         #version 330 core
@@ -205,6 +211,65 @@ class GlsmSdlMipAttachmentTest {
         } finally {
             GLSMTextures.glDeleteTextures(texture);
         }
+    }
+
+    @Test
+    void generatedDepthMipChainAveragesEachTexelQuad() {
+        final int depth = depthTexture(DEPTH_SIZE, 2);
+        final int fbo = depthFbo(depth, DEPTH_SIZE);
+        GLSMRasterizer.glViewport(0, 0, DEPTH_SIZE, DEPTH_SIZE);
+        GLSMDepthStencilAlpha.glDepthMask(true);
+        GLSMDepthStencilAlpha.glClearDepth(1.0);
+        GLSMFramebuffer.glClear(GL11.GL_DEPTH_BUFFER_BIT);
+        GLSMEnable.glEnable(GL11.GL_SCISSOR_TEST);
+        GLSMRasterizer.glScissor(0, 0, DEPTH_SIZE / 2, DEPTH_SIZE);
+        GLSMDepthStencilAlpha.glClearDepth(0.0);
+        GLSMFramebuffer.glClear(GL11.GL_DEPTH_BUFFER_BIT);
+        GLSMEnable.glDisable(GL11.GL_SCISSOR_TEST);
+        GLSMDepthStencilAlpha.glClearDepth(1.0);
+
+        GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, depth);
+        GLSMTextures.glGenerateMipmap(GL11.GL_TEXTURE_2D);
+
+        final float[] level1 = readDepthLevel(depth, 1, DEPTH_SIZE / 2);
+        assertArrayEquals(new float[] {0f, 1f, 0f, 1f}, level1, 1e-6f, "level 1 averages the 2x2 quads: left column 0.0, right column 1.0");
+        assertArrayEquals(new float[] {0.5f}, readDepthLevel(depth, 2, 1), 1e-6f, "level 2 averages level 1");
+
+        GLSMFramebuffer.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
+        GLSMFramebuffer.glDeleteFramebuffers(fbo);
+        GLSMTextures.glDeleteTextures(depth);
+    }
+
+    private static int depthTexture(int size, int maxLevel) {
+        final int texture = GlsmSdlHeadlessRig.newNearestTexture();
+        GLSMTextures.glTexParameteri(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_MAX_LEVEL, maxLevel);
+        for (int level = 0; level <= maxLevel; level++) {
+            final int extent = TextureInfo.mipLevelSize(size, level);
+            GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, level, GL30.GL_DEPTH_COMPONENT32F, extent, extent, 0, GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, (ByteBuffer) null);
+        }
+        return texture;
+    }
+
+    private static int depthFbo(int depth, int size) {
+        final int color = GlsmSdlHeadlessRig.newNearestTexture();
+        GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, size, size, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (ByteBuffer) null);
+        final int fbo = GlsmSdlHeadlessRig.fboWithColor(color, 0);
+        GLSMFramebuffer.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_DEPTH_ATTACHMENT, GL11.GL_TEXTURE_2D, depth, 0);
+        return fbo;
+    }
+
+    private static float[] readDepthLevel(int depth, int level, int size) {
+        final int copy = depthTexture(size, 0);
+        GLSMTextures.glCopyImageSubData(depth, GL11.GL_TEXTURE_2D, level, 0, 0, 0, copy, GL11.GL_TEXTURE_2D, 0, 0, 0, 0, size, size, 1);
+        final int fbo = depthFbo(copy, size);
+        final ByteBuffer out = BufferUtils.createByteBuffer(size * size * 4).order(ByteOrder.nativeOrder());
+        GLSMFramebuffer.glReadPixels(0, 0, size, size, GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, out);
+        GLSMFramebuffer.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
+        GLSMFramebuffer.glDeleteFramebuffers(fbo);
+        GLSMTextures.glDeleteTextures(copy);
+        final float[] texels = new float[size * size];
+        for (int i = 0; i < texels.length; i++) texels[i] = out.getFloat(i * 4);
+        return texels;
     }
 
     @ParameterizedTest

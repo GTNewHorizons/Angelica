@@ -290,7 +290,7 @@ public final class TextureOps {
             final long handle = resourceManager.getTextureHandle(glId);
             if (handle == 0) continue;
             final ResourceManager.TextureMeta meta = resourceManager.getTextureMeta(glId);
-            if (meta == null || meta.levels() <= 1) continue;
+            if (meta == null || meta.levels() <= 1 || PixelOps.isDepthFormat(meta.sdlFormat())) continue;
             generateMipmaps(uploadCb, handle, meta);
         }
 

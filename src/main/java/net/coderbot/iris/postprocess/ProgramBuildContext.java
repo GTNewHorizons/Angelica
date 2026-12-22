@@ -2,6 +2,7 @@ package net.coderbot.iris.postprocess;
 
 import com.github.bsideup.jabel.Desugar;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
+import net.coderbot.iris.gl.buffer.ShaderStorageBufferHolder;
 import net.coderbot.iris.gl.image.GlImage;
 import net.coderbot.iris.gl.texture.TextureAccess;
 import net.coderbot.iris.pipeline.WorldRenderingPipeline;
@@ -26,5 +27,6 @@ public record ProgramBuildContext(
     @NotNull CustomUniforms customUniforms,
     @Nullable Set<GlImage> customImages,
     @Nullable Object2ObjectMap<String, TextureAccess> irisCustomTextures,
-    @Nullable WorldRenderingPipeline pipeline
+    @Nullable WorldRenderingPipeline pipeline,
+    @Nullable ShaderStorageBufferHolder ssboHolder
 ) {}

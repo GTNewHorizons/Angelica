@@ -15,15 +15,11 @@ public class ComputeSource {
 	@Getter @Setter private Vector3i workGroups;
 	@Getter @Setter private Vector2f workGroupRelative;
 
-	public ComputeSource(String name, String source, ProgramSet parent) {
-		this(name, source, parent, null);
-	}
-
 	public ComputeSource(String name, String source, ProgramSet parent, ShaderProperties properties) {
 		this.name = name;
 		this.source = source;
 		this.parent = parent;
-		this.indirectPointer = properties != null ? properties.getIndirectPointers().get(name) : null;
+		this.indirectPointer = properties.getIndirectPointers().get(name);
 	}
 
     public Optional<String> getSource() {

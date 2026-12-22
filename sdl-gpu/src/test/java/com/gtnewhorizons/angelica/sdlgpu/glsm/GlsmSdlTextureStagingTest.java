@@ -12,10 +12,10 @@ import com.gtnewhorizons.angelica.sdlgpu.resource.TransferThread;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
@@ -146,15 +146,55 @@ class GlsmSdlTextureStagingTest {
         GLSMTextures.glDeleteTextures(tex);
     }
 
-    @Test
-    void pixelBufferUploadsReadTheirOwnOffsets() {
+    enum PboFill { MAP_WHOLE, MAP_RANGE, BUFFER_DATA, SUB_DATA, SUB_DATA_AFTER_MAP, COPY }
+
+    @ParameterizedTest
+    @EnumSource(PboFill.class)
+    void pixelBufferUploadsReadTheirOwnOffsets(PboFill fill) {
         final int[] texels = {0xFF102030, 0, 0xFF405060, 0, 0xFF708090};
+        final int bytes = texels.length * 4;
+        final ByteBuffer data = MemoryUtil.memAlloc(bytes);
+        for (int i = 0; i < texels.length; i++) GlsmSdlHeadlessRig.putArgb(data, i, texels[i]);
         final int pbo = GLSMBuffers.glGenBuffers();
+        int source = 0;
         GLSMBuffers.glBindBuffer(GL30.GL_PIXEL_UNPACK_BUFFER, pbo);
-        GLSMBuffers.glBufferData(GL30.GL_PIXEL_UNPACK_BUFFER, texels.length * 4L, GL15.GL_STREAM_DRAW);
-        final ByteBuffer mapped = GLSMBuffers.glMapBufferRange(GL30.GL_PIXEL_UNPACK_BUFFER, 0, texels.length * 4L, GL30.GL_MAP_WRITE_BIT);
-        for (int i = 0; i < texels.length; i++) GlsmSdlHeadlessRig.putArgb(mapped, i, texels[i]);
-        GLSMBuffers.glUnmapBuffer(GL30.GL_PIXEL_UNPACK_BUFFER);
+        try {
+            switch (fill) {
+                case MAP_WHOLE -> {
+                    GLSMBuffers.glBufferData(GL30.GL_PIXEL_UNPACK_BUFFER, bytes, GL15.GL_STREAM_DRAW);
+                    mapAndWrite(0, MemoryUtil.memByteBuffer(MemoryUtil.memAddress(data), bytes));
+                }
+                case MAP_RANGE -> {
+                    GLSMBuffers.glBufferData(GL30.GL_PIXEL_UNPACK_BUFFER, bytes, GL15.GL_STREAM_DRAW);
+                    mapAndWrite(8, MemoryUtil.memByteBuffer(MemoryUtil.memAddress(data) + 8, 12));
+                }
+                case BUFFER_DATA -> GLSMBuffers.glBufferData(GL30.GL_PIXEL_UNPACK_BUFFER, data, GL15.GL_STREAM_DRAW);
+                case SUB_DATA -> {
+                    GLSMBuffers.glBufferData(GL30.GL_PIXEL_UNPACK_BUFFER, bytes, GL15.GL_STREAM_DRAW);
+                    GLSMBuffers.glBufferSubData(GL30.GL_PIXEL_UNPACK_BUFFER, 8, MemoryUtil.memByteBuffer(MemoryUtil.memAddress(data) + 8, 12));
+                }
+                case SUB_DATA_AFTER_MAP -> {
+                    GLSMBuffers.glBufferData(GL30.GL_PIXEL_UNPACK_BUFFER, bytes, GL15.GL_STREAM_DRAW);
+                    final ByteBuffer zeros = MemoryUtil.memCalloc(bytes);
+                    try {
+                        mapAndWrite(0, zeros);
+                    } finally {
+                        MemoryUtil.memFree(zeros);
+                    }
+                    GLSMBuffers.glBufferSubData(GL30.GL_PIXEL_UNPACK_BUFFER, 0, data);
+                }
+                case COPY -> {
+                    GLSMBuffers.glBufferData(GL30.GL_PIXEL_UNPACK_BUFFER, bytes, GL15.GL_STREAM_DRAW);
+                    source = GLSMBuffers.glGenBuffers();
+                    GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, source);
+                    GLSMBuffers.glBufferData(GL15.GL_ARRAY_BUFFER, data, GL15.GL_STATIC_DRAW);
+                    GLSMBuffers.glCopyBufferSubData(GL15.GL_ARRAY_BUFFER, GL30.GL_PIXEL_UNPACK_BUFFER, 0, 0, bytes);
+                    GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
+                }
+            }
+        } finally {
+            MemoryUtil.memFree(data);
+        }
 
         final int tex = GlsmSdlHeadlessRig.newNearestTexture();
         final int second = GlsmSdlHeadlessRig.newNearestTexture();
@@ -167,11 +207,18 @@ class GlsmSdlTextureStagingTest {
         } finally {
             GLSMBuffers.glBindBuffer(GL30.GL_PIXEL_UNPACK_BUFFER, 0);
             GLSMBuffers.glDeleteBuffers(pbo);
+            if (source != 0) GLSMBuffers.glDeleteBuffers(source);
         }
         assertEquals(texels[2], GlsmSdlHeadlessRig.readTextureLevel(tex, 0)[0]);
         assertEquals(texels[4], GlsmSdlHeadlessRig.readTextureLevel(second, 0)[0]);
         GLSMTextures.glDeleteTextures(tex);
         GLSMTextures.glDeleteTextures(second);
+    }
+
+    private static void mapAndWrite(long offset, ByteBuffer bytes) {
+        final ByteBuffer mapped = GLSMBuffers.glMapBufferRange(GL30.GL_PIXEL_UNPACK_BUFFER, offset, bytes.remaining(), GL30.GL_MAP_WRITE_BIT);
+        MemoryUtil.memCopy(MemoryUtil.memAddress(bytes), MemoryUtil.memAddress(mapped), bytes.remaining());
+        GLSMBuffers.glUnmapBuffer(GL30.GL_PIXEL_UNPACK_BUFFER);
     }
 
     private static void stageBand(int tex, int level, int y0, int w, int h) {

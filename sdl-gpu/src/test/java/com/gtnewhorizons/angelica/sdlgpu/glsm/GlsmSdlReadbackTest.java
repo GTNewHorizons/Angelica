@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.sdlgpu.glsm;
 
+import com.gtnewhorizons.angelica.glsm.GLSMBlend;
 import com.gtnewhorizons.angelica.glsm.GLSMBuffers;
 import com.gtnewhorizons.angelica.glsm.GLSMDraws;
 import com.gtnewhorizons.angelica.glsm.GLSMFramebuffer;
@@ -13,6 +14,7 @@ import com.gtnewhorizons.angelica.glsm.backend.RenderBackend;
 import com.gtnewhorizons.angelica.glsm.backend.VertexWriteReplaySetup;
 import com.gtnewhorizons.angelica.glsm.backend.ScreenCapture;
 import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
+import com.gtnewhorizons.angelica.sdlgpu.SdlTestRig;
 import com.gtnewhorizons.angelica.sdlgpu.frame.FenceTracker;
 import com.gtnewhorizons.angelica.sdlgpu.resource.FormatMap;
 import com.gtnewhorizons.angelica.sdlgpu.resource.ReadbackShadows;
@@ -25,6 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
@@ -34,6 +37,7 @@ import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL31;
 import org.lwjgl.opengl.GL32;
+import org.lwjgl.opengl.GL42;
 import org.lwjgl.opengl.GL43;
 
 import java.nio.ByteBuffer;
@@ -441,6 +445,110 @@ class GlsmSdlReadbackTest {
             GLSMBuffers.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 2, 0);
             GLSMBuffers.glDeleteBuffers(out);
             records.delete();
+        }
+    }
+
+    private enum PendingClearReader { STORE, COMPUTE_SAMPLE, FRAGMENT_IMAGE_LOAD }
+
+    private static final String STORE_BLUE = """
+        #version 430 core
+        layout(local_size_x = 1) in;
+        layout(rgba8, binding = 0) writeonly uniform image2D u_Target;
+        void main() {
+            imageStore(u_Target, ivec2(0), vec4(0.0, 0.0, 1.0, 1.0));
+        }
+        """;
+
+    private static final String SAMPLE_TEXEL_1 = """
+        #version 430 core
+        layout(local_size_x = 1) in;
+        uniform sampler2D u_Source;
+        layout(rgba8, binding = 1) writeonly uniform image2D u_Out;
+        void main() {
+            imageStore(u_Out, ivec2(0), texelFetch(u_Source, ivec2(1, 0), 0));
+        }
+        """;
+
+    private static final String IMAGE_LOAD_TEXEL_1 = """
+        #version 430 core
+        layout(rgba8, binding = 0) readonly uniform image2D u_Source;
+        out vec4 fragColor;
+        void main() {
+            fragColor = imageLoad(u_Source, ivec2(1, 0));
+        }
+        """;
+
+    private static String hexTexels(int[] texels) {
+        final StringBuilder sb = new StringBuilder();
+        for (int texel : texels) sb.append(Integer.toHexString(texel)).append(' ');
+        return sb.toString().trim();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(PendingClearReader.class)
+    void aPendingClearIsResolvedBeforeTheNextReaderOfItsTexture(PendingClearReader reader) {
+        final int out = reader == PendingClearReader.COMPUTE_SAMPLE ? GlsmSdlHeadlessRig.newNearestTexture() : 0;
+        if (out != 0) GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, 1, 1, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, BufferUtils.createByteBuffer(4));
+        final int target = GlsmSdlHeadlessRig.newNearestTexture();
+        final ByteBuffer green = BufferUtils.createByteBuffer(16);
+        for (int i = 0; i < 4; i++) GlsmSdlHeadlessRig.putArgb(green, i, GlsmSdlHeadlessRig.GREEN);
+        GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, 4, 1, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, green);
+        // Bind images before the clear: the storage-usage promotion recreates the texture, and pending clears are keyed by handle.
+        switch (reader) {
+            case STORE -> GLSMTextures.glBindImageTexture(0, target, 0, false, 0, GL15.GL_WRITE_ONLY, GL11.GL_RGBA8);
+            case COMPUTE_SAMPLE -> GLSMTextures.glBindImageTexture(1, out, 0, false, 0, GL15.GL_WRITE_ONLY, GL11.GL_RGBA8);
+            case FRAGMENT_IMAGE_LOAD -> GLSMTextures.glBindImageTexture(0, target, 0, false, 0, GL15.GL_READ_ONLY, GL11.GL_RGBA8);
+        }
+        final int fbo = GlsmSdlHeadlessRig.fboWithColor(target, 0);
+        GLSMBlend.glClearColor(1.0f, 0.0f, 0.0f, 1.0f);
+        GLSMFramebuffer.glClear(GL11.GL_COLOR_BUFFER_BIT);
+        assertTrue(SdlTestRig.contextState().pendingColorTextures.contains(GlsmSdlHeadlessRig.resourceManager().getTextureHandle(target)), "the clear must be deferred for this to test its resolution");
+
+        int program = 0;
+        int vao = 0;
+        try {
+            switch (reader) {
+                case STORE -> {
+                    program = computeProgram(STORE_BLUE);
+                    GLSMPrograms.glUseProgram(program);
+                    GLSMPrograms.glDispatchCompute(1, 1, 1);
+                    GLSMBuffers.glMemoryBarrier(GL42.GL_TEXTURE_UPDATE_BARRIER_BIT);
+                    final int b = GlsmSdlHeadlessRig.BLUE;
+                    final int r = GlsmSdlHeadlessRig.RED;
+                    assertEquals(hexTexels(new int[] { b, r, r, r }), hexTexels(GlsmSdlHeadlessRig.readTextureLevel(target, 0)), "the clear must land before the store, not after it");
+                }
+                case COMPUTE_SAMPLE -> {
+                    program = computeProgram(SAMPLE_TEXEL_1);
+                    GLSMPrograms.glUseProgram(program);
+                    GLSMPrograms.glUniform1i(GLSMPrograms.glGetUniformLocation(program, "u_Source"), 0);
+                    GLSMPrograms.glDispatchCompute(1, 1, 1);
+                    GLSMBuffers.glMemoryBarrier(GL42.GL_TEXTURE_UPDATE_BARRIER_BIT);
+                    assertEquals(hexTexels(new int[] { GlsmSdlHeadlessRig.RED }), hexTexels(GlsmSdlHeadlessRig.readTextureLevel(out, 0)), "the compute sampler must read the cleared texel");
+                }
+                case FRAGMENT_IMAGE_LOAD -> {
+                    GlsmSdlHeadlessRig.bindTarget();
+                    program = GlTestSupport.program(GlsmSdlHeadlessRig.FULLSCREEN_VERTEX, IMAGE_LOAD_TEXEL_1);
+                    vao = GLSMVertexInput.glGenVertexArrays();
+                    GLSMVertexInput.glBindVertexArray(vao);
+                    GLSMPrograms.glUseProgram(program);
+                    GLSMPrograms.glUniform1i(GLSMPrograms.glGetUniformLocation(program, "u_Source"), 0);
+                    GLSMDraws.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
+                    GlsmSdlHeadlessRig.assertUniform(GlsmSdlHeadlessRig.readTarget(), GlsmSdlHeadlessRig.RED, "the fragment image load must read the cleared texel");
+                }
+            }
+        } finally {
+            GLSMPrograms.glUseProgram(0);
+            GLSMTextures.glBindImageTexture(0, 0, 0, false, 0, GL15.GL_READ_WRITE, GL11.GL_RGBA8);
+            GLSMTextures.glBindImageTexture(1, 0, 0, false, 0, GL15.GL_READ_WRITE, GL11.GL_RGBA8);
+            if (vao != 0) {
+                GLSMVertexInput.glBindVertexArray(0);
+                GLSMVertexInput.glDeleteVertexArrays(vao);
+            }
+            if (program != 0) GLSMPrograms.glDeleteProgram(program);
+            GLSMFramebuffer.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
+            GLSMFramebuffer.glDeleteFramebuffers(fbo);
+            GLSMTextures.glDeleteTextures(target);
+            if (out != 0) GLSMTextures.glDeleteTextures(out);
         }
     }
 

@@ -5,6 +5,8 @@ import net.coderbot.iris.Iris;
 import net.coderbot.iris.gl.GlResource;
 import net.coderbot.iris.gl.blending.DepthColorStorage;
 import net.coderbot.iris.pipeline.WorldRenderingPipeline;
+import net.coderbot.iris.gl.buffer.ShaderStorageBufferHolder;
+import net.coderbot.iris.shaderpack.ComputeSource;
 import net.coderbot.iris.shaderpack.FilledIndirectPointer;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector2f;
@@ -45,10 +47,10 @@ public final class ComputeProgram extends GlResource {
 		DepthColorStorage.registerOwnedProgram(program);
 	}
 
-	public void setWorkGroupInfo(Vector2f relativeWorkGroups, Vector3i absoluteWorkGroups, FilledIndirectPointer indirectPointer) {
-		this.relativeWorkGroups = relativeWorkGroups;
-		this.absoluteWorkGroups = absoluteWorkGroups;
-		this.indirectPointer = indirectPointer;
+	public void setWorkGroupInfo(ComputeSource source, @Nullable ShaderStorageBufferHolder holder) {
+		this.relativeWorkGroups = source.getWorkGroupRelative();
+		this.absoluteWorkGroups = source.getWorkGroups();
+		this.indirectPointer = FilledIndirectPointer.basedOff(holder, source.getIndirectPointer());
 	}
 
 	public Vector3i getWorkGroups(float width, float height) {
@@ -79,8 +81,15 @@ public final class ComputeProgram extends GlResource {
     }
 
 	public void dispatch(float width, float height) {
+		int barriers = 0;
 		if (!Iris.getPipelineManager().getPipeline().map(WorldRenderingPipeline::allowConcurrentCompute).orElse(false)) {
-			RenderSystem.memoryBarrier(GL42.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL42.GL_TEXTURE_FETCH_BARRIER_BIT | GL43.GL_SHADER_STORAGE_BARRIER_BIT);
+			barriers |= GL42.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL42.GL_TEXTURE_FETCH_BARRIER_BIT | GL43.GL_SHADER_STORAGE_BARRIER_BIT;
+		}
+		if (indirectPointer != null) {
+			barriers |= GL42.GL_COMMAND_BARRIER_BIT;
+		}
+		if (barriers != 0) {
+			RenderSystem.memoryBarrier(barriers);
 		}
 
 		if (indirectPointer != null) {

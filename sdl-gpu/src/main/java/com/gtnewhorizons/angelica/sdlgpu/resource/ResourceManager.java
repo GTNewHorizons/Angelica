@@ -122,7 +122,7 @@ public final class ResourceManager {
     private final Int2ObjectOpenHashMap<TextureSamplerState> texSamplerStates = new Int2ObjectOpenHashMap<>();
     private final Int2ObjectOpenHashMap<TextureSamplerState> samplerObjectStates = new Int2ObjectOpenHashMap<>();
     private final Int2ObjectOpenHashMap<FboState> fboStates = new Int2ObjectOpenHashMap<>();
-    private final Int2ObjectOpenHashMap<ByteBuffer> pboStagingData = new Int2ObjectOpenHashMap<>();
+    private final Int2ObjectOpenHashMap<PboStaging> pboStagingData = new Int2ObjectOpenHashMap<>();
 
     private final SamplerCache samplerCache = new SamplerCache();
 
@@ -913,7 +913,7 @@ public final class ResourceManager {
     }
 
     private void deleteBuffer(int glId, boolean keepWhileAttached) {
-        final ByteBuffer droppedPboStaging;
+        final PboStaging droppedPboStaging;
         final ByteBuffer droppedPlainStaging;
         final PersistentMapping droppedPm;
         final boolean hadEboShadow;
@@ -946,7 +946,7 @@ public final class ResourceManager {
         }
         if (hadEboShadow) invalidateSplitCacheFor(glId);
         if (droppedPboStaging != null) {
-            memFree(droppedPboStaging);
+            memFree(droppedPboStaging.bytes());
         }
         if (droppedPlainStaging != null) {
             memFree(droppedPlainStaging);
@@ -1594,13 +1594,45 @@ public final class ResourceManager {
         } finally { rLock.unlock(); }
     }
 
-    public ByteBuffer putPboStaging(int bufferGlId, ByteBuffer buf) {
-        wLock.lock();
-        try { return pboStagingData.put(bufferGlId, buf); } finally { wLock.unlock(); }
+    public record PboStaging(long offset, int length, ByteBuffer bytes) {
+        public boolean covers(long from, int len) {
+            return from >= offset && len >= 0 && from + len <= offset + length;
+        }
     }
-    public ByteBuffer getPboStaging(int bufferGlId) {
+
+    public PboStaging putPboStaging(int bufferGlId, long offset, int length, ByteBuffer bytes) {
+        wLock.lock();
+        try { return pboStagingData.put(bufferGlId, new PboStaging(offset, length, bytes)); } finally { wLock.unlock(); }
+    }
+
+    public ByteBuffer pboBytes(int bufferGlId, long offset, int len) {
         rLock.lock();
-        try { return pboStagingData.get(bufferGlId); } finally { rLock.unlock(); }
+        try {
+            final PboStaging staging = pboStagingData.get(bufferGlId);
+            return staging != null && staging.covers(offset, len) ? staging.bytes().slice((int) (offset - staging.offset()), len) : null;
+        } finally { rLock.unlock(); }
+    }
+
+    public PboStaging takePboStaging(int bufferGlId) {
+        if (!hasPboStaging(bufferGlId)) return null;
+        wLock.lock();
+        try { return pboStagingData.remove(bufferGlId); } finally { wLock.unlock(); }
+    }
+
+    public ByteBuffer takePboStagingBytes(int bufferGlId) {
+        final PboStaging staging = takePboStaging(bufferGlId);
+        return staging != null ? staging.bytes() : null;
+    }
+
+    private boolean hasPboStaging(int bufferGlId) {
+        if (fastRead()) return pboStagingData.containsKey(bufferGlId);
+        rLock.lock();
+        try { return pboStagingData.containsKey(bufferGlId); } finally { rLock.unlock(); }
+    }
+
+    public void dropPboStaging(int bufferGlId) {
+        final ByteBuffer bytes = takePboStagingBytes(bufferGlId);
+        if (bytes != null) memFree(bytes);
     }
 
     public static final int[] XFER_BUCKET_SIZES = { 4096, 16384, 65536, 262144, 1048576, 4194304 };
@@ -2579,13 +2611,17 @@ public final class ResourceManager {
     }
 
     public long createScratchTexture(int sdlFormat, int width, int height, int usage) {
+        return createScratchTexture(sdlFormat, width, height, 1, usage);
+    }
+
+    public long createScratchTexture(int sdlFormat, int width, int height, int levels, int usage) {
         final long handle;
         try (var stack = stackPush()) {
             final SDL_GPUTextureCreateInfo ci = SDL_GPUTextureCreateInfo.calloc(stack)
                 .type(SDL_GPU_TEXTURETYPE_2D)
                 .format(sdlFormat)
                 .usage(usage)
-                .width(width).height(height).layer_count_or_depth(1).num_levels(1);
+                .width(width).height(height).layer_count_or_depth(1).num_levels(levels);
             handle = SDL_CreateGPUTexture(device.getDevice(), ci);
         }
         if (handle == 0) {
@@ -2895,7 +2931,7 @@ public final class ResourceManager {
         for (ByteBuffer bb : arrayShadows.values()) memFree(bb);
         arrayShadows.clear();
         arrayShadowWanted.clear();
-        for (ByteBuffer bb : pboStagingData.values()) memFree(bb);
+        for (PboStaging staging : pboStagingData.values()) memFree(staging.bytes());
         pboStagingData.clear();
         for (var e : persistentMappings.int2ObjectEntrySet()) {
             final PersistentMapping pm = e.getValue();

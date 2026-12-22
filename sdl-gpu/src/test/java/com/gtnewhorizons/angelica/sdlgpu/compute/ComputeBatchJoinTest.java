@@ -28,7 +28,7 @@ class ComputeBatchJoinTest {
     void setUp() {
         rm = SdlTestRig.resourceManager();
         SdlReflect.putComputeStandIn(rm, RGBA8, GL11.GL_TEXTURE_2D, true, STAND_IN_RW);
-        binder = new ComputeBinder(null, null, rm, null, null);
+        binder = new ComputeBinder(null, null, rm, null, null, null);
         st = new ContextState();
         st.boundProgram = 1;
         st.computeBatchProgram = 1;

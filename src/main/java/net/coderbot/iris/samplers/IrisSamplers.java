@@ -51,6 +51,8 @@ public class IrisSamplers {
 	private static GlSampler SHADOW_SAMPLER_NEAREST;
 	private static GlSampler SHADOW_SAMPLER_LINEAR;
 	private static GlSampler MIPPED_NEAREST_NEAREST;
+	private static GlSampler MIPPED_NEAREST_HW;
+	private static GlSampler MIPPED_LINEAR_HW;
 
 	private IrisSamplers() {
 		// no construction allowed
@@ -71,6 +73,13 @@ public class IrisSamplers {
 		SHADOW_SAMPLER_NEAREST = new GlSampler(false, false, false, true, true, true);
 		SHADOW_SAMPLER_LINEAR = new GlSampler(true, true, false, true, true, true);
 		MIPPED_NEAREST_NEAREST = new GlSampler(false, false, true, false, false, true);
+		MIPPED_NEAREST_HW = new GlSampler(false, true, true, true, true, true);
+		MIPPED_LINEAR_HW = new GlSampler(true, true, true, true, true, true);
+	}
+
+	public static GlSampler hardwareShadowSampler(boolean linear, boolean mipped) {
+		if (mipped) return linear ? MIPPED_LINEAR_HW : MIPPED_NEAREST_HW;
+		return linear ? SHADOW_SAMPLER_LINEAR : SHADOW_SAMPLER_NEAREST;
 	}
 
 	public static GlSampler getTerrainSampler(int anisotropy) {
@@ -166,8 +175,8 @@ public class IrisSamplers {
 
 		// Get the appropriate sampler for hardware filtering
 		// If separateHardwareSamplers is true, we don't apply HW filtering to the main samplers
-		final GlSampler sampler0 = separateHardwareSamplers ? null : (shadowRenderTargets.isHardwareFiltered(0) ? (shadowRenderTargets.isLinearFiltered(0) ? SHADOW_SAMPLER_LINEAR : SHADOW_SAMPLER_NEAREST) : null);
-		final GlSampler sampler1 = separateHardwareSamplers ? null : (shadowRenderTargets.isHardwareFiltered(1) ? (shadowRenderTargets.isLinearFiltered(1) ? SHADOW_SAMPLER_LINEAR : SHADOW_SAMPLER_NEAREST) : null);
+		final GlSampler sampler0 = separateHardwareSamplers ? null : (shadowRenderTargets.isHardwareFiltered(0) ? hardwareShadowSampler(shadowRenderTargets.isLinearFiltered(0), shadowRenderTargets.isMipped(0)) : null);
+		final GlSampler sampler1 = separateHardwareSamplers ? null : (shadowRenderTargets.isHardwareFiltered(1) ? hardwareShadowSampler(shadowRenderTargets.isLinearFiltered(1), shadowRenderTargets.isMipped(1)) : null);
 
 		if (waterShadowEnabled) {
 			samplers.addDynamicSampler(TextureType.TEXTURE_2D, shadowRenderTargets.getDepthTexture()::getTextureId, () -> sampler0, "shadowtex0", "watershadow");
@@ -208,12 +217,12 @@ public class IrisSamplers {
 
 		// Hardware-filtered shadow samplers for separate HW sampler access
 		if (shadowRenderTargets.isHardwareFiltered(0) && separateHardwareSamplers) {
-			final GlSampler hwSampler0 = shadowRenderTargets.isLinearFiltered(0) ? SHADOW_SAMPLER_LINEAR : SHADOW_SAMPLER_NEAREST;
+			final GlSampler hwSampler0 = hardwareShadowSampler(shadowRenderTargets.isLinearFiltered(0), shadowRenderTargets.isMipped(0));
 			samplers.addDynamicSampler(TextureType.TEXTURE_2D, shadowRenderTargets.getDepthTexture()::getTextureId, () -> hwSampler0, "shadowtex0HW");
 		}
 
 		if (shadowRenderTargets.isHardwareFiltered(1) && separateHardwareSamplers) {
-			final GlSampler hwSampler1 = shadowRenderTargets.isLinearFiltered(1) ? SHADOW_SAMPLER_LINEAR : SHADOW_SAMPLER_NEAREST;
+			final GlSampler hwSampler1 = hardwareShadowSampler(shadowRenderTargets.isLinearFiltered(1), shadowRenderTargets.isMipped(1));
 			if (samplers.addDynamicSampler(TextureType.TEXTURE_2D, shadowRenderTargets.getDepthTextureNoTranslucents()::getTextureId, () -> hwSampler1, "shadowtex1HW")) {
 				usage |= USAGE_SHADOWTEX1;
 			}

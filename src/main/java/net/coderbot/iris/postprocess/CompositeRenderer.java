@@ -15,6 +15,7 @@ import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
 import lombok.Getter;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.features.FeatureFlags;
+import net.coderbot.iris.gl.buffer.ShaderStorageBufferHolder;
 import net.coderbot.iris.gl.blending.BlendModeOverride;
 import net.coderbot.iris.gl.framebuffer.GlFramebuffer;
 import net.coderbot.iris.gl.framebuffer.ViewportData;
@@ -77,6 +78,7 @@ public class CompositeRenderer {
 	private final CenterDepthSampler centerDepthSampler;
     private final CustomUniforms customUniforms;
 	private final Object2ObjectMap<String, TextureAccess> customTextureIds;
+	@Nullable private final ShaderStorageBufferHolder ssboHolder;
 	@Nullable private final Set<GlImage> customImages;
 	@Nullable private final Object2ObjectMap<String, TextureAccess> irisCustomTextures;
 	@Nullable private final WorldRenderingPipeline pipeline;
@@ -91,7 +93,7 @@ public class CompositeRenderer {
 							 Object2ObjectMap<String, TextureAccess> customTextureIds, ImmutableMap<Integer, Boolean> explicitPreFlips,
 							 CustomUniforms customUniforms,
 							 Map<Integer, CompletableFuture<Map<PatchShaderType, String>>> precomputedTransformFutures) {
-		this(sources, computes, bufferFlipper, new ProgramBuildContext(renderTargets, noiseTexture, updateNotifier, centerDepthSampler, shadowTargetsSupplier, customTextureIds, customUniforms, null, null, null), explicitPreFlips, precomputedTransformFutures, "unknown", TextureStage.COMPOSITE_AND_FINAL);
+		this(sources, computes, bufferFlipper, new ProgramBuildContext(renderTargets, noiseTexture, updateNotifier, centerDepthSampler, shadowTargetsSupplier, customTextureIds, customUniforms, null, null, null, null), explicitPreFlips, precomputedTransformFutures, "unknown", TextureStage.COMPOSITE_AND_FINAL);
 	}
 
 	public CompositeRenderer(ProgramSource[] sources, ComputeSource[][] computes, BufferFlipper bufferFlipper, ProgramBuildContext context, ImmutableMap<Integer, Boolean> explicitPreFlips, Map<Integer, CompletableFuture<Map<PatchShaderType, String>>> precomputedTransformFutures, String stageName, TextureStage textureStage) {
@@ -100,6 +102,7 @@ public class CompositeRenderer {
 		this.centerDepthSampler = context.centerDepthSampler();
 		this.renderTargets = context.renderTargets();
 		this.customTextureIds = context.customTextureIds();
+		this.ssboHolder = context.ssboHolder();
         this.customUniforms = context.customUniforms();
 		this.customImages = context.customImages();
 		this.irisCustomTextures = context.irisCustomTextures();
@@ -575,7 +578,7 @@ public class CompositeRenderer {
 
                 customUniforms.mapholderToPass(builder, programs[i]);
 
-				programs[i].setWorkGroupInfo(source.getWorkGroupRelative(), source.getWorkGroups(), null);
+				programs[i].setWorkGroupInfo(source, ssboHolder);
 			}
 		}
 

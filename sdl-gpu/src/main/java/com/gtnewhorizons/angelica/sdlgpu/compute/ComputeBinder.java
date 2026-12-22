@@ -5,6 +5,7 @@ import com.gtnewhorizons.angelica.sdlgpu.device.Device;
 import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
 import com.gtnewhorizons.angelica.sdlgpu.frame.FrameManager;
 import com.gtnewhorizons.angelica.sdlgpu.pipeline.Hashing;
+import com.gtnewhorizons.angelica.sdlgpu.resource.FBOClearTracker;
 import com.gtnewhorizons.angelica.sdlgpu.resource.ResourceManager;
 import com.gtnewhorizons.angelica.sdlgpu.sampler.SamplerBinder;
 import com.gtnewhorizons.angelica.sdlgpu.sampler.StorageBufferBinder;
@@ -48,6 +49,7 @@ public final class ComputeBinder implements ComputeDispatchSink {
     private final ResourceManager resourceManager;
     private final ShaderManager shaderManager;
     private final SamplerBinder samplerBinder;
+    private final FBOClearTracker fboClearTracker;
     private boolean droppedDispatchWarned;
     private ShaderManager.ProgramObject lastUniformProgram;
     private long lastUniformCb;
@@ -71,12 +73,13 @@ public final class ComputeBinder implements ComputeDispatchSink {
         return samplerBinder.getSampler(samplerObject, glTexId);
     }
 
-    public ComputeBinder(Device device, FrameManager frameManager, ResourceManager resourceManager, ShaderManager shaderManager, SamplerBinder samplerBinder) {
+    public ComputeBinder(Device device, FrameManager frameManager, ResourceManager resourceManager, ShaderManager shaderManager, SamplerBinder samplerBinder, FBOClearTracker fboClearTracker) {
         this.device = device;
         this.frameManager = frameManager;
         this.resourceManager = resourceManager;
         this.shaderManager = shaderManager;
         this.samplerBinder = samplerBinder;
+        this.fboClearTracker = fboClearTracker;
     }
 
     public void executeComputeDispatch(ContextState st, int gx, int gy, int gz, long indirectHandle, boolean indirect) {
@@ -106,7 +109,7 @@ public final class ComputeBinder implements ComputeDispatchSink {
         final ShaderManager.ComputeAliasVariant variant = prog != null ? aliasVariant(st, prog) : null;
         if (st.computeBatchPass != 0 && variant == st.computeBatchVariant && canJoinBatch(st, prog)) {
             final ShaderManager.ComputeBindingMap map = variant != null ? variant.bindingMap : prog.computeBindingMap;
-            if (!needsSamplerPromotion(st, prog, map)) {
+            if (!needsSamplerPromotion(st, prog, map) && (!FBOClearTracker.hasPendingClears(st) || !fboClearTracker.hasPendingClear(st, st.computeFlushGlIds, collectComputeTextures(st, prog, map)))) {
                 frameManager.noteComputeBatchJoin();
                 final long pass = st.computeBatchPass;
                 try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -255,6 +258,24 @@ public final class ComputeBinder implements ComputeDispatchSink {
         if (promoted) st.samplerBindGen++;
     }
 
+    private int collectComputeTextures(ContextState st, ShaderManager.ProgramObject prog, ShaderManager.ComputeBindingMap map) {
+        final int[] ids = st.computeFlushGlIds;
+        int n = 0;
+        final int[] samplerSlots = map.samplerGlSlots();
+        for (int i = 0; i < samplerSlots.length; i++) {
+            ids[n++] = st.boundTextures[resolveUnit(prog.samplerTextureUnits, map.samplerNames(), i, samplerSlots[i])];
+        }
+        final int[] roSlots = map.roStorageTextureGlSlots();
+        for (int i = 0; i < roSlots.length; i++) {
+            ids[n++] = st.boundStorageTextureByUnit[resolveUnit(prog.imageTextureUnits, map.roStorageTextureNames(), i, roSlots[i])];
+        }
+        final int[] rwSlots = map.rwStorageTextureGlSlots();
+        for (int i = 0; i < rwSlots.length; i++) {
+            ids[n++] = st.boundStorageTextureByUnit[resolveUnit(prog.imageTextureUnits, map.rwStorageTextureNames(), i, rwSlots[i])];
+        }
+        return n;
+    }
+
     private ShaderManager.ComputeAliasVariant aliasVariant(ContextState st, ShaderManager.ProgramObject prog) {
         if (!device.isVulkan()) return null;
         final ShaderManager.ComputeBindingMap map = prog.computeBindingMap;
@@ -319,6 +340,7 @@ public final class ComputeBinder implements ComputeDispatchSink {
     private long beginComputePass(ContextState st, ShaderManager.ProgramObject prog, ShaderManager.ComputeAliasVariant variant, boolean cycleRwBuffers, boolean bindRoBuffers) {
         final ShaderManager.ComputeBindingMap map = variant != null ? variant.bindingMap : prog.computeBindingMap;
         promoteSamplers(st, prog, map);
+        if (FBOClearTracker.hasPendingClears(st)) fboClearTracker.flushPendingClearsForTextures(st, st.computeFlushGlIds, collectComputeTextures(st, prog, map));
 
         frameManager.endRenderPassIfActive(FrameManager.PASS_END_COMPUTE);
         frameManager.endCopyPassIfActive();
@@ -356,7 +378,9 @@ public final class ComputeBinder implements ComputeDispatchSink {
             frameManager.noteComputePassBegun();
             if (rwTex != null) {
                 for (int i = 0; i < rwTex.limit(); i++) {
-                    resourceManager.markTextureWritten(MemoryAccess.getAddress(rwTex.address(i) + SDL_GPUStorageTextureReadWriteBinding.TEXTURE));
+                    final long handle = MemoryAccess.getAddress(rwTex.address(i) + SDL_GPUStorageTextureReadWriteBinding.TEXTURE);
+                    resourceManager.markTextureWritten(handle);
+                    resourceManager.markTextureContentDefined(handle);
                 }
             }
 
