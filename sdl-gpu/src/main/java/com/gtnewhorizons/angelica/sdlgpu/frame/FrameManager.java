@@ -19,6 +19,7 @@ import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.sdl.SDLError;
@@ -134,6 +135,8 @@ public final class FrameManager {
         public long arenaCopyPass;
         public final UploadArena arena = new UploadArena();
 
+        public final LongOpenHashSet textureWrites = new LongOpenHashSet();
+
         public final LongArrayList pendingTexHandles = new LongArrayList();
         public final IntArrayList pendingTexX = new IntArrayList();
         public final IntArrayList pendingTexY = new IntArrayList();
@@ -234,6 +237,7 @@ public final class FrameManager {
             throw new RuntimeException("Failed to acquire GPU command buffer: " + SDLError.SDL_GetError());
         }
 
+        f.textureWrites.clear();
         f.swapchainUnavailable = false;
         f.presentedThisFrame = false;
 
@@ -735,7 +739,7 @@ public final class FrameManager {
         flushPendingUploadCommandBuffer(frame());
     }
 
-    private boolean submitTracked(FrameState f, long cb) {
+    public boolean submitTracked(FrameState f, long cb) {
         if (!f.wantFenceOnNextSubmit) return Submits.submit(cb);
         f.wantFenceOnNextSubmit = false;
         if (f.lastAcquiredFence != 0) device.fenceReleaser().release(f.lastAcquiredFence);
@@ -858,6 +862,7 @@ public final class FrameManager {
         flushPendingUploadCommandBuffer(f);
         f.copyPass = 0;
         f.commandBuffer = SDL_AcquireGPUCommandBuffer(device.getDevice());
+        f.textureWrites.clear();
         f.renderPass = 0;
         f.currentColorTarget = 0;
         f.currentDepthTarget = 0;

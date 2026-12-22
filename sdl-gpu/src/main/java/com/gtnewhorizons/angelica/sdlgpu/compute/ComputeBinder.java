@@ -159,7 +159,7 @@ public final class ComputeBinder implements ComputeDispatchSink {
         st.computeBatchRwBufCount = bufSlots.length;
         final int[] texSlots = map.rwStorageTextureGlSlots();
         for (int i = 0; i < texSlots.length; i++) {
-            final int unit = resolveUnit(prog.imageTextureUnits, map.rwStorageTextureNames(), i, texSlots[i]);
+            final int unit = imageUnit(prog, map.rwStorageTextureNames(), i, texSlots[i]);
             final long real = resolveStorageTexHandle(st, unit);
             st.computeBatchRwTexs[i] = real != 0 ? real : standInStorageTex(st, map, i, unit, true);
             st.computeBatchRwTexLevels[i] = real != 0 ? st.boundStorageTextureLevel[unit] : 0;
@@ -179,7 +179,7 @@ public final class ComputeBinder implements ComputeDispatchSink {
         final int[] texSlots = map.rwStorageTextureGlSlots();
         if (st.computeBatchRwTexCount != texSlots.length) return false;
         for (int i = 0; i < texSlots.length; i++) {
-            final int unit = resolveUnit(prog.imageTextureUnits, map.rwStorageTextureNames(), i, texSlots[i]);
+            final int unit = imageUnit(prog, map.rwStorageTextureNames(), i, texSlots[i]);
             final long real = resolveStorageTexHandle(st, unit);
             if ((real != 0 ? real : standInStorageTex(st, map, i, unit, true)) != st.computeBatchRwTexs[i]) return false;
             if ((real != 0 ? st.boundStorageTextureLevel[unit] : 0) != st.computeBatchRwTexLevels[i]) return false;
@@ -243,7 +243,7 @@ public final class ComputeBinder implements ComputeDispatchSink {
     }
 
     private static int samplerTexture(ContextState st, ShaderManager.ProgramObject prog, ShaderManager.ComputeBindingMap map, int i) {
-        return st.boundTexture(resolveUnit(prog.samplerTextureUnits, map.samplerNames(), i, map.samplerGlSlots()[i]));
+        return st.boundTextures[samplerUnit(st, prog, map.samplerNames(), i, map.samplerGlSlots()[i])];
     }
 
     private boolean needsSamplerPromotion(ContextState st, ShaderManager.ProgramObject prog, ShaderManager.ComputeBindingMap map) {
@@ -264,15 +264,15 @@ public final class ComputeBinder implements ComputeDispatchSink {
         int n = 0;
         final int[] samplerSlots = map.samplerGlSlots();
         for (int i = 0; i < samplerSlots.length; i++) {
-            ids[n++] = st.boundTextures[resolveUnit(prog.samplerTextureUnits, map.samplerNames(), i, samplerSlots[i])];
+            ids[n++] = samplerTexture(st, prog, map, i);
         }
         final int[] roSlots = map.roStorageTextureGlSlots();
         for (int i = 0; i < roSlots.length; i++) {
-            ids[n++] = st.boundStorageTextureByUnit[resolveUnit(prog.imageTextureUnits, map.roStorageTextureNames(), i, roSlots[i])];
+            ids[n++] = st.boundStorageTextureByUnit[imageUnit(prog, map.roStorageTextureNames(), i, roSlots[i])];
         }
         final int[] rwSlots = map.rwStorageTextureGlSlots();
         for (int i = 0; i < rwSlots.length; i++) {
-            ids[n++] = st.boundStorageTextureByUnit[resolveUnit(prog.imageTextureUnits, map.rwStorageTextureNames(), i, rwSlots[i])];
+            ids[n++] = st.boundStorageTextureByUnit[imageUnit(prog, map.rwStorageTextureNames(), i, rwSlots[i])];
         }
         return n;
     }
@@ -306,10 +306,9 @@ public final class ComputeBinder implements ComputeDispatchSink {
         final int[] imageBySampler = st.computeAliasImageBySampler;
         final int[] formatByImage = st.computeAliasFormatByImage;
         final int[] imageUnits = st.computeAliasImageUnits;
-        if (samplerSlots.length == 0 || imageSlots.length == 0 || samplerSlots.length > imageBySampler.length || imageSlots.length > imageUnits.length) return null;
+        if (samplerSlots.length == 0 || imageSlots.length == 0) return null;
         for (int j = 0; j < imageSlots.length; j++) {
-            final int unit = resolveUnit(prog.imageTextureUnits, map.rwStorageTextureNames(), j, imageSlots[j]);
-            imageUnits[j] = unit >= 0 && unit < ContextState.MAX_IMAGE_UNITS ? unit : -1;
+            imageUnits[j] = imageUnit(prog, map.rwStorageTextureNames(), j, imageSlots[j]);
             formatByImage[j] = 0;
         }
         boolean any = false;
@@ -319,7 +318,7 @@ public final class ComputeBinder implements ComputeDispatchSink {
             if (texGlId == 0) continue;
             for (int j = 0; j < imageSlots.length; j++) {
                 final int unit = imageUnits[j];
-                if (unit < 0 || st.boundStorageTextureByUnit[unit] != texGlId) continue;
+                if (st.boundStorageTextureByUnit[unit] != texGlId) continue;
                 final ResourceManager.TextureMeta meta = resourceManager.getTextureMeta(texGlId);
                 if (meta == null) {
                     st.computeAliasMap = null;
@@ -451,12 +450,22 @@ public final class ComputeBinder implements ComputeDispatchSink {
         return resourceManager.getOrCreateComputeStandInTexture(glFormat, targets[i], readWrite);
     }
 
-    private static int resolveUnit(Object2IntOpenHashMap<String> unitsByName, String[] names, int i, int fallback) {
+    private static int samplerUnit(ContextState st, ShaderManager.ProgramObject prog, String[] names, int i, int binding) {
+        return resolveUnit(prog.samplerTextureUnits, names, i, binding, st.boundTextures.length);
+    }
+
+    private static int imageUnit(ShaderManager.ProgramObject prog, String[] names, int i, int binding) {
+        return resolveUnit(prog.imageTextureUnits, names, i, binding, ContextState.MAX_IMAGE_UNITS);
+    }
+
+    /** Compiler bindings are numbered across all resources, so an unassigned one may lie past the last unit; it then reads GL's initial unit 0. */
+    private static int resolveUnit(Object2IntOpenHashMap<String> unitsByName, String[] names, int i, int binding, int unitCount) {
+        int unit = binding;
         if (names != null && i < names.length) {
             final String name = names[i];
-            if (name != null && unitsByName.containsKey(name)) return unitsByName.getInt(name);
+            if (name != null && unitsByName.containsKey(name)) unit = unitsByName.getInt(name);
         }
-        return fallback;
+        return unit >= 0 && unit < unitCount ? unit : 0;
     }
 
     private long resolveStorageBufHandle(ContextState st, int slot) {
@@ -469,7 +478,7 @@ public final class ComputeBinder implements ComputeDispatchSink {
         final int[] units = map.rwStorageTextureGlSlots();
         final SDL_GPUStorageTextureReadWriteBinding.Buffer buf = SDL_GPUStorageTextureReadWriteBinding.calloc(units.length, stack);
         for (int i = 0; i < units.length; i++) {
-            final int unit = resolveUnit(prog.imageTextureUnits, map.rwStorageTextureNames(), i, units[i]);
+            final int unit = imageUnit(prog, map.rwStorageTextureNames(), i, units[i]);
             long handle = resolveStorageTexHandle(st, unit);
             int level = st.boundStorageTextureLevel[unit];
             if (handle == 0) {
@@ -504,7 +513,7 @@ public final class ComputeBinder implements ComputeDispatchSink {
         if (units.length == 0) return true;
         final SDL_GPUTextureSamplerBinding.Buffer buf = SDL_GPUTextureSamplerBinding.calloc(units.length, stack);
         for (int i = 0; i < units.length; i++) {
-            final int unit = resolveUnit(prog.samplerTextureUnits, names, i, units[i]);
+            final int unit = samplerUnit(st, prog, names, i, units[i]);
             final int texGlId = st.boundTextures[unit];
             long texHandle = texGlId != 0 ? resourceManager.getTextureHandle(texGlId) : 0;
             if (texHandle == 0) {
@@ -531,7 +540,7 @@ public final class ComputeBinder implements ComputeDispatchSink {
         if (units.length == 0) return true;
         final PointerBuffer ptrs = stack.mallocPointer(units.length);
         for (int i = 0; i < units.length; i++) {
-            final int unit = resolveUnit(prog.imageTextureUnits, map.roStorageTextureNames(), i, units[i]);
+            final int unit = imageUnit(prog, map.roStorageTextureNames(), i, units[i]);
             long handle = resolveStorageTexHandle(st, unit);
             if (handle == 0) {
                 handle = standInStorageTex(st, map, i, unit, false);

@@ -25,8 +25,11 @@ import com.gtnewhorizons.angelica.sdlgpu.frame.FenceTracker;
 import com.gtnewhorizons.angelica.sdlgpu.resource.FormatMap;
 import com.gtnewhorizons.angelica.sdlgpu.resource.ReadbackShadows;
 import com.gtnewhorizons.angelica.sdlgpu.resource.SdlReflect;
+import com.gtnewhorizons.angelica.sdlgpu.resource.TransferThread;
 import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -2182,11 +2185,8 @@ class GlsmSdlReadbackTest {
 
         final ByteBuffer head = BufferUtils.createByteBuffer(quarter);
         for (int i = 0; i < quarter; i++) head.put(i, (byte) (0xC0 + i));
-        final int src2 = GLSMBuffers.glGenBuffers();
-        GLSMBuffers.glBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, src2);
-        GLSMBuffers.glBufferData(GL43.GL_SHADER_STORAGE_BUFFER, head, GL15.GL_DYNAMIC_DRAW);
-        GLSMBuffers.glBindBuffer(GL31.GL_COPY_READ_BUFFER, src2);
-        GLSMBuffers.glCopyBufferSubData(GL31.GL_COPY_READ_BUFFER, GL31.GL_COPY_WRITE_BUFFER, 0, 0, quarter);
+        final int src2 = copyIntoWriteBuffer(head);
+        assertEquals(quarter, shadowCapacity(copy.dst()), "the first download may still be running, so the second needs its own buffer");
 
         final ByteBuffer read = BufferUtils.createByteBuffer(COPY_BYTES);
         GLSMBuffers.glGetBufferSubData(GL31.GL_COPY_WRITE_BUFFER, 0, read);
@@ -2198,6 +2198,81 @@ class GlsmSdlReadbackTest {
         GLSMBuffers.glDeleteBuffers(src2);
         GLSMBuffers.glDeleteBuffers(copy.src());
         GLSMBuffers.glDeleteBuffers(copy.dst());
+    }
+
+    @Test
+    void streamReadShadowIsReusedOnceItsDownloadFinished() {
+        GlsmSdlHeadlessRig.endFrame();
+        final StreamReadCopy copy = streamReadCopy(false);
+        GLSMBuffers.glBufferSubData(GL31.GL_COPY_WRITE_BUFFER, 0, copy.data());
+        GlsmSdlHeadlessRig.beginFrame();
+        GlsmSdlHeadlessRig.endFrame();
+        BackendManager.RENDER_BACKEND.finish();
+        final int src2 = copyIntoWriteBuffer(BufferUtils.createByteBuffer(COPY_BYTES / 4));
+        assertEquals(COPY_BYTES, shadowCapacity(copy.dst()), "an idle transfer buffer that is large enough is kept");
+        GLSMBuffers.glDeleteBuffers(src2);
+        GLSMBuffers.glDeleteBuffers(copy.src());
+        GLSMBuffers.glDeleteBuffers(copy.dst());
+    }
+
+    @Test
+    void aFenceSurvivesAFrameThatEndsWithMipmapGeneration() {
+        final int texture = GlsmSdlHeadlessRig.createSolidMipTexture(4, 1, GlsmSdlHeadlessRig.RED);
+        GlsmSdlHeadlessRig.uploadSolidLevel(0, 4, GlsmSdlHeadlessRig.BLUE);
+        final FenceTracker tracker = Reflect.get(BackendManager.RENDER_BACKEND, "fenceTracker");
+        final long sync = tracker.fenceSync();
+        try {
+            GlsmSdlHeadlessRig.endFrame();
+            GlsmSdlHeadlessRig.beginFrame();
+            final Long2LongOpenHashMap fences = Reflect.get(tracker, "fenceMap");
+            assertNotEquals(0L, fences.get(sync), "a sync with no fence reads as signaled while its commands still run");
+        } finally {
+            tracker.deleteSync(sync);
+            GLSMTextures.glDeleteTextures(texture);
+        }
+    }
+
+    @Test
+    void anUploadAfterADrawThatWritesTheImageIsNotOverwritten() throws InterruptedException {
+        final TransferThread installed = GlsmSdlHeadlessRig.installTransferThread();
+        final int image = greenTexture(2);
+        final int graphics = GlTestSupport.program(GlsmSdlHeadlessRig.FULLSCREEN_VERTEX, WHITE_FRAG);
+        final int twin = computeProgram(REPLAY_ADD);
+        final int sum = ssbo(2, 1);
+        final int add = ssbo(3, 10);
+        try {
+            replayInto(graphics, twin, image);
+            for (int frame = 0; frame < 2; frame++) {
+                GlsmSdlHeadlessRig.endFrame();
+                GlsmSdlHeadlessRig.beginFrame();
+                GlsmSdlHeadlessRig.bindTarget();
+                GLSMPrograms.glUseProgram(graphics);
+                GLSMDraws.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
+                GLSMPrograms.glUseProgram(0);
+            }
+            GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, image);
+            final ByteBuffer texels = BufferUtils.createByteBuffer(8);
+            for (int i = 0; i < 2; i++) GlsmSdlHeadlessRig.putArgb(texels, i, GlsmSdlHeadlessRig.BLUE);
+            GLSMTextures.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, 2, 1, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, texels);
+            assertEquals(hexTexels(new int[] { GlsmSdlHeadlessRig.BLUE, GlsmSdlHeadlessRig.BLUE }), hexTexels(GlsmSdlHeadlessRig.readTextureLevel(image, 0)), "the upload comes after the draw's image write");
+        } finally {
+            BackendManager.RENDER_BACKEND.setVertexWriteReplay(graphics, null);
+            GLSMFramebuffer.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
+            deleteSsbos(sum, add);
+            GLSMTextures.glDeleteTextures(image);
+            GLSMPrograms.glDeleteProgram(twin);
+            GLSMPrograms.glDeleteProgram(graphics);
+            GlsmSdlHeadlessRig.removeTransferThread(installed);
+        }
+    }
+
+    private static int copyIntoWriteBuffer(ByteBuffer data) {
+        final int src = GLSMBuffers.glGenBuffers();
+        GLSMBuffers.glBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, src);
+        GLSMBuffers.glBufferData(GL43.GL_SHADER_STORAGE_BUFFER, data, GL15.GL_DYNAMIC_DRAW);
+        GLSMBuffers.glBindBuffer(GL31.GL_COPY_READ_BUFFER, src);
+        GLSMBuffers.glCopyBufferSubData(GL31.GL_COPY_READ_BUFFER, GL31.GL_COPY_WRITE_BUFFER, 0, 0, data.remaining());
+        return src;
     }
 
     private static StreamReadCopy streamReadCopy(boolean dstBoundAsSsbo) {
@@ -2215,6 +2290,11 @@ class GlsmSdlReadbackTest {
         if (dstBoundAsSsbo) GLSMBuffers.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 3, dst);
         GLSMBuffers.glCopyBufferSubData(GL31.GL_COPY_READ_BUFFER, GL31.GL_COPY_WRITE_BUFFER, 0, 0, COPY_BYTES);
         return new StreamReadCopy(src, dst, data);
+    }
+
+    private static int shadowCapacity(int glId) {
+        final Int2ObjectOpenHashMap<Long2ObjectOpenHashMap<?>> shadows = Reflect.get(Reflect.get(BackendManager.RENDER_BACKEND, "readbackShadows"), "byBuffer");
+        return Reflect.<Integer>get(shadows.get(glId).get(0L), "capacity");
     }
 
     private static boolean hasShadow(int glId) {

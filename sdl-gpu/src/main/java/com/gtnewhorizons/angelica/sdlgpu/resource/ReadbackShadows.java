@@ -67,10 +67,7 @@ public final class ReadbackShadows {
         if (glId == 0) return;
         final Long2ObjectOpenHashMap<Slot> slots = byBuffer.get(glId);
         if (slots == null) return;
-        for (Slot slot : slots.values()) {
-            slot.valid = false;
-            dropSync(slot);
-        }
+        for (Slot slot : slots.values()) slot.valid = false;
     }
 
     public boolean serve(int glId, long offset, ByteBuffer out, int len) {
@@ -115,7 +112,8 @@ public final class ReadbackShadows {
     private Slot ensureSlot(int glId, long offset, int size) {
         Long2ObjectOpenHashMap<Slot> slots = byBuffer.get(glId);
         Slot slot = slots != null ? slots.get(offset) : null;
-        if (slot != null && slot.capacity >= size) return slot;
+        // SDL does not order two downloads into one transfer buffer, so a slot is reusable only once its last one finished.
+        if (slot != null && slot.capacity >= size && (slot.sync == 0 || fenceTracker.isFenceSignaled(slot.sync))) return slot;
 
         if (slot == null) {
             if (slots == null) {

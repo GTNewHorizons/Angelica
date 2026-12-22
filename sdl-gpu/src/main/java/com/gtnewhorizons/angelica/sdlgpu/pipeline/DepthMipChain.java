@@ -107,6 +107,7 @@ public final class DepthMipChain {
                 dst.mip_level(level);
                 SDL_CopyGPUTextureToTexture(cp, src, dst, dstW, dstH, 1, false);
             }
+            resourceManager.markTextureWritten(texture);
         } finally {
             Tracy.endZone();
         }

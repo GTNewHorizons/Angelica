@@ -618,6 +618,15 @@ public final class ShaderManager {
             return "compute shader writes " + refl.numReadwriteStorageBuffers() + " storage buffers but SDL_GPU binds at most "
                 + ContextState.MAX_COMPUTE_WRITE_BUFFERS;
         }
+        if (refl.numReadonlyStorageTextures() > ContextState.MAX_IMAGE_UNITS) {
+            return "compute shader reads " + refl.numReadonlyStorageTextures() + " readonly storage images but SDL_GPU binds at most " + ContextState.MAX_IMAGE_UNITS;
+        }
+        if (refl.numReadwriteStorageTextures() > ContextState.MAX_IMAGE_UNITS) {
+            return "compute shader writes " + refl.numReadwriteStorageTextures() + " storage images but SDL_GPU binds at most " + ContextState.MAX_IMAGE_UNITS;
+        }
+        if (refl.counts().numSamplers() > ContextState.MAX_SAMPLERS) {
+            return "compute shader samples " + refl.counts().numSamplers() + " textures but SDL_GPU binds at most " + ContextState.MAX_SAMPLERS;
+        }
         return null;
     }
 
@@ -640,15 +649,14 @@ public final class ShaderManager {
         prog.compute.spirv = copyBuffer(cs.spirv);
         prog.computeBindingMap = remapSpirvForComputeSDLGPU(prog.compute.spirv);
         final StageReflection refl = cs.reflection != StageReflection.EMPTY ? cs.reflection : reflectStage(prog.compute.spirv, ShaderType.COMPUTE);
-        if (!validateComputeBindingMap(prog.computeBindingMap, program, refl.bufferTextureNames())) {
-            prog.linked = false;
-            prog.infoLog = "Compute shader has out-of-range layout(binding=N); see prior log for details";
-            return;
-        }
-
         final String computeOverBudget = computeSlotBudgetError(refl);
         if (computeOverBudget != null) {
             rejectLink(program, prog, computeOverBudget);
+            return;
+        }
+        if (!validateComputeBindingMap(prog.computeBindingMap, program, refl.bufferTextureNames())) {
+            prog.linked = false;
+            prog.infoLog = "Compute shader has out-of-range layout(binding=N); see prior log for details";
             return;
         }
 
@@ -1346,13 +1354,8 @@ public final class ShaderManager {
     }
 
     private static boolean validateComputeBindingMap(ComputeBindingMap map, int program, List<String> bufferTextures) {
-        final int maxSampler = 32;
-        final int maxImage = ContextState.MAX_IMAGE_UNITS;
         final int maxIndexed = ContextState.MAX_INDEXED_BUFFERS;
-        return checkSlots(map.samplerGlSlots(), maxSampler, "sampler", program)
-            && checkSlots(map.roStorageTextureGlSlots(), maxImage, "readonly storage image", program)
-            && checkSlots(map.rwStorageTextureGlSlots(), maxImage, "readwrite storage image", program)
-            && checkRoSsboSlots(map.roSsboGlSlots(), maxIndexed, bufferTextures, program)
+        return checkRoSsboSlots(map.roSsboGlSlots(), maxIndexed, bufferTextures, program)
             && checkSlots(map.rwSsboGlSlots(), maxIndexed, "readwrite SSBO", program)
             && checkSlots(map.uboGlSlots(), maxIndexed, "UBO", program);
     }

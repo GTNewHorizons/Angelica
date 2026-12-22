@@ -15,7 +15,10 @@ import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
 import com.gtnewhorizons.angelica.glsm.texture.TextureInfo;
 import com.gtnewhorizons.angelica.sdlgpu.SDLGPUGate;
 import com.gtnewhorizons.angelica.sdlgpu.device.Device;
+import com.gtnewhorizons.angelica.sdlgpu.resource.TransferThread;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -28,9 +31,11 @@ import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL21;
 import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.GL43;
 import org.lwjgl.sdl.SDLGPU;
 import org.lwjgl.sdl.SDLProperties;
 import org.lwjgl.system.MemoryUtil;
@@ -38,6 +43,8 @@ import org.opentest4j.AssertionFailedError;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.IntBuffer;
+import java.util.Arrays;
 import java.util.function.IntUnaryOperator;
 import java.util.stream.Stream;
 
@@ -74,8 +81,21 @@ class GlsmSdlMipAttachmentTest {
         }
         """;
 
+    private static TransferThread installed;
+
     private int program;
     private int vao;
+
+    @BeforeAll
+    static void installTransferThread() {
+        installed = GlsmSdlHeadlessRig.installTransferThread();
+    }
+
+    @AfterAll
+    static void removeTransferThread() throws InterruptedException {
+        GlsmSdlHeadlessRig.removeTransferThread(installed);
+        installed = null;
+    }
 
     private static void setClearColor(int argb) {
         GLSMBlend.glClearColor(((argb >> 16) & 0xFF) / 255.0f, ((argb >> 8) & 0xFF) / 255.0f, (argb & 0xFF) / 255.0f, ((argb >>> 24) & 0xFF) / 255.0f);
@@ -250,6 +270,109 @@ class GlsmSdlMipAttachmentTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void anEmptyTextureFilledLaterGetsMipmaps(boolean nextFrame) {
+        final int size = 512;
+        final int texture = GLSMTextures.glGenTextures();
+        try {
+            GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
+            GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, texture);
+            GLSMTextures.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR_MIPMAP_LINEAR);
+            GLSMTextures.glTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_GENERATE_MIPMAP, GL11.GL_TRUE);
+            GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, size, size, 0, GL12.GL_BGRA, GL12.GL_UNSIGNED_INT_8_8_8_8_REV, (IntBuffer) null);
+            if (nextFrame) {
+                GlsmSdlHeadlessRig.endFrame();
+                GlsmSdlHeadlessRig.beginFrame();
+            }
+            final IntBuffer texels = BufferUtils.createIntBuffer(size * size);
+            texels.put(quadrants(size)).flip();
+            GLSMTextures.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, size, size, GL12.GL_BGRA, GL12.GL_UNSIGNED_INT_8_8_8_8_REV, texels);
+            for (int level = 0; level <= 2; level++) assertArrayEquals(quadrants(size >> level), readTextureLevel(texture, level), "level " + level);
+        } finally {
+            GLSMTextures.glDeleteTextures(texture);
+        }
+    }
+
+    enum FrameWrite { ADD_LEVEL, GENERATE_MIPMAP, COPY_TEX_SUB_IMAGE, COPY_IMAGE_SUB_DATA, CLEAR_TEX_IMAGE, COMPUTE_IMAGE_STORE }
+
+    @ParameterizedTest
+    @EnumSource(FrameWrite.class)
+    void anUploadAfterAFrameWriteIsNotOverwritten(FrameWrite write) {
+        final int size = 64;
+        final int source = createSolidMipTexture(size, 0, CLEAR);
+        final int texture = createSolidMipTexture(size, 0, RED);
+        int fbo = 0;
+        try {
+            if (write == FrameWrite.COPY_TEX_SUB_IMAGE) fbo = GlsmSdlHeadlessRig.fboWithColor(source, 0);
+            if (write == FrameWrite.COMPUTE_IMAGE_STORE) {
+                program = GlTestSupport.link(GlTestSupport.compile(GL43.GL_COMPUTE_SHADER, """
+                    #version 430 core
+                    layout(local_size_x = 1, local_size_y = 1) in;
+                    layout(rgba8, binding = 0) writeonly uniform image2D target;
+                    void main() {
+                        imageStore(target, ivec2(gl_GlobalInvocationID.xy), vec4(0x20, 0x40, 0x80, 0xFF) / 255.0);
+                    }
+                    """));
+                GLSMTextures.glBindImageTexture(0, texture, 0, false, 0, GL15.GL_WRITE_ONLY, GL11.GL_RGBA8);
+            }
+            GlsmSdlHeadlessRig.endFrame();
+            GlsmSdlHeadlessRig.beginFrame();
+
+            final int written = switch (write) {
+                case ADD_LEVEL -> {
+                    GLSMTextures.glTexParameteri(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_MAX_LEVEL, 1);
+                    GlsmSdlHeadlessRig.uploadSolidLevel(1, size / 2, RED);
+                    yield RED;
+                }
+                case GENERATE_MIPMAP -> {
+                    GLSMTextures.glTexParameteri(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_MAX_LEVEL, 1);
+                    GLSMTextures.glGenerateMipmap(GL11.GL_TEXTURE_2D);
+                    yield RED;
+                }
+                case COPY_TEX_SUB_IMAGE -> {
+                    GLSMTextures.glCopyTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, 0, 0, size, size);
+                    yield CLEAR;
+                }
+                case COPY_IMAGE_SUB_DATA -> {
+                    GLSMTextures.glCopyImageSubData(source, GL11.GL_TEXTURE_2D, 0, 0, 0, 0, texture, GL11.GL_TEXTURE_2D, 0, 0, 0, 0, size, size, 1);
+                    yield CLEAR;
+                }
+                case CLEAR_TEX_IMAGE -> {
+                    GLSMTextures.glClearTexImage(texture, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, null);
+                    yield 0;
+                }
+                case COMPUTE_IMAGE_STORE -> {
+                    GLSMPrograms.glUseProgram(program);
+                    GLSMPrograms.glDispatchCompute(size, size, 1);
+                    GLSMPrograms.glUseProgram(0);
+                    yield CLEAR;
+                }
+            };
+            final IntBuffer texels = BufferUtils.createIntBuffer(size * size / 2);
+            while (texels.hasRemaining()) texels.put(BASE);
+            texels.flip();
+            GLSMTextures.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, size, size / 2, GL12.GL_BGRA, GL12.GL_UNSIGNED_INT_8_8_8_8_REV, texels);
+
+            final int[] level0 = readTextureLevel(texture, 0);
+            assertUniform(Arrays.copyOfRange(level0, 0, size * size / 2), BASE, "the half uploaded last");
+            assertUniform(Arrays.copyOfRange(level0, size * size / 2, size * size), written, "the half only " + write + " wrote");
+            if (write == FrameWrite.ADD_LEVEL || write == FrameWrite.GENERATE_MIPMAP) assertUniform(readTextureLevel(texture, 1), RED, "level 1 was filled before the upload");
+        } finally {
+            GLSMTextures.glBindImageTexture(0, 0, 0, false, 0, GL15.GL_READ_ONLY, GL11.GL_RGBA8);
+            if (fbo != 0) GLSMFramebuffer.glDeleteFramebuffers(fbo);
+            GLSMTextures.glDeleteTextures(source);
+            GLSMTextures.glDeleteTextures(texture);
+        }
+    }
+
+    private static int[] quadrants(int size) {
+        final int[] colors = {BASE, CLEAR, SLICE_COLORS[0], SLICE_COLORS[2]};
+        final int[] texels = new int[size * size];
+        for (int i = 0; i < texels.length; i++) texels[i] = colors[i / size / (size / 2) * 2 + i % size / (size / 2)];
+        return texels;
+    }
+
     @Test
     void generatedDepthMipChainAveragesEachTexelQuad() {
         final int depth = depthTexture(DEPTH_SIZE, 2);
@@ -274,6 +397,22 @@ class GlsmSdlMipAttachmentTest {
 
         GLSMFramebuffer.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
         GLSMFramebuffer.glDeleteFramebuffers(fbo);
+        GLSMTextures.glDeleteTextures(depth);
+    }
+
+    @Test
+    void aDepthUploadAfterItsMipmapsAreGeneratedIsNotOverwritten() {
+        final int depth = depthTexture(DEPTH_SIZE, 1);
+        GlsmSdlHeadlessRig.endFrame();
+        GlsmSdlHeadlessRig.beginFrame();
+        GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, depth);
+        GLSMTextures.glGenerateMipmap(GL11.GL_TEXTURE_2D);
+        final int half = DEPTH_SIZE / 2;
+        final ByteBuffer texels = BufferUtils.createByteBuffer(half * half * 4).order(ByteOrder.nativeOrder());
+        while (texels.hasRemaining()) texels.putFloat(0.75f);
+        texels.flip();
+        GLSMTextures.glTexSubImage2D(GL11.GL_TEXTURE_2D, 1, 0, 0, half, half, GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, texels);
+        for (float value : readDepthLevel(depth, 1, half)) assertEquals(0.75f, value);
         GLSMTextures.glDeleteTextures(depth);
     }
 

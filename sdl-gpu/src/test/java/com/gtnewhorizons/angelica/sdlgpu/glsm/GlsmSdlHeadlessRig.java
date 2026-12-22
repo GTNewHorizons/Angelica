@@ -23,6 +23,7 @@ import com.gtnewhorizons.angelica.sdlgpu.SdlTestRig;
 import com.gtnewhorizons.angelica.sdlgpu.frame.FrameManager;
 import com.gtnewhorizons.angelica.sdlgpu.pipeline.PipelineCache;
 import com.gtnewhorizons.angelica.sdlgpu.resource.ResourceManager;
+import com.gtnewhorizons.angelica.sdlgpu.resource.TransferThread;
 import it.unimi.dsi.fastutil.ints.Int2IntMap;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
@@ -430,6 +431,24 @@ public final class GlsmSdlHeadlessRig {
         } finally {
             MemoryUtil.memFree(pixels);
         }
+    }
+
+    public static TransferThread installTransferThread() {
+        final Object backend = BackendManager.RENDER_BACKEND;
+        if (Reflect.get(backend, "transferThread") != null) return null;
+        final TransferThread installed = new TransferThread(SDLGPUGate.device(), resourceManager());
+        Reflect.set(backend, "transferThread", installed);
+        resourceManager().setTransferThread(installed);
+        return installed;
+    }
+
+    public static void removeTransferThread(TransferThread installed) throws InterruptedException {
+        if (installed == null) return;
+        endFrame();
+        installed.shutdown();
+        installed.getThread().join();
+        Reflect.set(BackendManager.RENDER_BACKEND, "transferThread", null);
+        resourceManager().setTransferThread(null);
     }
 
     public static int createSolidMipTexture(int size, int maxLevel, int argb) {

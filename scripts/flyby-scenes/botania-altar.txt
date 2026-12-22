@@ -1,0 +1,13 @@
+# Botania Runic Altars drawing the star, spinning cubes and orbiting items.
+# ~ is the flight start; ground-standing level is ~-2. Yaw 0 faces south (+z). Use route static.
+# Items must stay a real rune recipe (earth rune, 5200 mana): otherwise the altar resets manaToGet and mana to 0.
+
+gamerule doMobSpawning false
+
+define ALTAR {mana:4000,manaToGet:5200,Items:[{Slot:0b,id:"Botania:manaResource",Count:1b,Damage:23s},{Slot:1b,id:"Botania:manaResource",Count:1b,Damage:0s},{Slot:2b,id:"minecraft:stone",Count:1b,Damage:0s},{Slot:3b,id:"minecraft:coal_block",Count:1b,Damage:0s},{Slot:4b,id:"minecraft:brown_mushroom",Count:1b,Damage:0s}]}
+
+tile ~-3 ~-2 ~6 Botania:runeAltar ${ALTAR}
+tile ~0 ~-2 ~5 Botania:runeAltar ${ALTAR}
+tile ~3 ~-2 ~6 Botania:runeAltar ${ALTAR}
+tile ~-2 ~-2 ~9 Botania:runeAltar ${ALTAR}
+tile ~2 ~-2 ~9 Botania:runeAltar ${ALTAR}

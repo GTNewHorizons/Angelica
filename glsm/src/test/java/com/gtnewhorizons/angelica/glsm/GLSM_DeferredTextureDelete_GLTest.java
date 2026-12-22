@@ -1,6 +1,8 @@
 package com.gtnewhorizons.angelica.glsm;
 
+import com.gtnewhorizons.angelica.glsm.stacks.RetainedState;
 import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -372,6 +374,63 @@ public class GLSM_DeferredTextureDelete_GLTest {
         } finally {
             GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, 0);
             GLSMTextures.glDeleteTextures(live);
+        }
+    }
+
+    enum Pop { NO_PUSH, BEFORE_THE_FLUSH, AFTER_THE_FLUSH, AFTER_THE_NAME_RETURNS }
+
+    @ParameterizedTest
+    @EnumSource(Pop.class)
+    void aRecycledNameIsReallyBound(Pop pop) {
+        final int depth = GLSMAttribStack.getAttribDepth();
+        final IntArrayList names = new IntArrayList();
+        final int lowerName = mipmappedTexture();
+        final int tex = mipmappedTexture();
+        try {
+            GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, tex);
+            if (pop != Pop.NO_PUSH) GLSMAttribStack.glPushAttrib(GL11.GL_TEXTURE_BIT);
+            GLSMTextures.glDeleteTextures(tex);
+            GLSMTextures.glDeleteTextures(lowerName);
+            if (pop == Pop.BEFORE_THE_FLUSH) GLSMAttribStack.glPopAttrib();
+            names.add(GLSMTextures.glGenTextures());
+            if (pop == Pop.AFTER_THE_FLUSH) GLSMAttribStack.glPopAttrib();
+            while (!names.contains(tex) && names.size() < 4096) names.add(GLSMTextures.glGenTextures());
+            assumeTrue(names.contains(tex), "the driver does not reuse the deleted name");
+            if (pop == Pop.AFTER_THE_NAME_RETURNS) GLSMAttribStack.glPopAttrib();
+
+            GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, tex);
+
+            assertEquals(tex, GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D), "driver binding");
+            assertEquals(tex, cachedBinding(0), "cached binding");
+            assertEquals(GL11.GL_NO_ERROR, GL11.glGetError());
+        } finally {
+            GLSMAttribStack.popStateTo(depth);
+            GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, 0);
+            for (int i = 0; i < names.size(); i++) GLSMTextures.glDeleteTextures(names.getInt(i));
+        }
+    }
+
+    @Test
+    void retainedStateDoesNotRebindADeletedTexture() {
+        final RetainedState retained = new RetainedState();
+        final int tex = mipmappedTexture();
+        int flushed = 0;
+        try {
+            final int depth = GLSMAttribStack.pushState(StateSet.forMask(GL11.GL_TEXTURE_BIT));
+            GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, tex);
+            GLSMAttribStack.retainModifiedState(depth, retained);
+            GLSMAttribStack.popStateTo(depth);
+            GLSMTextures.glDeleteTextures(tex);
+            flushed = GLSMTextures.glGenTextures();
+
+            GLSMAttribStack.applyRetainedState(retained);
+
+            assertEquals(0, cachedBinding(0), "cached binding");
+            assertEquals(0, GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D), "driver binding");
+            assertEquals(GL11.GL_NO_ERROR, GL11.glGetError());
+        } finally {
+            GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, 0);
+            GLSMTextures.glDeleteTextures(flushed);
         }
     }
 

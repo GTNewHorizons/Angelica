@@ -457,7 +457,7 @@ public final class FBOClearTracker {
             final int[] formats = fbo.cachedColorFormats;
             for (int i = 0; i < formats.length; i++) {
                 final int db = fbo.drawBuffers[i];
-                formats[i] = (db >= 0 && db < ContextState.MAX_COLOR_ATTACHMENTS) ? fbo.colorFormats[db] : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+                formats[i] = (db >= 0 && db < ContextState.MAX_COLOR_ATTACHMENTS && fbo.colorTextures[db] != 0) ? fbo.colorFormats[db] : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
             }
             fbo.cachedFormatsDirty = false;
         }

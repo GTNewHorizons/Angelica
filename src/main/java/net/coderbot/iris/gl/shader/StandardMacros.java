@@ -4,6 +4,7 @@ import com.google.common.collect.ImmutableList;
 import com.gtnewhorizons.angelica.Tags;
 import com.gtnewhorizons.angelica.config.AngelicaConfig;
 import cpw.mods.fml.common.Loader;
+import jss.notfine.config.MCPatcherForgeConfig;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.compat.dh.DHCompat;
 import net.coderbot.iris.parsing.BiomeCategories;
@@ -89,6 +90,9 @@ public class StandardMacros {
 			define(standardDefines, "IRIS_VERSION", "11005");
 			define(standardDefines, "IRIS_HAS_TRANSLUCENCY_SORTING");
 			define(standardDefines, "IRIS_PARTICLE_PROPERTIES_SUPPORT");
+			if (AngelicaConfig.enableMCPatcherForgeFeatures && MCPatcherForgeConfig.ConnectedTextures.enabled && MCPatcherForgeConfig.ConnectedTextures.standard) {
+				define(standardDefines, "IRIS_HAS_CONNECTED_TEXTURES");
+			}
 			define(standardDefines, "MAX_COLOR_BUFFERS", String.valueOf(IrisLimits.MAX_COLOR_BUFFERS));
 		}
 		for (String macro : RenderSystem.shaderPackMacros()) {

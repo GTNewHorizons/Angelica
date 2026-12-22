@@ -1,0 +1,10 @@
+# First use of the instanced programs: creeper flash, explosion particles, hit tint and death at once.
+# ~ is the flight start; ground-standing level is ~-2. Yaw 0 faces south (+z).
+# Use route static with FLYBY_WARMUP=100 so the blast lands inside the measured window.
+
+gamerule doMobSpawning false
+gamerule mobGriefing false
+difficulty 1
+
+after 160 summon Pig ~2 ~-2 ~8 {PersistenceRequired:1b,Attributes:[{Name:"generic.movementSpeed",Base:0.0d}],ForgeData:{flyby:1b}}
+after 160 summon Creeper ~ ~-2 ~8 {ignited:1,PersistenceRequired:1b,Attributes:[{Name:"generic.movementSpeed",Base:0.0d}],ForgeData:{flyby:1b}}

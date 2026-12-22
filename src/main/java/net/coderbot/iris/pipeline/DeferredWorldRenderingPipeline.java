@@ -151,12 +151,14 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.IntFunction;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 /**
  * Encapsulates the compiled shader program objects for the currently loaded shaderpack.
  */
 public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, RenderTargetStateListener, TesrInstancingPipeline, PendingProgramSelection {
 	private static final Tracy.ZoneId Z_CLIP_VARIANT = Tracy.zoneId("irisClipVariant", Tracy.COLOR_IRIS);
+	private static final Tracy.ZoneId Z_BUILD_DURING_PLAY = Tracy.zoneId("irisProgramBuildDuringPlay", Tracy.COLOR_IRIS);
 
 	private final RenderTargets renderTargets;
 
@@ -213,6 +215,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 	private final Map<Pair<String, InputAvailability>, Map<PatchShaderType, String>> attributeTransforms;
 	private final EnumMap<Instancing, Map<Pair<String, InputAvailability>, Map<PatchShaderType, String>>> instancedAttributeTransforms = new EnumMap<>(Instancing.class);
 	private final boolean[] supportsInstancing = initialInstancingSupport();
+	private boolean constructed;
 	private final Map<Pair<String, InputAvailability>, Map<PatchShaderType, String>> wideLineTransforms = new HashMap<>();
 	private final Map<WideLineKey, WideLineProgram> wideLinePrograms = new HashMap<>();
 	private final boolean packWidensLines;
@@ -726,8 +729,15 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 			this.shadowVoxelizationCompute = createShadowVoxelizationCompute();
 			bindVoxelizationMatrixUniforms();
 
+			_tLast = System.nanoTime();
+			compileInstancedVariants();
+			compileWideLinePrograms();
+			Iris.logger.info("[Load #{}] DWRP phase=variants elapsed_ms={} built={}", Iris.getShaderPackLoadId(), String.format("%.1f", (System.nanoTime() - _tLast) / 1_000_000.0),
+				Stream.concat(instancedVariantPrograms.values().stream(), wideLinePrograms.values().stream()).filter(Objects::nonNull).count());
+
 			// must run after all passes are registered (incl. DH), else uniforms only they use (e.g. dhProjection) are dropped and never update
 			this.customUniforms.optimise();
+			constructed = true;
 		} catch (Throwable failure) {
 			try {
 				destroy();
@@ -1647,9 +1657,26 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 	@Nullable
 	private Program sharedVariant(InstancedVariantKey key, Supplier<Program> build) {
 		if (instancedVariantPrograms.containsKey(key)) return instancedVariantPrograms.get(key);
-		final Program variant = build.get();
+		final Program variant = buildReported(key.sourceName() + key.kind().variantSuffix + (key.clipped() ? "_clipped" : ""), build);
 		instancedVariantPrograms.put(key, variant);
 		return variant;
+	}
+
+	@Nullable
+	private <T> T buildReported(String name, Supplier<T> build) {
+		if (!constructed) return build.get();
+		final long start = System.nanoTime();
+		final T built;
+		if (Tracy.ENABLED) Tracy.beginZone(Z_BUILD_DURING_PLAY);
+		try {
+			built = build.get();
+		} finally {
+			if (Tracy.ENABLED) Tracy.endZone();
+		}
+		if (built != null) {
+			Iris.logger.info("Built shader program {} during play: {} ms", name, String.format("%.1f", (System.nanoTime() - start) / 1_000_000.0));
+		}
+		return built;
 	}
 
 	@Nullable
@@ -1748,8 +1775,9 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 	private WideLineProgram sharedWideLineProgram(ProgramSource source, InputAvailability availability, boolean shadow, boolean clipped) {
 		final WideLineKey key = new WideLineKey(source.getName(), availability, shadow, clipped);
 		if (wideLinePrograms.containsKey(key)) return wideLinePrograms.get(key);
-		final WideLineProgram built = clipped ? buildClippedWideLineProgram(source, availability, shadow)
-			: buildWideLineProgram(source.getName() + "_widelines", wideLineTransforms.get(Pair.of(source.getName(), availability)), availability, shadow);
+		final String name = source.getName() + (clipped ? "_widelines_clipped" : "_widelines");
+		final WideLineProgram built = buildReported(name, () -> clipped ? buildClippedWideLineProgram(source, availability, shadow)
+			: buildWideLineProgram(name, wideLineTransforms.get(Pair.of(source.getName(), availability)), availability, shadow));
 		wideLinePrograms.put(key, built);
 		return built;
 	}
@@ -1838,7 +1866,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 		}
 	}
 
-	public void compileWideLinePrograms() {
+	private void compileWideLinePrograms() {
 		table.match(RenderCondition.LINES, LINE_INPUTS).wideLineProgram(false);
 		final Pass shadowPass = table.match(RenderCondition.SHADOW, SHADOW_INPUTS);
 		if (shadowPass != null) shadowPass.wideLineProgram(false);
@@ -1941,7 +1969,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 		}
 	}
 
-	public void compileInstancedVariants() {
+	private void compileInstancedVariants() {
 		final Set<Pass> visited = new HashSet<>();
 		table.forEach(pass -> {
 			if (pass == null || !visited.add(pass)) return;
