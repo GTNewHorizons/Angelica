@@ -400,26 +400,6 @@ public final class Lwjgl2GLRenderBackend extends RenderBackend {
     }
 
     @Override
-    protected void issueDrawElements(int mode, ByteBuffer indices) {
-        GL11.glDrawElements(mode, indices);
-    }
-
-    @Override
-    protected void issueDrawElements(int mode, IntBuffer indices) {
-        GL11.glDrawElements(mode, indices);
-    }
-
-    @Override
-    protected void issueDrawElements(int mode, ShortBuffer indices) {
-        GL11.glDrawElements(mode, indices);
-    }
-
-    @Override
-    protected void issueDrawElements(int mode, int count, int type, ByteBuffer indices) {
-        GL11.glDrawElements(mode, count, type, indices);
-    }
-
-    @Override
     protected void issueDrawElementsInstanced(int mode, int count, int type, long indices, int primcount) {
         GL31.glDrawElementsInstanced(mode, count, type, indices, primcount);
     }

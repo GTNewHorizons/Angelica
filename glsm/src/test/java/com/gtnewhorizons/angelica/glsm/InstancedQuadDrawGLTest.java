@@ -107,6 +107,10 @@ class InstancedQuadDrawGLTest {
 
     static Stream<Arguments> quadPrimitiveDraws() {
         return Stream.of(
+            draw("X..", "glDrawElements GL_TRIANGLES with client indices", ebo -> {
+                GLSMBuffers.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, 0);
+                GLSMDraws.glDrawElements(GL11.GL_TRIANGLES, ints(4, 5, 6, 4, 6, 7));
+            }),
             draw("X.X", "glDrawElementsBaseVertex GL_QUADS", ebo -> {
                 indices(0, 1, 2, 3, 4, 5, 6, 7);
                 GLSMDraws.glDrawElementsBaseVertex(GL11.GL_QUADS, 8, GL11.GL_UNSIGNED_INT, 0L, DUMMY_VERTS);
