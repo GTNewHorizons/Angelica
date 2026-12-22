@@ -163,7 +163,7 @@ val glsmSdlTest by tasks.registering(Test::class) {
         sourceSets["test"].runtimeClasspath.filter { file ->
             !file.name.startsWith("lwjgl-2.") && !file.name.startsWith("lwjgl_util-") && !file.name.startsWith("lwjgl-platform-")
         }
-    )
+    ).plus(files(rootProject.file("src/main/resources")))
     useJUnitPlatform {
         includeTags(glsmSdlTag)
     }

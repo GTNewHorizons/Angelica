@@ -1073,7 +1073,7 @@ public final class GLSMTextures {
     }
     public static void glClearTexImage(int texture, int level, int format, int type, ByteBuffer data) {
         rejectExitCapture();
-        RENDER_BACKEND.clearTexImage(texture, level, format, type);
+        RENDER_BACKEND.clearTexImage(texture, level, format, type, data);
         if (level == 0) TextureInfoCache.INSTANCE.onContentsChanged(texture);
     }
 

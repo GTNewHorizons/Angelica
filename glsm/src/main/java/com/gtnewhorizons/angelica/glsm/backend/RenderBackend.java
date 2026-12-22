@@ -915,7 +915,7 @@ public abstract class RenderBackend {
 
     public abstract void clearBufferSubData(int target, int internalFormat, long offset, long size, int format, int type, ByteBuffer data);
     public abstract void clearBufferData(int target, int internalformat, int format, int type, ByteBuffer data);
-    public abstract void clearTexImage(int texture, int level, int format, int type);
+    public abstract void clearTexImage(int texture, int level, int format, int type, ByteBuffer data);
 
     public abstract void bindImageTexture(int unit, int texture, int level, boolean layered, int layer, int access, int format);
     public abstract void memoryBarrier(int barriers);

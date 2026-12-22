@@ -686,7 +686,7 @@ public class RenderSystem {
 
     public static void clearTexImage(int texture, int target, int level, int format, int type) {
         GLStateManager.rejectExitCapture();
-        RENDER_BACKEND.clearTexImage(texture, level, format, type);
+        RENDER_BACKEND.clearTexImage(texture, level, format, type, null);
     }
 
     public static int getMaxGlslVersion() {

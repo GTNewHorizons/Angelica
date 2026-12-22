@@ -2037,7 +2037,7 @@ public final class ResourceManager {
         }
     }
 
-    public boolean zeroTextureSlices(long copyPass, long gpuTexture, int w, int h, int d, int level, int bytesPerTexel, boolean layered) {
+    public boolean fillTextureSlices(long copyPass, long gpuTexture, int w, int h, int d, int level, int bytesPerTexel, ByteBuffer texel, boolean layered) {
         final long sliceBytes = (long) w * h * bytesPerTexel;
         if (sliceBytes <= 0 || sliceBytes > Integer.MAX_VALUE) return false;
         final long xfer = acquireTransferBuffer(sliceBytes);
@@ -2048,7 +2048,13 @@ public final class ResourceManager {
                 SDL_UnmapGPUTransferBuffer(device.getDevice(), xfer);
                 return false;
             }
-            MemoryUtil.memSet(MemoryUtil.memAddress(mapped), 0, sliceBytes);
+            final long base = MemoryUtil.memAddress(mapped);
+            if (texel == null) {
+                MemoryUtil.memSet(base, 0, sliceBytes);
+            } else {
+                final long pattern = MemoryUtil.memAddress(texel);
+                for (long at = 0; at < sliceBytes; at += bytesPerTexel) MemoryUtil.memCopy(pattern, base + at, bytesPerTexel);
+            }
             SDL_UnmapGPUTransferBuffer(device.getDevice(), xfer);
 
             flushBatchedUploads(copyPass);

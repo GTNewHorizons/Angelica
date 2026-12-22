@@ -89,6 +89,23 @@ public final class PixelOps {
         return converted;
     }
 
+    public static boolean isZeroTexel(ByteBuffer data, int bytes) {
+        for (int i = 0; i < bytes; i++) {
+            if (data.get(data.position() + i) != 0) return false;
+        }
+        return true;
+    }
+
+    public static boolean takesColor(int sdlFormat, int format) {
+        final TexelLayout layout = PixelPack.layout(sdlFormat);
+        return layout != null && PixelCodec.isColorFormat(format) && PixelCodec.isIntegerFormat(format) == layout.isInteger();
+    }
+
+    public static boolean copiesDepthTexel(int sdlFormat, int format, int type) {
+        return format == GL11.GL_DEPTH_COMPONENT && (sdlFormat == SDL_GPU_TEXTUREFORMAT_D32_FLOAT && type == GL11.GL_FLOAT
+            || sdlFormat == SDL_GPU_TEXTUREFORMAT_D16_UNORM && type == GL11.GL_UNSIGNED_SHORT);
+    }
+
     private static int unpackRowStride(int width, int pixelBytes, ContextState.PixelStoreState ps) {
         return PixelCodec.alignedRowStride(ps.unpackRowLength > 0 ? ps.unpackRowLength : width, pixelBytes, ps.unpackAlignment);
     }

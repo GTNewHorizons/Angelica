@@ -1724,11 +1724,11 @@ public final class Lwjgl2GLRenderBackend extends RenderBackend {
     }
 
     @Override
-    public void clearTexImage(int texture, int level, int format, int type) {
+    public void clearTexImage(int texture, int level, int format, int type, ByteBuffer data) {
         if (caps.OpenGL44) {
-            GL44.glClearTexImage(texture, level, format, type, (ByteBuffer) null);
+            GL44.glClearTexImage(texture, level, format, type, data);
         } else {
-            ARBClearTexture.glClearTexImage(texture, level, format, type, (ByteBuffer) null);
+            ARBClearTexture.glClearTexImage(texture, level, format, type, data);
         }
     }
 

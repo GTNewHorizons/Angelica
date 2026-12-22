@@ -4872,28 +4872,69 @@ public class SDLGPURenderBackend extends RenderBackend {
         }
     }
 
-    @Override public void clearTexImage(int texture, int level, int format, int type) {
+    @Override public void clearTexImage(int texture, int level, int format, int type, ByteBuffer data) {
         final long texHandle = resourceManager.getTextureHandle(texture);
         if (texHandle == 0 || frameManager.getCommandBuffer() == 0) return;
         final ResourceManager.TextureMeta meta = resourceManager.getTextureMeta(texture);
         if (meta == null || level >= meta.levels()) return;
+        final boolean depthStencilIntoColor = data != null && PixelCodec.isDepthStencilFormat(format) && !PixelOps.isDepthFormat(meta.sdlFormat());
+        final int error = depthStencilIntoColor ? GL11.GL_INVALID_OPERATION : PixelCodec.checkFormatAndType(format, type);
+        if (error != PixelCodec.OK) {
+            GLStateManager.recordError(error);
+            return;
+        }
         final int mipW = TextureInfo.mipLevelSize(meta.width(), level);
         final int mipH = TextureInfo.mipLevelSize(meta.height(), level);
         final boolean volume = meta.glTarget() == GL12.GL_TEXTURE_3D;
         final int mipD = volume ? TextureInfo.mipLevelSize(meta.depth(), level) : Math.max(1, meta.depth());
         final int bpp = PixelOps.sdlFormatTexelBytes(meta.sdlFormat());
         if (mipW <= 0 || mipH <= 0 || bpp <= 0) return;
+        ByteBuffer texel = null;
+        if (data != null) {
+            if (PixelOps.isDepthFormat(meta.sdlFormat())) {
+                if (format != PixelCodec.glBaseFormat(meta.glFormat())) {
+                    GLStateManager.recordError(GL11.GL_INVALID_OPERATION);
+                    return;
+                }
+                if (PixelOps.copiesDepthTexel(meta.sdlFormat(), format, type)) {
+                    texel = data;
+                } else if (!PixelOps.isZeroTexel(data, GLTypes.pixelBytes(format, type))) {
+                    throw new UnsupportedOperationException("glClearTexImage of format 0x" + Integer.toHexString(format) + " type 0x" + Integer.toHexString(type) + " into a depth texture is not supported on SDL-GPU");
+                }
+            } else {
+                if (!PixelOps.takesColor(meta.sdlFormat(), format)) {
+                    GLStateManager.recordError(GL11.GL_INVALID_OPERATION);
+                    return;
+                }
+                texel = PixelOps.prepareUploadBuffer(format, type, meta.sdlFormat(), data, 1, 1);
+            }
+        }
+        try {
+            fillLevel(texture, level, texHandle, meta, mipW, mipH, mipD, bpp, texel == null || PixelOps.isZeroTexel(texel, bpp) ? null : texel);
+        } finally {
+            if (texel != null && texel != data) MemoryUtil.memFree(texel);
+        }
+    }
+
+    private void fillLevel(int texture, int level, long texHandle, ResourceManager.TextureMeta meta, int mipW, int mipH, int mipD, int bpp, ByteBuffer texel) {
+        final boolean volume = meta.glTarget() == GL12.GL_TEXTURE_3D;
         fboClearTracker.resolvePendingClearBeforeUpload(s(), texHandle, meta, level, 0, 0, mipW, mipH);
 
-        if (volume && mipD > 1 && PixelOps.isSdlFormatUnsignedInteger(meta.sdlFormat())
-                && image3DClear.clear(texture, mipW, mipH, mipD)) {
+        if (texel == null && volume && mipD > 1 && PixelOps.isSdlFormatUnsignedInteger(meta.sdlFormat())
+                && image3DClear.clear(texture, level, mipW, mipH, mipD)) {
             return;
         }
 
         final long cp = frameManager.ensureCopyPass();
         if (cp == 0) return;
+        if (texel != null) {
+            if (!resourceManager.fillTextureSlices(cp, texHandle, mipW, mipH, mipD, level, bpp, texel, !volume)) {
+                throw new IllegalStateException("glClearTexImage: no transfer buffer for a " + mipW + "x" + mipH + " slice");
+            }
+            return;
+        }
         // A volume-sized staging buffer would allocate and upload each byte (1 GB for Euphoria Patches' floodfill!!)
-        if (mipD > 1 && resourceManager.zeroTextureSlices(cp, texHandle, mipW, mipH, mipD, level, bpp, !volume)) {
+        if (mipD > 1 && resourceManager.fillTextureSlices(cp, texHandle, mipW, mipH, mipD, level, bpp, null, !volume)) {
             return;
         }
         final long totalBytes = (long) mipW * mipH * mipD * bpp;

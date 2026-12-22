@@ -40,9 +40,9 @@ public final class PixelCodec {
     public static final int CH_L_RG = 7;
     private static final int REBASE_IDENTITY = CH_R | (CH_G << 4) | (CH_B << 8) | (CH_A << 12);
 
-    private static final int OK = 0;
-    private static final int INVALID_ENUM = 1;
-    private static final int INVALID_OPERATION = 2;
+    public static final int OK = GL11.GL_NO_ERROR;
+    private static final int INVALID_ENUM = GL11.GL_INVALID_ENUM;
+    private static final int INVALID_OPERATION = GL11.GL_INVALID_OPERATION;
 
     private static final float MAX_RGB9E5 = 65408.0f;
 
@@ -878,7 +878,7 @@ public final class PixelCodec {
         return isBaseType(type) || GLTypes.packedTexelBytes(type) != 0;
     }
 
-    private static int checkFormatAndType(int format, int type) {
+    public static int checkFormatAndType(int format, int type) {
         if (!isKnownFormat(format) || !isKnownType(type)) return INVALID_ENUM;
         if (format == GL30.GL_DEPTH_STENCIL && type != GL30.GL_UNSIGNED_INT_24_8 && type != GL30.GL_FLOAT_32_UNSIGNED_INT_24_8_REV) {
             return INVALID_ENUM;
