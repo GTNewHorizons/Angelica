@@ -36,6 +36,7 @@ import com.gtnewhorizons.angelica.sdlgpu.frame.FrameManager.FrameState;
 import com.gtnewhorizons.angelica.sdlgpu.frame.Presenter;
 import com.gtnewhorizons.retrofuturabootstrap.MainStartOnFirstThread;
 import com.gtnewhorizons.angelica.sdlgpu.pipeline.AttachmentClear;
+import com.gtnewhorizons.angelica.sdlgpu.pipeline.DepthMipChain;
 import com.gtnewhorizons.angelica.sdlgpu.pipeline.DepthStencilReadback;
 import com.gtnewhorizons.angelica.sdlgpu.pipeline.DrawDispatch;
 import com.gtnewhorizons.angelica.sdlgpu.pipeline.FFPTrace;
@@ -189,6 +190,7 @@ public class SDLGPURenderBackend extends RenderBackend {
     private final VertexWriteReplayer vertexWriteReplayer = new VertexWriteReplayer(shaderManager, resourceManager, pipelineApplier, computeBinder, SDLGPURenderBackend::s);
     private final AttachmentClear attachmentClear = new AttachmentClear(frameManager, pipelineStore, fullscreenPass);
     private final DepthStencilReadback depthStencilReadback = new DepthStencilReadback(frameManager, resourceManager, pipelineStore, fullscreenPass, fboClearTracker);
+    private final DepthMipChain depthMipChain = new DepthMipChain(frameManager, resourceManager, pipelineStore, fullscreenPass);
     private final DrawDispatch drawDispatch = new DrawDispatch(device, frameManager, resourceManager, pipelineApplier, this::enqueuePreCopied);
     private final FFPTrace ffpTrace = SystemProperties.FFP_TRACE ? new FFPTrace(resourceManager) : null;
 
@@ -563,6 +565,7 @@ public class SDLGPURenderBackend extends RenderBackend {
         }
         attachmentClear.shutdown();
         depthStencilReadback.shutdown();
+        depthMipChain.shutdown();
         fullscreenPass.shutdown();
         textureOps.shutdown();
         pipelineStore.shutdown();
@@ -4095,6 +4098,16 @@ public class SDLGPURenderBackend extends RenderBackend {
         if (resourceManager.getTextureHandle(texture) == 0 || frameManager.getCommandBuffer() == 0) return;
         ResourceManager.TextureMeta meta = resourceManager.getTextureMeta(texture);
         if (meta == null) return;
+        if (PixelOps.isDepthStencilFormat(meta.sdlFormat())) {
+            GLStateManager.warnOnce("sdl-genmipmap-depth-stencil", "glGenerateMipmap on a depth-stencil texture (GL_INVALID_OPERATION)");
+            return;
+        }
+        final boolean depth = PixelOps.isDepthFormat(meta.sdlFormat());
+        if (depth) {
+            if (meta.glTarget() != GL11.GL_TEXTURE_2D) throw new UnsupportedOperationException("SDL-GPU glGenerateMipmap on a depth texture supports GL_TEXTURE_2D only, got target " + meta.glTarget());
+            if (!frameManager.frame().frameActive) throw new IllegalStateException("SDL-GPU depth mipmap generation needs an active frame");
+            fboClearTracker.materializePendingClearForRead(s(), frameManager.frame(), resourceManager.getTextureHandle(texture));
+        }
         // The texture was created with only the levels GL had defined, so grow it to the chain glGenerateMipmap fills.
         final int wanted = fullMipLevels(texture, meta.width(), meta.height());
         if (wanted > meta.levels()) {
@@ -4103,12 +4116,16 @@ public class SDLGPURenderBackend extends RenderBackend {
             if (meta == null) return;
         }
         if (meta.levels() <= 1) return;
-        // SDL asserts if any pass (render or copy) is active when generating mipmaps.
-        frameManager.endCopyPassIfActive();
-        frameManager.endRenderPassIfActive(FrameManager.PASS_END_COPY);
         frameManager.noteMipGen();
         textureOps.clearPendingMipGen(texture);
         final long texHandle = resourceManager.getTextureHandle(texture);
+        if (depth) {
+            depthMipChain.generate(s(), texHandle, meta);
+            return;
+        }
+        // SDL asserts if any pass (render or copy) is active when generating mipmaps.
+        frameManager.endCopyPassIfActive();
+        frameManager.endRenderPassIfActive(FrameManager.PASS_END_COPY);
         textureOps.generateMipmaps(frameManager.getCommandBuffer(), texHandle, meta);
     }
     @Override public void textureImage2DEXT(int texture, int target, int level, int internalformat, int width, int height, int border, int format, int type, ByteBuffer pixels) {

@@ -30,10 +30,13 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.lwjgl.opengl.EXTTextureFilterAnisotropic;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL14;
+import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL33;
 
 import java.util.Set;
@@ -157,6 +160,16 @@ class PbrSamplerBindingGLTest {
         samplers.update();
         assertFiltering(NORMAL_UNIT, normal, 1, GL11.GL_NEAREST_MIPMAP_LINEAR);
         assertFiltering(SPECULAR_UNIT, specular, 1, GL11.GL_NEAREST_MIPMAP_LINEAR);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false,false", "true,false", "false,true", "true,true"})
+    void hardwareShadowSamplerFiltersMatchShadowTexture(boolean linear, boolean mipped) {
+        final int id = IrisSamplers.hardwareShadowSampler(linear, mipped).getId();
+        final int min = mipped ? (linear ? GL11.GL_LINEAR_MIPMAP_LINEAR : GL11.GL_NEAREST_MIPMAP_LINEAR) : (linear ? GL11.GL_LINEAR : GL11.GL_NEAREST);
+        assertEquals(min, GL33.glGetSamplerParameteri(id, GL11.GL_TEXTURE_MIN_FILTER));
+        assertEquals(linear ? GL11.GL_LINEAR : GL11.GL_NEAREST, GL33.glGetSamplerParameteri(id, GL11.GL_TEXTURE_MAG_FILTER));
+        assertEquals(GL30.GL_COMPARE_REF_TO_TEXTURE, GL33.glGetSamplerParameteri(id, GL14.GL_TEXTURE_COMPARE_MODE));
     }
 
     @Test

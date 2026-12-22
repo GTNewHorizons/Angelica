@@ -48,6 +48,7 @@ public class ShadowRenderTargets {
 	private boolean terrainSnapshotValid;
 	private final boolean[] hardwareFiltered;
 	private final boolean[] linearFiltered;
+	private final boolean[] mipped;
 	private final InternalTextureFormat[] formats;
 	private final IntList buffersToBeCleared;
 
@@ -61,6 +62,7 @@ public class ShadowRenderTargets {
 		flipped = new boolean[size];
 		hardwareFiltered = new boolean[shadowDirectives.getDepthSamplingSettings().size()];
 		linearFiltered = new boolean[shadowDirectives.getDepthSamplingSettings().size()];
+		mipped = new boolean[shadowDirectives.getDepthSamplingSettings().size()];
 		buffersToBeCleared = new IntArrayList();
 
 		this.mainDepth = new DepthTexture(resolution, resolution, DepthBufferFormat.DEPTH);
@@ -72,6 +74,7 @@ public class ShadowRenderTargets {
 		for (int i = 0; i < shadowDirectives.getDepthSamplingSettings().size(); i++) {
 			this.hardwareFiltered[i] = shadowDirectives.getDepthSamplingSettings().get(i).getHardwareFiltering();
 			this.linearFiltered[i] = !shadowDirectives.getDepthSamplingSettings().get(i).getNearest();
+			this.mipped[i] = shadowDirectives.getDepthSamplingSettings().get(i).getMipmap();
 		}
 
 		// NB: Make sure all buffers are cleared so that they don't contain undefined
@@ -385,6 +388,10 @@ public class ShadowRenderTargets {
 
 	public boolean isHardwareFiltered(int i) {
 		return hardwareFiltered[i];
+	}
+
+	public boolean isMipped(int i) {
+		return mipped[i];
 	}
 
 	public boolean isLinearFiltered(int i) {

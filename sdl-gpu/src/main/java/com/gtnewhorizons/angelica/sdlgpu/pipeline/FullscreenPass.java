@@ -179,13 +179,17 @@ public final class FullscreenPass {
     }
 
     static void setViewport(long renderPass, ContextState st, int width, int height, float depth) {
+        setViewport(renderPass, st, width, height, depth, depth);
+    }
+
+    static void setViewport(long renderPass, ContextState st, int width, int height, float minDepth, float maxDepth) {
         final long vpAddr = st.cachedViewport.address();
         MemoryAccess.putFloat(vpAddr + SDL_GPUViewport.X, 0f);
         MemoryAccess.putFloat(vpAddr + SDL_GPUViewport.Y, 0f);
         MemoryAccess.putFloat(vpAddr + SDL_GPUViewport.W, width);
         MemoryAccess.putFloat(vpAddr + SDL_GPUViewport.H, height);
-        MemoryAccess.putFloat(vpAddr + SDL_GPUViewport.MIN_DEPTH, depth);
-        MemoryAccess.putFloat(vpAddr + SDL_GPUViewport.MAX_DEPTH, depth);
+        MemoryAccess.putFloat(vpAddr + SDL_GPUViewport.MIN_DEPTH, minDepth);
+        MemoryAccess.putFloat(vpAddr + SDL_GPUViewport.MAX_DEPTH, maxDepth);
         SDL_SetGPUViewport(renderPass, st.cachedViewport);
     }
 

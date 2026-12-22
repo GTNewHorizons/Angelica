@@ -2579,13 +2579,17 @@ public final class ResourceManager {
     }
 
     public long createScratchTexture(int sdlFormat, int width, int height, int usage) {
+        return createScratchTexture(sdlFormat, width, height, 1, usage);
+    }
+
+    public long createScratchTexture(int sdlFormat, int width, int height, int levels, int usage) {
         final long handle;
         try (var stack = stackPush()) {
             final SDL_GPUTextureCreateInfo ci = SDL_GPUTextureCreateInfo.calloc(stack)
                 .type(SDL_GPU_TEXTURETYPE_2D)
                 .format(sdlFormat)
                 .usage(usage)
-                .width(width).height(height).layer_count_or_depth(1).num_levels(1);
+                .width(width).height(height).layer_count_or_depth(1).num_levels(levels);
             handle = SDL_CreateGPUTexture(device.getDevice(), ci);
         }
         if (handle == 0) {
