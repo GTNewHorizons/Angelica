@@ -166,6 +166,16 @@ public final class ShaderIndex {
         return all;
     }
 
+    static GLSLParser.@Nullable Function_prototypeContext prototype(GLSLParser.External_declarationContext external) {
+        return external.function_definition() != null ? external.function_definition().function_prototype()
+            : external.declaration() != null ? external.declaration().function_prototype() : null;
+    }
+
+    public static GLSLParser.@Nullable Function_prototypeContext mainPrototype(GLSLParser.External_declarationContext external) {
+        final GLSLParser.Function_prototypeContext prototype = prototype(external);
+        return prototype != null && prototype.IDENTIFIER() != null && "main".equals(prototype.IDENTIFIER().getText()) ? prototype : null;
+    }
+
     public static boolean hasStorageQualifier(@Nullable GLSLParser.Type_qualifierContext qualifier, String keyword) {
         if (qualifier == null) return false;
         for (GLSLParser.Single_type_qualifierContext q : qualifier.single_type_qualifier()) {

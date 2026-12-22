@@ -342,9 +342,7 @@ public final class GlslVulkanPreprocess {
 
         Object2IntOpenHashMap<String> prototypes = null;
         for (GLSLParser.External_declarationContext external : root.external_declaration()) {
-            final GLSLParser.Function_definitionContext function = external.function_definition();
-            final GLSLParser.DeclarationContext declaration = function == null ? external.declaration() : null;
-            final GLSLParser.Function_prototypeContext prototype = function != null ? function.function_prototype() : declaration != null ? declaration.function_prototype() : null;
+            final GLSLParser.Function_prototypeContext prototype = ShaderIndex.prototype(external);
             final TerminalNode identifier = prototype == null ? null : prototype.IDENTIFIER();
             if (identifier == null) continue;
             final String name = identifier.getText();

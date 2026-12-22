@@ -1,6 +1,7 @@
 package com.gtnewhorizons.angelica.sdlgpu.glsm;
 
 import com.gtnewhorizons.angelica.glsm.GLSMBlend;
+import com.gtnewhorizons.angelica.glsm.GLSMDepthStencilAlpha;
 import com.gtnewhorizons.angelica.glsm.GLSMDraws;
 import com.gtnewhorizons.angelica.glsm.GLSMEnable;
 import com.gtnewhorizons.angelica.glsm.GLSMFramebuffer;
@@ -185,6 +186,33 @@ class GlsmSdlShaderObjectTest {
         GlsmSdlHeadlessRig.solidQuad(1.0f, 0.0f, 0.0f);
 
         assertCenterGreen("fragment-only program");
+    }
+
+    @Test
+    void depthIsRemappedWhenTheVertexShaderReturnsEarly() {
+        final int vertex = shader(GL20.GL_VERTEX_SHADER, """
+            #version 330 core
+            void main() {
+                vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+                gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+                if (gl_VertexID < 3) return;
+                gl_Position = vec4(0.0);
+            }
+            """);
+        final int program = link(vertex, shader(GL20.GL_FRAGMENT_SHADER, GREEN_FRAGMENT));
+        GLSMDepthStencilAlpha.glClearDepth(0.25);
+        GLSMFramebuffer.glClear(GL11.GL_DEPTH_BUFFER_BIT);
+        GLSMEnable.glEnable(GL11.GL_DEPTH_TEST);
+        GLSMDepthStencilAlpha.glDepthFunc(GL11.GL_GREATER);
+        try {
+            drawFullscreen(program);
+        } finally {
+            GLSMDepthStencilAlpha.glDepthFunc(GL11.GL_LESS);
+            GLSMEnable.glDisable(GL11.GL_DEPTH_TEST);
+            GLSMDepthStencilAlpha.glClearDepth(1.0);
+        }
+
+        assertCenterGreen("depth 0.5 against 0.25");
     }
 
     @Test
