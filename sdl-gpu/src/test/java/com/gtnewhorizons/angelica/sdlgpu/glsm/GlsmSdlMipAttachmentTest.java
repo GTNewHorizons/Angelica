@@ -26,6 +26,7 @@ import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.sdl.SDLGPU;
 import org.lwjgl.sdl.SDLProperties;
@@ -42,6 +43,7 @@ import static com.gtnewhorizons.angelica.sdlgpu.glsm.GlsmSdlHeadlessRig.assertUn
 import static com.gtnewhorizons.angelica.sdlgpu.glsm.GlsmSdlHeadlessRig.createSolidMipTexture;
 import static com.gtnewhorizons.angelica.sdlgpu.glsm.GlsmSdlHeadlessRig.readTextureLevel;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -209,6 +211,38 @@ class GlsmSdlMipAttachmentTest {
             assertUniform(levelTexels(GL12.GL_TEXTURE_3D, texture, 4, 4, 1, 0), BASE, "level 1 slice 0 from the level 0 slice pair 0-1");
             assertUniform(levelTexels(GL12.GL_TEXTURE_3D, texture, 4, 4, 1, 1), CLEAR, "level 1 slice 1 from the level 0 slice pair 2-3");
         } finally {
+            GLSMTextures.glDeleteTextures(texture);
+        }
+    }
+
+    @Test
+    void aRecreatedMipAttachmentKeepsTheSizeOfItsLevel() {
+        final int texture = createSolidMipTexture(4, 2, BASE);
+        final int fbo = GlsmSdlHeadlessRig.fboWithColor(texture, 1);
+        try {
+            GLSMTextures.glBindImageTexture(0, texture, 0, false, 0, GL15.GL_WRITE_ONLY, GL11.GL_RGBA8);
+            assertEquals(2, GlsmSdlHeadlessRig.resourceManager().getFbo(fbo).width);
+            assertEquals(2, GlsmSdlHeadlessRig.resourceManager().getFbo(fbo).height);
+        } finally {
+            GLSMTextures.glBindImageTexture(0, 0, 0, false, 0, GL15.GL_READ_WRITE, GL11.GL_RGBA8);
+            GLSMFramebuffer.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
+            GLSMFramebuffer.glDeleteFramebuffers(fbo);
+            GLSMTextures.glDeleteTextures(texture);
+        }
+    }
+
+    @Test
+    void generatingMipmapsAfterAClearMipsTheClear() {
+        final int texture = slicedTexture(GL11.GL_TEXTURE_2D, 4, 4, 1, 2, slice -> GlsmSdlHeadlessRig.GREEN);
+        final int fbo = GlsmSdlHeadlessRig.fboWithColor(texture, 0);
+        try {
+            setClearColor(RED);
+            GLSMFramebuffer.glClear(GL11.GL_COLOR_BUFFER_BIT);
+            GLSMTextures.glGenerateMipmap(GL11.GL_TEXTURE_2D);
+            assertUniform(readTextureLevel(texture, 1), RED, "level 1 generated after the clear");
+        } finally {
+            GLSMFramebuffer.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
+            GLSMFramebuffer.glDeleteFramebuffers(fbo);
             GLSMTextures.glDeleteTextures(texture);
         }
     }

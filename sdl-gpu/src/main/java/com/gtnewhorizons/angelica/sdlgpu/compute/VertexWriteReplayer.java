@@ -482,6 +482,16 @@ public final class VertexWriteReplayer {
         return pending > 0;
     }
 
+    public boolean pendingCapturesUse(int glId) {
+        if (glId == 0) return false;
+        for (int i = 0; i < pending; i++) {
+            final Capture c = captures.get(i);
+            for (int texture : c.samplerTextures) if (texture == glId) return true;
+            for (int texture : c.imageTextures) if (texture == glId) return true;
+        }
+        return false;
+    }
+
     public void noteIndirectDraw() {
         warnOnce("indirect", "An indirect draw used a program whose vertex shader writes images; those writes are dropped");
     }

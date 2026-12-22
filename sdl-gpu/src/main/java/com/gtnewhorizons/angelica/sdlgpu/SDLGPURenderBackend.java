@@ -335,6 +335,7 @@ public class SDLGPURenderBackend extends RenderBackend {
         frameManager.setRenderPassEndHook(vertexWriteReplayer::flush);
         resourceManager.setTextureReplaceHook(this::flushVertexWritesBeforeTextureChange);
         resourceManager.setTextureReleaseListener(movedSamplerCopies::releaseCopyOf);
+        resourceManager.setTextureHandleMovedListener((oldHandle, newHandle) -> FBOClearTracker.movePendingClears(s(), oldHandle, newHandle));
         frameManager.setPreRenderPassHook(() -> {
             final ContextState st = s();
             pipelineApplier.flushUniformBlocks(st);
@@ -1176,6 +1177,10 @@ public class SDLGPURenderBackend extends RenderBackend {
             wantColor = anyLive;
         }
 
+        if (fbo != null && vertexWriteReplayer.hasPending() && pendingCapturesUseCleared(fbo, wantColor, wantDepth || wantStencil)) {
+            flushVertexWritesBeforeTextureChange();
+        }
+
         if (target.width > 0 && target.height > 0) {
             final int coverage = attachmentClear.coverage(st, target);
             if (coverage == AttachmentClear.EMPTY) return;
@@ -1249,6 +1254,15 @@ public class SDLGPURenderBackend extends RenderBackend {
         if (affectsActivePass) {
             frameManager.endRenderPassIfActive(FrameManager.PASS_END_CLEAR);
         }
+    }
+
+    private boolean pendingCapturesUseCleared(FboState fbo, boolean color, boolean depthStencil) {
+        if (depthStencil && vertexWriteReplayer.pendingCapturesUse(fbo.depthGlId)) return true;
+        if (!color) return false;
+        for (int db : fbo.drawBuffers) {
+            if (db >= 0 && db < ContextState.MAX_COLOR_ATTACHMENTS && vertexWriteReplayer.pendingCapturesUse(fbo.colorGlIds[db])) return true;
+        }
+        return false;
     }
 
     private boolean clearPartial(ContextState st, FboState fbo, AttachmentClear.Target t, boolean color, boolean depth, boolean stencil) {
@@ -1706,6 +1720,7 @@ public class SDLGPURenderBackend extends RenderBackend {
         final long texHandle = resourceManager.getTextureHandle(glId);
         final ResourceManager.TextureMeta meta = resourceManager.getTextureMeta(glId);
         if (texHandle == 0 || meta == null || frameManager.getCommandBuffer() == 0) return;
+        fboClearTracker.resolvePendingClearBeforeUpload(st, texHandle, meta, level, x, y, width, height);
         final long cp = frameManager.ensureCopyPass();
         if (cp == 0) return;
         final ByteBuffer unpacked = PixelOps.applyUnpackPixelStore(pixels, width, height * depth, format, type, st.pixelStore);
@@ -1834,7 +1849,9 @@ public class SDLGPURenderBackend extends RenderBackend {
     @Override public boolean commitTextureStaging(TextureStaging staging) {
         final ResourceManager.TextureStagingRegion region = (ResourceManager.TextureStagingRegion) staging;
         final ContextState st = s();
-        final boolean defer = resourceManager.shouldDeferTextureUpload(st, region.glId());
+        final ResourceManager.TextureMeta meta = resourceManager.getTextureMeta(region.glId());
+        final boolean clearResolved = fboClearTracker.resolvePendingClearBeforeUpload(st, region.texHandle(), meta, region.level(), region.x(), region.y(), region.width(), region.height());
+        final boolean defer = !clearResolved && resourceManager.shouldDeferTextureUpload(st, region.glId());
         if (!defer || !resourceManager.commitTextureStagingDeferred(st, region)) {
             final long cp = frameManager.ensureCopyPass();
             if (cp == 0) {
@@ -1843,7 +1860,6 @@ public class SDLGPURenderBackend extends RenderBackend {
             }
             resourceManager.commitTextureStagingInline(cp, region);
         }
-        final ResourceManager.TextureMeta meta = resourceManager.getTextureMeta(region.glId());
         if (meta != null) textureOps.trackMipUploadForTexture(region.glId(), region.level(), meta.levels());
         return true;
     }
@@ -4151,8 +4167,8 @@ public class SDLGPURenderBackend extends RenderBackend {
         if (depth) {
             if (meta.glTarget() != GL11.GL_TEXTURE_2D) throw new UnsupportedOperationException("SDL-GPU glGenerateMipmap on a depth texture supports GL_TEXTURE_2D only, got target " + meta.glTarget());
             if (!frameManager.frame().frameActive) throw new IllegalStateException("SDL-GPU depth mipmap generation needs an active frame");
-            fboClearTracker.materializePendingClearForRead(s(), frameManager.frame(), resourceManager.getTextureHandle(texture));
         }
+        fboClearTracker.materializePendingClearForRead(s(), frameManager.frame(), resourceManager.getTextureHandle(texture));
         // The texture was created with only the levels GL had defined, so grow it to the chain glGenerateMipmap fills.
         final int wanted = fullMipLevels(texture, meta.width(), meta.height());
         if (wanted > meta.levels()) {
@@ -4704,6 +4720,7 @@ public class SDLGPURenderBackend extends RenderBackend {
         final int mipD = volume ? TextureInfo.mipLevelSize(meta.depth(), level) : Math.max(1, meta.depth());
         final int bpp = PixelOps.sdlFormatTexelBytes(meta.sdlFormat());
         if (mipW <= 0 || mipH <= 0 || bpp <= 0) return;
+        fboClearTracker.resolvePendingClearBeforeUpload(s(), texHandle, meta, level, 0, 0, mipW, mipH);
 
         if (volume && mipD > 1 && PixelOps.isSdlFormatUnsignedInteger(meta.sdlFormat())
                 && image3DClear.clear(texture, mipW, mipH, mipD)) {

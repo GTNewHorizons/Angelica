@@ -339,10 +339,10 @@ public final class ComputeBinder implements ComputeDispatchSink {
 
     private long beginComputePass(ContextState st, ShaderManager.ProgramObject prog, ShaderManager.ComputeAliasVariant variant, boolean cycleRwBuffers, boolean bindRoBuffers) {
         final ShaderManager.ComputeBindingMap map = variant != null ? variant.bindingMap : prog.computeBindingMap;
+        frameManager.endRenderPassIfActive(FrameManager.PASS_END_COMPUTE);
         promoteSamplers(st, prog, map);
         if (FBOClearTracker.hasPendingClears(st)) fboClearTracker.flushPendingClearsForTextures(st, st.computeFlushGlIds, collectComputeTextures(st, prog, map));
 
-        frameManager.endRenderPassIfActive(FrameManager.PASS_END_COMPUTE);
         frameManager.endCopyPassIfActive();
         final long cb = frameManager.getCommandBuffer();
         if (cb == 0) {
