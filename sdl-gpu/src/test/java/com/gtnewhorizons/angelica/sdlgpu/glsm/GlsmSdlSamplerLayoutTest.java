@@ -1,7 +1,9 @@
 package com.gtnewhorizons.angelica.sdlgpu.glsm;
 
+import com.gtnewhorizons.angelica.glsm.GLSMBlend;
 import com.gtnewhorizons.angelica.glsm.GLSMBuffers;
 import com.gtnewhorizons.angelica.glsm.GLSMDraws;
+import com.gtnewhorizons.angelica.glsm.GLSMFramebuffer;
 import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
 import com.gtnewhorizons.angelica.glsm.GLSMVertexInput;
@@ -18,6 +20,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
@@ -92,6 +95,12 @@ class GlsmSdlSamplerLayoutTest {
             if (_vg_invocationBase + int(gl_GlobalInvocationID.x) != 0) return;
             imageStore(img, ivec2(_vg_draw.x / 3, 1), texelFetch(src, ivec2(0), 0));
         }
+        """;
+
+    private static final String WHITE_FRAG = """
+        #version 330 core
+        out vec4 fragColor;
+        void main() { fragColor = vec4(1.0); }
         """;
 
     private final int[] textures = new int[3];
@@ -362,11 +371,7 @@ class GlsmSdlSamplerLayoutTest {
         final int image = textures[0] = texture(PATTERN);
         final int other = textures[1] = texture(OTHER);
         replayProgram = computeProgram(REPLAY);
-        program = GlTestSupport.program(GlsmSdlHeadlessRig.FULLSCREEN_VERTEX, """
-            #version 330 core
-            out vec4 fragColor;
-            void main() { fragColor = vec4(1.0); }
-            """);
+        program = GlTestSupport.program(GlsmSdlHeadlessRig.FULLSCREEN_VERTEX, WHITE_FRAG);
         final int[] sampled = {image};
         BackendManager.RENDER_BACKEND.setVertexWriteReplay(program, new VertexWriteReplaySetup(replayProgram, new String[0], new int[0], new IntSupplier[] {() -> image}, 1,
             new String[] {"src"}, new int[] {-1}, new IntSupplier[] {() -> sampled[0]}, new IntSupplier[] {null}, 0, 0, 0));
@@ -382,6 +387,60 @@ class GlsmSdlSamplerLayoutTest {
 
         final int[] expected = {PATTERN[0], PATTERN[1], PATTERN[0], OTHER[0]};
         assertArrayEquals(expected, GlsmSdlHeadlessRig.readTextureLevel(image, 0), () -> "the second capture samples its own texture: " + Arrays.toString(GlsmSdlHeadlessRig.readTextureLevel(image, 0)));
+    }
+
+    @Test
+    void aClearAfterADrawDoesNotReachItsReplaySampler() {
+        final int[] green = new int[4];
+        Arrays.fill(green, GlsmSdlHeadlessRig.GREEN);
+        final int sampled = textures[0] = texture(green);
+        final int image = textures[1] = texture(BLACK);
+        replayProgram = computeProgram(REPLAY);
+        program = GlTestSupport.program(GlsmSdlHeadlessRig.FULLSCREEN_VERTEX, WHITE_FRAG);
+        BackendManager.RENDER_BACKEND.setVertexWriteReplay(program, new VertexWriteReplaySetup(replayProgram, new String[0], new int[0], new IntSupplier[] {() -> image}, 1,
+            new String[] {"src"}, new int[] {-1}, new IntSupplier[] {() -> sampled}, new IntSupplier[] {null}, 0, 0, 0));
+        vao = GLSMVertexInput.glGenVertexArrays();
+        GlsmSdlHeadlessRig.bindTarget();
+        GLSMPrograms.glUseProgram(program);
+        GLSMVertexInput.glBindVertexArray(vao);
+        GLSMDraws.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
+        GLSMPrograms.glUseProgram(0);
+        final int fbo = GlsmSdlHeadlessRig.fboWithColor(sampled, 0);
+        try {
+            GLSMBlend.glClearColor(1.0f, 0.0f, 0.0f, 1.0f);
+            GLSMFramebuffer.glClear(GL11.GL_COLOR_BUFFER_BIT);
+            GLSMBuffers.glMemoryBarrier(GL42.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
+            assertEquals(Integer.toHexString(GlsmSdlHeadlessRig.GREEN), Integer.toHexString(GlsmSdlHeadlessRig.readTextureLevel(image, 0)[2]), "the replay must sample the texture as it was at the draw");
+        } finally {
+            GLSMFramebuffer.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
+            GLSMFramebuffer.glDeleteFramebuffers(fbo);
+        }
+    }
+
+    @Test
+    void attachingATextureItsReplaySamplesKeepsTheContents() {
+        final int image = textures[0] = texture(BLACK);
+        final int sampled = textures[1] = GlsmSdlHeadlessRig.newNearestTexture();
+        GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL30.GL_R32UI, 1, 1, 0, GL30.GL_RED_INTEGER, GL11.GL_UNSIGNED_INT, BufferUtils.createByteBuffer(4).putInt(0, 5));
+        replayProgram = computeProgram(REPLAY.replace("sampler2D src", "usampler2D src").replace("texelFetch(src, ivec2(0), 0)", "vec4(texelFetch(src, ivec2(0), 0).r == 5u)"));
+        program = GlTestSupport.program(GlsmSdlHeadlessRig.FULLSCREEN_VERTEX, WHITE_FRAG);
+        BackendManager.RENDER_BACKEND.setVertexWriteReplay(program, new VertexWriteReplaySetup(replayProgram, new String[0], new int[0], new IntSupplier[] {() -> image}, 1,
+            new String[] {"src"}, new int[] {-1}, new IntSupplier[] {() -> sampled}, new IntSupplier[] {null}, 0, 0, 0));
+        vao = GLSMVertexInput.glGenVertexArrays();
+        GlsmSdlHeadlessRig.bindTarget();
+        GLSMPrograms.glUseProgram(program);
+        GLSMVertexInput.glBindVertexArray(vao);
+        GLSMDraws.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
+        GLSMPrograms.glUseProgram(0);
+        final int fbo = GlsmSdlHeadlessRig.fboWithColor(sampled, 0);
+        try {
+            final var resources = GlsmSdlHeadlessRig.resourceManager();
+            assertTrue(resources.isTextureContentDefined(resources.getTextureHandle(sampled)), "the first pass on the attached texture must load it");
+            assertEquals(0xFFFFFFFF, GlsmSdlHeadlessRig.readTextureLevel(image, 0)[2], "the replay must sample the uploaded value");
+        } finally {
+            GLSMFramebuffer.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
+            GLSMFramebuffer.glDeleteFramebuffers(fbo);
+        }
     }
 
     private static int texture(int[] argb) {

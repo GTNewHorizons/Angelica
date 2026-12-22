@@ -1,6 +1,7 @@
 package com.gtnewhorizons.angelica.sdlgpu.resource;
 
 import java.util.function.LongConsumer;
+import com.gtnewhorizons.angelica.glsm.texture.TextureInfo;
 import com.gtnewhorizons.angelica.sdlgpu.pipeline.Hashing;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -517,8 +518,8 @@ public final class ResourceManager {
                         if (meta != null) {
                             fbo.colorFormats[i] = meta.sdlFormat();
                             if (i == 0) {
-                                fbo.width = meta.width();
-                                fbo.height = meta.height();
+                                fbo.width = TextureInfo.mipLevelSize(meta.width(), fbo.colorLevels[0]);
+                                fbo.height = TextureInfo.mipLevelSize(meta.height(), fbo.colorLevels[0]);
                             }
                         }
                     }
@@ -624,6 +625,8 @@ public final class ResourceManager {
     }
 
     public long ensureTextureUsage(int glId, int requiredUsage) {
+        final TextureMeta current = getTextureMeta(glId);
+        if (current != null && (current.usage & requiredUsage) != requiredUsage) beforeTextureReplaced();
         final TextureMeta meta;
         final long oldHandle;
         if (fastRead()) {
@@ -660,14 +663,15 @@ public final class ResourceManager {
         }
 
         frameManager.frame().pendingMipGen.remove(glId);
-        releaseTextureDeferred(oldHandle);
-        refreshTextureReferences(glId);
+        textureHandleMoved(glId, oldHandle, newHandle);
         LOG.debug("Recreated texture {} with usage 0x{} -> 0x{} ({}x{})", glId,
             Integer.toHexString(meta.usage), Integer.toHexString(newUsage), meta.width, meta.height);
         return newHandle;
     }
 
     public boolean ensureTextureLevels(int glId, int levels) {
+        final TextureMeta current = getTextureMeta(glId);
+        if (current != null && current.levels < levels) beforeTextureReplaced();
         final TextureMeta meta;
         final long oldHandle;
         if (fastRead()) {
@@ -696,10 +700,22 @@ public final class ResourceManager {
             return false;
         }
 
-        releaseTextureDeferred(oldHandle);
-        refreshTextureReferences(glId);
+        textureHandleMoved(glId, oldHandle, newHandle);
         LOG.debug("Recreated texture {} with levels {} -> {} ({}x{})", glId, meta.levels, levels, meta.width, meta.height);
         return true;
+    }
+
+    private void textureHandleMoved(int glId, long oldHandle, long newHandle) {
+        wLock.lock();
+        try {
+            if (definedContentTextures.remove(oldHandle)) definedContentTextures.add(newHandle);
+        } finally {
+            wLock.unlock();
+        }
+        final TextureHandleMoved listener = textureHandleMovedListener;
+        if (listener != null) listener.moved(oldHandle, newHandle);
+        releaseTextureDeferred(oldHandle);
+        refreshTextureReferences(glId);
     }
 
     public boolean copyAllMips(long srcTex, long dstTex, int glTarget, int width, int height, int depth, int levels) {
@@ -996,6 +1012,16 @@ public final class ResourceManager {
 
     public void setTextureReleaseListener(LongConsumer listener) {
         textureReleaseListener = listener;
+    }
+
+    public interface TextureHandleMoved {
+        void moved(long oldHandle, long newHandle);
+    }
+
+    private TextureHandleMoved textureHandleMovedListener;
+
+    public void setTextureHandleMovedListener(TextureHandleMoved listener) {
+        textureHandleMovedListener = listener;
     }
 
     private void notifyTextureReleased(long handle) {

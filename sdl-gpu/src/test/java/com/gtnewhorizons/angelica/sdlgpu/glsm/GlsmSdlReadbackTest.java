@@ -3,8 +3,10 @@ package com.gtnewhorizons.angelica.sdlgpu.glsm;
 import com.gtnewhorizons.angelica.glsm.GLSMBlend;
 import com.gtnewhorizons.angelica.glsm.GLSMBuffers;
 import com.gtnewhorizons.angelica.glsm.GLSMDraws;
+import com.gtnewhorizons.angelica.glsm.GLSMEnable;
 import com.gtnewhorizons.angelica.glsm.GLSMFramebuffer;
 import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
+import com.gtnewhorizons.angelica.glsm.GLSMRasterizer;
 import com.gtnewhorizons.angelica.glsm.GLSMTextureLifetime;
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
 import com.gtnewhorizons.angelica.glsm.GLSMVertexInput;
@@ -13,6 +15,7 @@ import com.gtnewhorizons.angelica.glsm.backend.BackendManager;
 import com.gtnewhorizons.angelica.glsm.backend.RenderBackend;
 import com.gtnewhorizons.angelica.glsm.backend.VertexWriteReplaySetup;
 import com.gtnewhorizons.angelica.glsm.backend.ScreenCapture;
+import com.gtnewhorizons.angelica.glsm.texture.TextureStaging;
 import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
 import com.gtnewhorizons.angelica.sdlgpu.SdlTestRig;
 import com.gtnewhorizons.angelica.sdlgpu.frame.FenceTracker;
@@ -448,7 +451,7 @@ class GlsmSdlReadbackTest {
         }
     }
 
-    private enum PendingClearReader { STORE, COMPUTE_SAMPLE, FRAGMENT_IMAGE_LOAD }
+    private enum PendingClearReader { STORE, STORE_AFTER_PROMOTION, COMPUTE_SAMPLE, FRAGMENT_IMAGE_LOAD }
 
     private static final String STORE_BLUE = """
         #version 430 core
@@ -489,26 +492,24 @@ class GlsmSdlReadbackTest {
     void aPendingClearIsResolvedBeforeTheNextReaderOfItsTexture(PendingClearReader reader) {
         final int out = reader == PendingClearReader.COMPUTE_SAMPLE ? GlsmSdlHeadlessRig.newNearestTexture() : 0;
         if (out != 0) GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, 1, 1, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, BufferUtils.createByteBuffer(4));
-        final int target = GlsmSdlHeadlessRig.newNearestTexture();
-        final ByteBuffer green = BufferUtils.createByteBuffer(16);
-        for (int i = 0; i < 4; i++) GlsmSdlHeadlessRig.putArgb(green, i, GlsmSdlHeadlessRig.GREEN);
-        GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, 4, 1, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, green);
-        // Bind images before the clear: the storage-usage promotion recreates the texture, and pending clears are keyed by handle.
+        final int target = greenTexture(4);
         switch (reader) {
             case STORE -> GLSMTextures.glBindImageTexture(0, target, 0, false, 0, GL15.GL_WRITE_ONLY, GL11.GL_RGBA8);
             case COMPUTE_SAMPLE -> GLSMTextures.glBindImageTexture(1, out, 0, false, 0, GL15.GL_WRITE_ONLY, GL11.GL_RGBA8);
             case FRAGMENT_IMAGE_LOAD -> GLSMTextures.glBindImageTexture(0, target, 0, false, 0, GL15.GL_READ_ONLY, GL11.GL_RGBA8);
+            case STORE_AFTER_PROMOTION -> {}
         }
         final int fbo = GlsmSdlHeadlessRig.fboWithColor(target, 0);
         GLSMBlend.glClearColor(1.0f, 0.0f, 0.0f, 1.0f);
         GLSMFramebuffer.glClear(GL11.GL_COLOR_BUFFER_BIT);
         assertTrue(SdlTestRig.contextState().pendingColorTextures.contains(GlsmSdlHeadlessRig.resourceManager().getTextureHandle(target)), "the clear must be deferred for this to test its resolution");
+        if (reader == PendingClearReader.STORE_AFTER_PROMOTION) GLSMTextures.glBindImageTexture(0, target, 0, false, 0, GL15.GL_WRITE_ONLY, GL11.GL_RGBA8);
 
         int program = 0;
         int vao = 0;
         try {
             switch (reader) {
-                case STORE -> {
+                case STORE, STORE_AFTER_PROMOTION -> {
                     program = computeProgram(STORE_BLUE);
                     GLSMPrograms.glUseProgram(program);
                     GLSMPrograms.glDispatchCompute(1, 1, 1);
@@ -553,6 +554,29 @@ class GlsmSdlReadbackTest {
     }
 
     @Test
+    void aPromotedTextureKeepsItsContents() {
+        final int g = GlsmSdlHeadlessRig.GREEN;
+        final int r = GlsmSdlHeadlessRig.RED;
+        final int texture = greenTexture(4);
+        GLSMTextures.glBindImageTexture(0, texture, 0, false, 0, GL15.GL_WRITE_ONLY, GL11.GL_RGBA8);
+        final int fbo = GlsmSdlHeadlessRig.fboWithColor(texture, 0);
+        try {
+            GLSMRasterizer.glViewport(0, 0, 4, 1);
+            GLSMBlend.glClearColor(0.0f, 0.0f, 1.0f, 1.0f);
+            GLSMEnable.glEnable(GL11.GL_SCISSOR_TEST);
+            GLSMRasterizer.glScissor(0, 0, 2, 1);
+            GlsmSdlHeadlessRig.solidQuad(1.0f, 0.0f, 0.0f);
+            assertEquals(hexTexels(new int[] { r, r, g, g }), hexTexels(GlsmSdlHeadlessRig.readTextureLevel(texture, 0)), "the first draw after the promotion must load the uploaded texels");
+        } finally {
+            GLSMEnable.glDisable(GL11.GL_SCISSOR_TEST);
+            GLSMTextures.glBindImageTexture(0, 0, 0, false, 0, GL15.GL_READ_WRITE, GL11.GL_RGBA8);
+            GLSMFramebuffer.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
+            GLSMFramebuffer.glDeleteFramebuffers(fbo);
+            GLSMTextures.glDeleteTextures(texture);
+        }
+    }
+
+    @Test
     void bufferTextureComponentCountIsHiddenFromIntrospection() {
         final int program = GlTestSupport.program(GlsmSdlHeadlessRig.FULLSCREEN_VERTEX, TEXELS_FROM_FRAGMENT);
         try {
@@ -587,8 +611,7 @@ class GlsmSdlReadbackTest {
         final Records records = bindRecords(7, graphics);
         final int twin = computeProgram(REPLAY_TWIN);
         try {
-            BackendManager.RENDER_BACKEND.setVertexWriteReplay(graphics, new VertexWriteReplaySetup(twin, new String[0], new int[0],
-                new IntSupplier[] { () -> image }, 1, new String[0], new int[0], new IntSupplier[0], new IntSupplier[0], 9, 4, 13));
+            replayInto(graphics, twin, image);
             drawPulled(graphics, records.unit());
             GLSMPrograms.glUseProgram(0);
             GlsmSdlHeadlessRig.endFrame();
@@ -705,8 +728,7 @@ class GlsmSdlReadbackTest {
         final Records records = bindTexels(7, graphics, GL30.GL_RGBA32UI);
         try {
             useRecords(twin, records.unit());
-            BackendManager.RENDER_BACKEND.setVertexWriteReplay(graphics, new VertexWriteReplaySetup(twin, new String[0], new int[0],
-                new IntSupplier[] { () -> image }, 1, new String[0], new int[0], new IntSupplier[0], new IntSupplier[0], 9, 4, 13));
+            replayInto(graphics, twin, image);
             useRecords(graphics, records.unit());
             GLSMDraws.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
             GLSMPrograms.glUseProgram(0);
@@ -863,8 +885,7 @@ class GlsmSdlReadbackTest {
         final int sum = ssbo(2, 1);
         final int add = ssbo(3, 10);
         try {
-            BackendManager.RENDER_BACKEND.setVertexWriteReplay(graphics, new VertexWriteReplaySetup(twin, new String[0], new int[0],
-                new IntSupplier[] { () -> image }, 1, new String[0], new int[0], new IntSupplier[0], new IntSupplier[0], 9, 4, 13));
+            replayInto(graphics, twin, image);
             GLSMPrograms.glUseProgram(graphics);
             GLSMDraws.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
             write(output ? sum : add, 100);
@@ -876,6 +897,139 @@ class GlsmSdlReadbackTest {
             GLSMPrograms.glDeleteProgram(twin);
             GLSMPrograms.glUseProgram(0);
             GLSMPrograms.glDeleteProgram(graphics);
+        }
+    }
+
+    @ParameterizedTest(name = "scissored={0}")
+    @ValueSource(booleans = { false, true })
+    void aClearAfterADrawLandsAfterItsReplay(boolean scissored) {
+        final int r = GlsmSdlHeadlessRig.RED;
+        final int white = 0xFFFFFFFF;
+        final int image = GlsmSdlHeadlessRig.newNearestTexture();
+        GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, 2, 1, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, BufferUtils.createByteBuffer(8));
+        GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, 0);
+        final int graphics = GlTestSupport.program(GlsmSdlHeadlessRig.FULLSCREEN_VERTEX, WHITE_FRAG);
+        final int twin = computeProgram(REPLAY_ADD);
+        final int sum = ssbo(2, 1);
+        final int add = ssbo(3, 10);
+        int fbo = 0;
+        try {
+            replayInto(graphics, twin, image);
+            if (scissored) {
+                fbo = GlsmSdlHeadlessRig.fboWithColor(image, 0);
+                GLSMRasterizer.glViewport(0, 0, 2, 1);
+            } else {
+                GlsmSdlHeadlessRig.bindTarget();
+            }
+            GLSMPrograms.glUseProgram(graphics);
+            GLSMDraws.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
+            if (scissored) {
+                GLSMEnable.glEnable(GL11.GL_SCISSOR_TEST);
+                GLSMRasterizer.glScissor(0, 0, 1, 1);
+            } else {
+                fbo = GlsmSdlHeadlessRig.fboWithColor(image, 0);
+            }
+            GLSMBlend.glClearColor(1.0f, 0.0f, 0.0f, 1.0f);
+            GLSMFramebuffer.glClear(GL11.GL_COLOR_BUFFER_BIT);
+            // Without the barrier the readback itself replays before it applies the pending clear, which hides a wrong order.
+            GLSMBuffers.glMemoryBarrier(GL42.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
+            assertEquals(hexTexels(new int[] { r, scissored ? white : r }), hexTexels(GlsmSdlHeadlessRig.readTextureLevel(image, 0)), "the clear must land after the draw's image write");
+        } finally {
+            GLSMEnable.glDisable(GL11.GL_SCISSOR_TEST);
+            BackendManager.RENDER_BACKEND.setVertexWriteReplay(graphics, null);
+            GLSMFramebuffer.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
+            GLSMFramebuffer.glDeleteFramebuffers(fbo);
+            deleteSsbos(sum, add);
+            GLSMTextures.glDeleteTextures(image);
+            GLSMPrograms.glDeleteProgram(twin);
+            GLSMPrograms.glUseProgram(0);
+            GLSMPrograms.glDeleteProgram(graphics);
+        }
+    }
+
+    private static int clearedRed(int texture) {
+        final int fbo = GlsmSdlHeadlessRig.fboWithColor(texture, 0);
+        GLSMBlend.glClearColor(1.0f, 0.0f, 0.0f, 1.0f);
+        GLSMFramebuffer.glClear(GL11.GL_COLOR_BUFFER_BIT);
+        return fbo;
+    }
+
+    private static void replayInto(int graphics, int twin, int image) {
+        BackendManager.RENDER_BACKEND.setVertexWriteReplay(graphics, new VertexWriteReplaySetup(twin, new String[0], new int[0],
+            new IntSupplier[] { () -> image }, 1, new String[0], new int[0], new IntSupplier[0], new IntSupplier[0], 9, 4, 13));
+    }
+
+    private static int greenTexture(int width) {
+        final int texture = GlsmSdlHeadlessRig.newNearestTexture();
+        final ByteBuffer green = BufferUtils.createByteBuffer(width * 4);
+        for (int i = 0; i < width; i++) GlsmSdlHeadlessRig.putArgb(green, i, GlsmSdlHeadlessRig.GREEN);
+        GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, width, 1, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, green);
+        return texture;
+    }
+
+    @ParameterizedTest(name = "another cleared texture is sampled next={0}")
+    @ValueSource(booleans = { false, true })
+    void aReplayedWriteLandsAfterTheClearBeforeItsDraw(boolean sampleOther) {
+        final int r = GlsmSdlHeadlessRig.RED;
+        final int image = greenTexture(2);
+        final int other = greenTexture(2);
+        final int graphics = GlTestSupport.program(GlsmSdlHeadlessRig.FULLSCREEN_VERTEX, WHITE_FRAG);
+        final int twin = computeProgram(REPLAY_ADD);
+        final int sum = ssbo(2, 1);
+        final int add = ssbo(3, 10);
+        final int imageFbo = clearedRed(image);
+        final int otherFbo = sampleOther ? clearedRed(other) : 0;
+        GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, 0);
+        try {
+            replayInto(graphics, twin, image);
+            GlsmSdlHeadlessRig.bindTarget();
+            GLSMPrograms.glUseProgram(graphics);
+            GLSMDraws.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
+            GLSMPrograms.glUseProgram(0);
+            if (sampleOther) {
+                GlsmSdlHeadlessRig.texturedQuad(other, 1.0f);
+                assertEquals(hexTexels(new int[] { r, r }), hexTexels(GlsmSdlHeadlessRig.readTextureLevel(other, 0)), "the sampled texture keeps its own clear");
+            }
+            assertEquals(hexTexels(new int[] { 0xFFFFFFFF, r }), hexTexels(GlsmSdlHeadlessRig.readTextureLevel(image, 0)), "the draw's image write must land on top of the clear before it");
+        } finally {
+            BackendManager.RENDER_BACKEND.setVertexWriteReplay(graphics, null);
+            GLSMFramebuffer.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
+            GLSMFramebuffer.glDeleteFramebuffers(imageFbo);
+            GLSMFramebuffer.glDeleteFramebuffers(otherFbo);
+            deleteSsbos(sum, add);
+            GLSMTextures.glDeleteTextures(image);
+            GLSMTextures.glDeleteTextures(other);
+            GLSMPrograms.glUseProgram(0);
+            GLSMPrograms.glDeleteProgram(twin);
+            GLSMPrograms.glDeleteProgram(graphics);
+        }
+    }
+
+    private enum TextureWrite { SUB_IMAGE, STAGING, CLEAR_TEX_IMAGE }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(TextureWrite.class)
+    void aTextureWriteLandsAfterTheClearBeforeIt(TextureWrite write) {
+        final int texture = greenTexture(2);
+        final int fbo = clearedRed(texture);
+        final int white = 0xFFFFFFFF;
+        final ByteBuffer texel = BufferUtils.createByteBuffer(4).putInt(0, white);
+        try {
+            switch (write) {
+                case SUB_IMAGE -> GLSMTextures.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, 1, 1, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, texel);
+                case STAGING -> {
+                    final TextureStaging staging = GLSMTextures.beginTextureStaging(0, 0, 0, 1, 1);
+                    staging.buffer().putInt(0, white);
+                    assertTrue(GLSMTextures.commitTextureStaging(staging));
+                }
+                case CLEAR_TEX_IMAGE -> GLSMTextures.glClearTexImage(texture, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, null);
+            }
+            final int[] expected = write == TextureWrite.CLEAR_TEX_IMAGE ? new int[2] : new int[] { white, GlsmSdlHeadlessRig.RED };
+            assertEquals(hexTexels(expected), hexTexels(GlsmSdlHeadlessRig.readTextureLevel(texture, 0)));
+        } finally {
+            GLSMFramebuffer.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
+            GLSMFramebuffer.glDeleteFramebuffers(fbo);
+            GLSMTextures.glDeleteTextures(texture);
         }
     }
 
