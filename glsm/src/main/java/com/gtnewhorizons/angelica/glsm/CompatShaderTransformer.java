@@ -57,6 +57,15 @@ public class CompatShaderTransformer {
 
     private static final Logger LOGGER = LogManager.getLogger("CompatShaderTransformer");
 
+    private static final String FRONT_COLOR = "angelica_FrontColor";
+    private static final String FOG_FRAG_COORD = "angelica_FogFragCoord";
+    private static final String TEX_COORD = "angelica_TexCoord";
+
+    public static boolean isBuiltinVarying(String name) {
+        return name.equals(FRONT_COLOR) || name.equals(FOG_FRAG_COORD)
+            || name.startsWith(TEX_COORD) && name.length() > TEX_COORD.length() && Character.isDigit(name.charAt(TEX_COORD.length()));
+    }
+
     private static final Pattern VERSION_PATTERN = Pattern.compile("#version[ \\t]+(\\d+)(?:[ \\t]+(\\w+))?");
 
     private static final Pattern DEFINE_PATTERN = Pattern.compile("^\\s*#\\s*define\\s+.+$", Pattern.MULTILINE);
@@ -247,26 +256,26 @@ public class CompatShaderTransformer {
         // Vertex side is unconditional: fragment may read gl_Color without vertex writing gl_FrontColor.
         // Uses angelica_ prefix to avoid colliding with user-declared varyings (e.g. "v_Color").
         if (!isFragment) {
-            transformer.injectVariable("out vec4 angelica_FrontColor;");
-            transformer.rename("gl_FrontColor", "angelica_FrontColor");
-            transformer.prependMain("angelica_FrontColor = vec4(1.0);");
+            transformer.injectVariable("out vec4 " + FRONT_COLOR + ";");
+            transformer.rename("gl_FrontColor", FRONT_COLOR);
+            transformer.prependMain(FRONT_COLOR + " = vec4(1.0);");
 
             final FFPInputs ffp = FFPInputs.detect(source);
             assignVertexInputLocations(transformer, ffp);
             transformVertexAttributes(transformer, source, ffp);
         } else {
             if (source.contains("gl_Color")) {
-                transformer.injectVariable("in vec4 angelica_FrontColor;");
-                transformer.rename("gl_Color", "angelica_FrontColor");
+                transformer.injectVariable("in vec4 " + FRONT_COLOR + ";");
+                transformer.rename("gl_Color", FRONT_COLOR);
             }
         }
 
         // gl_TexCoord[N] varying array -> per-index in/out declarations
         final Set<Integer> texCoordIndices = new HashSet<>();
-        transformer.renameArray("gl_TexCoord", "angelica_TexCoord", texCoordIndices);
+        transformer.renameArray("gl_TexCoord", TEX_COORD, texCoordIndices);
         for (Integer i : texCoordIndices) {
             final String qualifier = isFragment ? "in" : "out";
-            transformer.injectVariable(qualifier + " vec4 angelica_TexCoord" + i + ";");
+            transformer.injectVariable(qualifier + " vec4 " + TEX_COORD + i + ";");
         }
 
         // Fragment output handling + alpha test discard
@@ -357,13 +366,13 @@ public class CompatShaderTransformer {
 
     private static void transformFog(Transformer transformer, boolean isFragment, String source) {
         // Vertex side is unconditional: fragment may read gl_FogFragCoord without vertex writing it
-        transformer.rename("gl_FogFragCoord", "angelica_FogFragCoord");
+        transformer.rename("gl_FogFragCoord", FOG_FRAG_COORD);
         if (!isFragment) {
-            transformer.injectVariable("out float angelica_FogFragCoord;");
-            transformer.prependMain("angelica_FogFragCoord = 0.0;");
+            transformer.injectVariable("out float " + FOG_FRAG_COORD + ";");
+            transformer.prependMain(FOG_FRAG_COORD + " = 0.0;");
         } else {
             if (source.contains("gl_FogFragCoord")) {
-                transformer.injectVariable("in float angelica_FogFragCoord;");
+                transformer.injectVariable("in float " + FOG_FRAG_COORD + ";");
             }
         }
 
@@ -729,7 +738,7 @@ public class CompatShaderTransformer {
         }
 
         private String builtinValue(String name, String type) {
-            if ("angelica_FogFragCoord".equals(name)) return "float".equals(type) ? "abs((angelica_ModelViewMatrix * angelica_Vertex).z)" : null;
+            if (FOG_FRAG_COORD.equals(name)) return "float".equals(type) ? "abs((angelica_ModelViewMatrix * angelica_Vertex).z)" : null;
             final String swizzle = switch (type) {
                 case "vec2" -> ".xy";
                 case "vec3" -> ".xyz";
@@ -738,18 +747,18 @@ public class CompatShaderTransformer {
             };
             if (swizzle == null) return null;
             final String value = switch (name) {
-                case "angelica_FrontColor" -> {
+                case FRONT_COLOR -> {
                     inputs.append("layout(location = 1) in vec4 angelica_Color;\n");
                     yield "angelica_Color";
                 }
-                case "angelica_TexCoord0" -> texCoord(0, Usage.PRIMARY_UV, "iris_TextureMatrix");
-                case "angelica_TexCoord1" -> texCoord(1, Usage.SECONDARY_UV, "angelica_LightmapTextureMatrix");
-                case "angelica_TexCoord2", "angelica_TexCoord3" -> {
+                case TEX_COORD + 0 -> texCoord(0, Usage.PRIMARY_UV, "iris_TextureMatrix");
+                case TEX_COORD + 1 -> texCoord(1, Usage.SECONDARY_UV, "angelica_LightmapTextureMatrix");
+                case TEX_COORD + 2, TEX_COORD + 3 -> {
                     final String current = name.replace("angelica_", "angelica_Current");
                     inputs.append("uniform vec4 ").append(current).append(";\n");
                     yield current;
                 }
-                case "angelica_TexCoord4", "angelica_TexCoord5", "angelica_TexCoord6", "angelica_TexCoord7" -> GlslTransformUtils.UNSET_TEX_COORD;
+                case TEX_COORD + 4, TEX_COORD + 5, TEX_COORD + 6, TEX_COORD + 7 -> GlslTransformUtils.UNSET_TEX_COORD;
                 default -> null;
             };
             return value == null ? null : value + swizzle;

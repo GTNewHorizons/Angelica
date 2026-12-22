@@ -304,6 +304,24 @@ class ShaderObjectsTest {
         assertNull(stages[ShaderType.FRAGMENT.ordinal()]);
     }
 
+    @Test
+    void theProgramVersionIsTheHighestOneCompiled() {
+        final int program = objects.createProgram();
+        final ShaderObject<String> vertex = objects.shader(attachedVertexShader(program));
+        final ShaderObject<String> fragment = newShader(GL20.GL_FRAGMENT_SHADER);
+        objects.attach(program, fragment.id);
+        compile(vertex, VERTEX.replace("330", "420"));
+        compile(fragment, "#version 330 core\nout vec4 color;\nvoid main() { color = vec4(1.0); }\n");
+        compiler.source(vertex, VERTEX.replace("330", "460"));
+
+        objects.stagesOrFailLink(objects.program(program));
+        assertEquals(420, objects.program(program).glslVersion);
+
+        objects.detach(program, vertex.id);
+        objects.stagesOrFailLink(objects.program(program));
+        assertEquals(330, objects.program(program).glslVersion);
+    }
+
     private static void withWorkersBlocked(Runnable body) throws InterruptedException {
         final CountDownLatch release = new CountDownLatch(1);
         final int workers = AngelicaWorkers.threads();

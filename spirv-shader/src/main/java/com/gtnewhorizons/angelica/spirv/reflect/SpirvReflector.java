@@ -20,7 +20,9 @@ import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import static org.lwjgl.system.MemoryStack.stackPush;
 
@@ -29,6 +31,7 @@ public final class SpirvReflector {
     private static final Logger LOG = LogManager.getLogger("Angelica-SPIRV");
 
     private static final String[] NO_NAMES = new String[0];
+    private static final long NO_RESOURCES = 0L;
 
     private SpirvReflector() {}
 
@@ -380,16 +383,32 @@ public final class SpirvReflector {
         });
     }
 
-    private static List<String> unusedSamplerNames(long compiler, long resources, MemoryStack stack) {
+    private static long activeResources(long compiler, MemoryStack stack) {
         final PointerBuffer pActive = stack.mallocPointer(1);
-        final PointerBuffer pActiveResources = stack.mallocPointer(1);
+        final PointerBuffer pResources = stack.mallocPointer(1);
         if (Spvc.spvc_compiler_get_active_interface_variables(compiler, pActive) != Spvc.SPVC_SUCCESS
-            || Spvc.spvc_compiler_create_shader_resources_for_active_variables(compiler, pActiveResources, pActive.get(0)) != Spvc.SPVC_SUCCESS) {
-            return List.of();
+            || Spvc.spvc_compiler_create_shader_resources_for_active_variables(compiler, pResources, pActive.get(0)) != Spvc.SPVC_SUCCESS) {
+            return NO_RESOURCES;
         }
+        return pResources.get(0);
+    }
+
+    public static Set<String> activeInputNames(ByteBuffer spirv) {
+        return withSpvc(spirv, Set.of(), (compiler, resources, stack) -> {
+            final long active = activeResources(compiler, stack);
+            if (active == NO_RESOURCES) return Set.of();
+            final Set<String> names = new HashSet<>();
+            forEachResource(active, Spvc.SPVC_RESOURCE_TYPE_STAGE_INPUT, stack, (i, r) -> names.add(r.nameString()));
+            return names;
+        });
+    }
+
+    private static List<String> unusedSamplerNames(long compiler, long resources, MemoryStack stack) {
+        final long activeResources = activeResources(compiler, stack);
+        if (activeResources == NO_RESOURCES) return List.of();
         final IntOpenHashSet active = new IntOpenHashSet();
-        forEachResource(pActiveResources.get(0), Spvc.SPVC_RESOURCE_TYPE_SAMPLED_IMAGE, stack, (i, r) -> active.add(r.id()));
-        forEachResource(pActiveResources.get(0), Spvc.SPVC_RESOURCE_TYPE_SEPARATE_IMAGE, stack, (i, r) -> active.add(r.id()));
+        forEachResource(activeResources, Spvc.SPVC_RESOURCE_TYPE_SAMPLED_IMAGE, stack, (i, r) -> active.add(r.id()));
+        forEachResource(activeResources, Spvc.SPVC_RESOURCE_TYPE_SEPARATE_IMAGE, stack, (i, r) -> active.add(r.id()));
         final List<String> unused = new ArrayList<>();
         forEachResource(resources, Spvc.SPVC_RESOURCE_TYPE_SAMPLED_IMAGE, stack, (i, r) -> {
             if (active.contains(r.id())) return;

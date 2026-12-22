@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.spirv.object;
 
+import com.gtnewhorizons.angelica.glsm.GlslTransformUtils;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMHooks;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderCacheIO;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderDiskCache;
@@ -13,6 +14,7 @@ import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import java.nio.ByteBuffer;
 import java.util.Set;
 
 import static org.lwjgl.system.MemoryUtil.memFree;
@@ -109,9 +111,21 @@ public final class StageCompiler<M> {
         shader.bindingMap = stage.compiled().bindingMap();
         shader.reflection = stage.compiled().reflection();
         shader.compiledSource = stage.source();
+        shader.compiledVersion = GlslTransformUtils.declaredVersion(shader.rawSource);
         shader.compiledBoolUniforms = stage.boolUniforms();
         shader.compiled = true;
         shader.infoLog = "";
+    }
+
+    public PrewarmCache.Stage<M> compileEdited(String source, Set<String> boolUniforms, int glShaderType, int id) {
+        final PrewarmCache.Compiled<M> compiled = compileStage(source, boolUniforms, glShaderType, id).compiled();
+        final ByteBuffer spirv = compiled.result().spirv();
+        if (spirv == null) throw new IllegalStateException(compiled.result().error());
+        try {
+            return new PrewarmCache.Stage<>(ShaderCacheIO.toHeap(spirv), compiled.reflection(), compiled.bindingMap(), boolUniforms, source);
+        } finally {
+            memFree(spirv);
+        }
     }
 
     private CompiledStage<M> compileStage(String source, Set<String> boolUniforms, int glShaderType, int id) {

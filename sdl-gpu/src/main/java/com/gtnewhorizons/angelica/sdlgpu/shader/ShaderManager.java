@@ -26,6 +26,7 @@ import com.gtnewhorizons.angelica.spirv.link.LinkedProgram;
 import com.gtnewhorizons.angelica.spirv.link.ProgramLinker;
 import com.gtnewhorizons.angelica.spirv.link.StageProgram;
 import com.gtnewhorizons.angelica.spirv.link.UniformNames;
+import com.gtnewhorizons.angelica.spirv.link.UnwrittenInputs;
 import com.gtnewhorizons.angelica.spirv.object.ShaderObject;
 import com.gtnewhorizons.angelica.spirv.object.ShaderObjects;
 import com.gtnewhorizons.angelica.spirv.object.StageCompiler;
@@ -229,7 +230,7 @@ public final class ShaderManager {
         if (inputs == null) return;
 
         final PrewarmCache.Stage<GraphicsBindingMap> vs = inputs[ShaderType.VERTEX.ordinal()];
-        final PrewarmCache.Stage<GraphicsBindingMap> fs = inputs[ShaderType.FRAGMENT.ordinal()];
+        PrewarmCache.Stage<GraphicsBindingMap> fs = inputs[ShaderType.FRAGMENT.ordinal()];
         final PrewarmCache.Stage<GraphicsBindingMap> gs = inputs[ShaderType.GEOMETRY.ordinal()];
         final PrewarmCache.Stage<GraphicsBindingMap> cs = inputs[ShaderType.COMPUTE.ordinal()];
         if (cs != null && vs == null && fs == null) {
@@ -247,6 +248,12 @@ public final class ShaderManager {
         if (gs != null && gs.spirv() == null) {
             prog.failLink("Geometry shader not compiled");
             return;
+        }
+
+        final boolean vertexFeedsFragment = gs == null && inputs[ShaderType.TESSELATION_CONTROL.ordinal()] == null && inputs[ShaderType.TESSELATION_EVAL.ordinal()] == null;
+        if (vertexFeedsFragment && !UnwrittenInputs.everyNameMatches(vs.reflection(), fs.reflection())) {
+            fs = withoutUnwrittenInputsOrFailLink(program, prog, vs, fs);
+            if (fs == null) return;
         }
 
         releaseProgramGpuResources(prog);
@@ -310,6 +317,26 @@ public final class ShaderManager {
 
         prog.buildUniformSlotArrays();
         prog.resolveBufferTextureComponentSlots();
+    }
+
+    private PrewarmCache.@Nullable Stage<GraphicsBindingMap> withoutUnwrittenInputsOrFailLink(int program, ProgramObject prog, PrewarmCache.Stage<GraphicsBindingMap> vs, PrewarmCache.Stage<GraphicsBindingMap> fs) {
+        final ByteBuffer spirv = ShaderCacheIO.toNative(fs.spirv());
+        try {
+            final UnwrittenInputs.Resolution resolution = UnwrittenInputs.resolve(new UnwrittenInputs.Stage(ShaderType.VERTEX, vs.reflection(), vs.source()),
+                new UnwrittenInputs.Stage(ShaderType.FRAGMENT, fs.reflection(), fs.source()), spirv, prog.glslVersion);
+            if (resolution == null) return fs;
+            if (resolution.error() != null) {
+                prog.failLink(resolution.error());
+                return null;
+            }
+            LOG.warn("Program {}: no earlier stage writes the fragment shader inputs {}; they read zero", program, resolution.zeroed());
+            return compiler.compileEdited(resolution.source(), fs.boolUniforms(), GL20.GL_FRAGMENT_SHADER, program);
+        } catch (UnsupportedOperationException | IllegalStateException e) {
+            rejectLink(program, prog, "Fragment shader inputs no earlier stage writes cannot be set to zero: " + e.getMessage());
+            return null;
+        } finally {
+            memFree(spirv);
+        }
     }
 
     private static void linkStage(ProgramObject prog, ShaderType type, PrewarmCache.Stage<GraphicsBindingMap> input) {
