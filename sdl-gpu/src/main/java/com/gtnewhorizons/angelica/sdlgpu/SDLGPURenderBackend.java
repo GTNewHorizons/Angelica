@@ -138,6 +138,7 @@ import org.lwjglx.opengl.Display;
 import me.eigenraven.lwjgl3ify.api.DisplayEvents;
 import com.gtnewhorizons.angelica.gpu.compat.Lwjgl3GLCapabilitiesShim;
 import com.gtnewhorizons.angelica.spirv.link.UniformMemberInfo;
+import com.gtnewhorizons.angelica.spirv.link.UniformNames;
 import com.gtnewhorizons.angelica.spirv.object.ShaderObject;
 import me.eigenraven.lwjgl3ify.api.GLCapabilitiesOverride;
 
@@ -2873,7 +2874,7 @@ public class SDLGPURenderBackend extends RenderBackend {
                 } else {
                     glType = GL20.GL_FLOAT_VEC4;
                 }
-                if (prog.boolUniforms.contains(name)) {
+                if (prog.boolUniforms.contains(UniformNames.withoutIndices(name))) {
                     glType = FormatMap.remapUnsignedIntToBool(glType);
                 }
             }
@@ -3002,7 +3003,7 @@ public class SDLGPURenderBackend extends RenderBackend {
         if (info.baseType() == Spvc.SPVC_BASETYPE_FP32) return ReadType.FLOAT;
         if (info.baseType() != Spvc.SPVC_BASETYPE_UINT32) return ReadType.INT;
         final String name = prog.locationName[base];
-        return name != null && prog.boolUniforms.contains(name) ? ReadType.BOOL : ReadType.UINT;
+        return name != null && prog.boolUniforms.contains(UniformNames.withoutIndices(name)) ? ReadType.BOOL : ReadType.UINT;
     }
     private static int roundHalfAwayFromZero(float f) {
         final double r = Math.floor(Math.abs((double) f) + 0.5);

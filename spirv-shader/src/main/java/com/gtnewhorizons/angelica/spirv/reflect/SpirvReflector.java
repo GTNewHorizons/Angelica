@@ -198,11 +198,7 @@ public final class SpirvReflector {
                     if (Spvc.spvc_compiler_get_declared_struct_size(compiler, baseTypeHandle, pSize) == Spvc.SPVC_SUCCESS) {
                         uboSize = (int) pSize.get(0);
                     }
-                    final int memberCount = Spvc.spvc_type_get_num_member_types(Spvc.spvc_compiler_get_type_handle(compiler, ubo.type_id()));
-                    for (int m = 0; m < memberCount; m++) {
-                        final UboMember member = reflectMember(compiler, ubo.base_type_id(), baseTypeHandle, m, pOffset, pStride, pSize);
-                        if (member != null) uboMembers.add(member);
-                    }
+                    addStructMembers(compiler, ubo.base_type_id(), "", 0, uboMembers, stack);
                 }
             }
         }
@@ -250,7 +246,7 @@ public final class SpirvReflector {
         forEachResource(resources, Spvc.SPVC_RESOURCE_TYPE_STAGE_OUTPUT, stack, (i, r) -> {
             if (fragment) {
                 final int location = Spvc.spvc_compiler_get_decoration(compiler, r.id(), Spv.SpvDecorationLocation);
-                maxOutputLocation[0] = Math.max(maxOutputLocation[0], location + locations.outputCount(location) - 1);
+                maxOutputLocation[0] = Math.max(maxOutputLocation[0], location + locations.variableCount(r.id()) - 1);
             }
             addStageVariable(compiler, r, pBinaryOffset, false, locations, outputs);
         });
@@ -281,7 +277,7 @@ public final class SpirvReflector {
         final boolean hasOffset = Spvc.spvc_compiler_get_binary_offset_for_decoration(compiler, id, Spv.SpvDecorationLocation, pBinaryOffset);
         if (input && !hasOffset) return;
         final long typeHandle = Spvc.spvc_compiler_get_type_handle(compiler, r.type_id());
-        out.add(new StageVariable(name, location, input ? locations.inputCount(location) : locations.outputCount(location), hasOffset ? pBinaryOffset.get(0) : StageVariable.NO_BINARY_OFFSET,
+        out.add(new StageVariable(name, location, locations.variableCount(id), hasOffset ? pBinaryOffset.get(0) : StageVariable.NO_BINARY_OFFSET,
             Spvc.spvc_compiler_has_decoration(compiler, id, Spv.SpvDecorationPatch),
             Spvc.spvc_type_get_vector_size(typeHandle), Spvc.spvc_type_get_basetype(typeHandle)));
     }
@@ -327,6 +323,52 @@ public final class SpirvReflector {
             Spvc.spvc_type_get_columns(memberTypeHandle),
             Spvc.spvc_type_get_basetype(memberTypeHandle),
             (memberArrayStride > 0) ? Math.max(1, memberSize / memberArrayStride) : 1);
+    }
+
+    private static void addMember(long compiler, long parentHandle, int m, UboMember member, List<UboMember> out, MemoryStack stack) {
+        final long type = Spvc.spvc_compiler_get_type_handle(compiler, Spvc.spvc_type_get_member_type(parentHandle, m));
+        final int dimensions = Spvc.spvc_type_get_num_array_dimensions(type);
+        final boolean struct = member.baseType() == Spvc.SPVC_BASETYPE_STRUCT;
+        if (!struct && dimensions < 2) {
+            out.add(member);
+            return;
+        }
+        final int innermost = struct ? 0 : 1;
+        int elements = 1;
+        for (int d = innermost; d < dimensions; d++) elements *= Spvc.spvc_type_get_array_dimension(type, d);
+        final int size = dimensions == 0 ? member.size() : member.arrayStride() / (elements / Spvc.spvc_type_get_array_dimension(type, dimensions - 1));
+        for (int e = 0; e < elements; e++) {
+            final StringBuilder name = new StringBuilder(member.name());
+            int inner = elements;
+            int rest = e;
+            for (int d = dimensions - 1; d >= innermost; d--) {
+                inner /= Spvc.spvc_type_get_array_dimension(type, d);
+                name.append('[').append(rest / inner).append(']');
+                rest %= inner;
+            }
+            final int offset = member.offset() + e * size;
+            if (struct) {
+                addStructMembers(compiler, Spvc.spvc_type_get_base_type_id(type), name.append('.').toString(), offset, out, stack);
+            } else {
+                final int length = Spvc.spvc_type_get_array_dimension(type, 0);
+                out.add(new UboMember(name.toString(), offset, size, size / length, member.vectorSize(), member.columns(), member.baseType(), length));
+            }
+        }
+    }
+
+    private static void addStructMembers(long compiler, int structId, String prefix, int offset, List<UboMember> out, MemoryStack stack) {
+        final long struct = Spvc.spvc_compiler_get_type_handle(compiler, structId);
+        try (MemoryStack frame = stack.push()) {
+            final IntBuffer pOffset = frame.mallocInt(1);
+            final IntBuffer pStride = frame.mallocInt(1);
+            final PointerBuffer pSize = frame.mallocPointer(1);
+            for (int i = 0; i < Spvc.spvc_type_get_num_member_types(struct); i++) {
+                final UboMember member = reflectMember(compiler, structId, struct, i, pOffset, pStride, pSize);
+                if (member == null) continue;
+                addMember(compiler, struct, i, new UboMember(prefix + member.name(), offset + member.offset(), member.size(), member.arrayStride(), member.vectorSize(),
+                    member.columns(), member.baseType(), member.arrayLen()), out, frame);
+            }
+        }
     }
 
     private static void collectSamplerEntries(long resources, long compiler, int resourceType, List<String> namesOut, IntArrayList bindingsOut, MemoryStack stack) {

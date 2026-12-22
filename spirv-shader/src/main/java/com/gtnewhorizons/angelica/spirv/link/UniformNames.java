@@ -19,6 +19,13 @@ public final class UniformNames {
         return (int) index;
     }
 
+    public static String withoutIndices(String name) {
+        if (name.indexOf('[') < 0) return name;
+        final StringBuilder out = new StringBuilder(name);
+        for (int open; (open = out.indexOf("[")) >= 0; ) out.delete(open, out.indexOf("]", open) + 1);
+        return out.toString();
+    }
+
     private static boolean isDigit(char c) {
         return c >= '0' && c <= '9';
     }

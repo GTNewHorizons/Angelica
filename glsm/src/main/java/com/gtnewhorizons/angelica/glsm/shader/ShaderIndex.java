@@ -31,6 +31,7 @@ public final class ShaderIndex {
     private final Map<String, List<GLSLParser.Postfix_expressionContext>> calls = new HashMap<>();
     private final List<GLSLParser.DeclarationContext> globalDeclarations = new ArrayList<>();
     private @Nullable Directives directives;
+    private @Nullable Map<String, GLSLParser.Struct_specifierContext> structs;
 
     public ShaderIndex(GLSLParser.Translation_unitContext root, String source) {
         this.root = root;
@@ -71,6 +72,21 @@ public final class ShaderIndex {
 
     public List<GLSLParser.DeclarationContext> globalDeclarations() {
         return globalDeclarations;
+    }
+
+    public Map<String, GLSLParser.Struct_specifierContext> structs() {
+        if (structs == null) {
+            structs = new HashMap<>();
+            for (GLSLParser.DeclarationContext declaration : globalDeclarations) {
+                final GLSLParser.Init_declarator_listContext list = declaration.init_declarator_list();
+                final GLSLParser.Single_declarationContext single = list == null ? null : list.single_declaration();
+                final GLSLParser.Fully_specified_typeContext type = single == null ? null : single.fully_specified_type();
+                if (type == null || type.type_specifier() == null || type.type_specifier().type_specifier_nonarray() == null) continue;
+                final GLSLParser.Struct_specifierContext struct = type.type_specifier().type_specifier_nonarray().struct_specifier();
+                if (struct != null && struct.IDENTIFIER() != null) structs.putIfAbsent(struct.IDENTIFIER().getText(), struct);
+            }
+        }
+        return structs;
     }
 
     /** Lexes the source on first use. */

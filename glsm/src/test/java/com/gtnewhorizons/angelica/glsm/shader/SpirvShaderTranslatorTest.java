@@ -151,7 +151,19 @@ class SpirvShaderTranslatorTest {
                     fragColor = c;
                 }
                 """,
-                new String[0], new String[0], new String[] { "!= 0u", "uniform uint" }));
+                new String[0], new String[0], new String[] { "!= 0u", "uniform uint" }),
+            Arguments.of("bool vector and struct uniforms keep the types their uses expect", GL20.GL_FRAGMENT_SHADER, "bool_members.frag", """
+                #version 330 core
+                struct Flags { bool on; vec4 tint; };
+                uniform Flags flags;
+                uniform bvec3 mask;
+                uniform bool lit;
+                out vec4 fragColor;
+                void main() {
+                    fragColor = flags.on && mask.y && lit ? flags.tint : vec4(1.0);
+                }
+                """,
+                new String[] { "Flags flags", "uvec3 mask", "bool lit" }, new String[0], new String[] { "uniform bool mask" }));
     }
 
     @ParameterizedTest(name = "{0}")
