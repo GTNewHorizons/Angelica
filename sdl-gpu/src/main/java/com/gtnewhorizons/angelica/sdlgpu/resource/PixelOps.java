@@ -79,7 +79,7 @@ public final class PixelOps {
 
     public static ByteBuffer prepareUploadBuffer(int format, int type, int dstSdlFormat, ByteBuffer src, int width, int height) {
         if (src == null) return null;
-        if (!PixelCodec.expandsToRgba(format)) return PixelPack.convertForUpload(format, type, dstSdlFormat, src, width, height);
+        if (type != GL11.GL_UNSIGNED_BYTE || !PixelCodec.expandsToRgba(format)) return PixelPack.convertForUpload(format, type, dstSdlFormat, src, width, height);
         final int pixelCount = width * height;
         Objects.checkFromIndexSize(0, pixelCount * GLTypes.formatComponents(format), src.remaining());
         final ByteBuffer expanded = MemoryUtil.memAlloc(PixelCodec.rgbaBytes(GL11.GL_UNSIGNED_BYTE, pixelCount));
