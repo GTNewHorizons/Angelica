@@ -955,6 +955,9 @@ public class SDLGPURenderBackend extends RenderBackend {
             case GL11.GL_POLYGON_OFFSET_FILL -> {
                 if (cs.pipeline.polygonOffsetFillEnabled != on) { cs.pipeline.polygonOffsetFillEnabled = on; cs.pipeline.markOutputDirty(); }
             }
+            case GL32.GL_DEPTH_CLAMP -> {
+                if (cs.pipeline.depthClampEnabled != on) { cs.pipeline.depthClampEnabled = on; cs.pipeline.markOutputDirty(); }
+            }
             case GL11.GL_STENCIL_TEST -> {
                 if (cs.pipeline.stencilTestEnabled != on) { cs.pipeline.stencilTestEnabled = on; cs.pipeline.markOutputDirty(); }
             }
@@ -4763,6 +4766,7 @@ public class SDLGPURenderBackend extends RenderBackend {
             case GL11.GL_BLEND -> cs.pipeline.blendEnabledPerDrawBuffer[0];
             case GL11.GL_CULL_FACE -> cs.pipeline.cullEnabled;
             case GL11.GL_POLYGON_OFFSET_FILL -> cs.pipeline.polygonOffsetFillEnabled;
+            case GL32.GL_DEPTH_CLAMP -> cs.pipeline.depthClampEnabled;
             case GL11.GL_SCISSOR_TEST -> cs.scissorEnabled;
             case GL11.GL_STENCIL_TEST -> cs.pipeline.stencilTestEnabled;
             case GL11.GL_DEPTH_WRITEMASK -> cs.pipeline.depthWriteEnabled;

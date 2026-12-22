@@ -112,6 +112,7 @@ public final class PipelineCache {
     public float depthBiasConstant;
     public float depthBiasSlopeFactor;
     public float depthBiasClamp;
+    public boolean depthClampEnabled;
 
     public boolean effectiveDepthBiasEnabled() {
         return polygonOffsetFillEnabled && fillMode == SDL_GPU_FILLMODE_FILL
@@ -425,6 +426,7 @@ public final class PipelineCache {
             | ((stencilOn           ? 1L : 0L) <<  3)
             | ((hasDepthTarget      ? 1L : 0L) <<  4)
             | ((effectiveDepthBiasEnabled() ? 1L : 0L) << 5)
+            | ((depthClampEnabled   ? 1L : 0L) <<  6)
             | (((long) blendBits & 0xFFFFFFFFL) << 32);
         long h = OUTPUT_SEED;
         h = Hashing.fmix64(h, bits);
@@ -587,6 +589,7 @@ public final class PipelineCache {
                 .cull_mode(getEffectiveCullMode())
                 .front_face(effectiveFrontFace())
                 .fill_mode(fillMode)
+                .enable_depth_clip(!depthClampEnabled)
                 .enable_depth_bias(effectiveDepthBiasEnabled())
                 .depth_bias_constant_factor(depthBiasConstant)
                 .depth_bias_slope_factor(depthBiasSlopeFactor)
@@ -674,6 +677,7 @@ public final class PipelineCache {
         sb.append("  Rasterizer: cull=").append(getEffectiveCullMode())
           .append(" front=").append(effectiveFrontFace())
           .append(" fill=").append(fillMode)
+          .append(" depthClamp=").append(depthClampEnabled)
           .append(" biasEnabled=").append(effectiveDepthBiasEnabled())
           .append(" biasConst=").append(depthBiasConstant)
           .append(" biasSlope=").append(depthBiasSlopeFactor)
