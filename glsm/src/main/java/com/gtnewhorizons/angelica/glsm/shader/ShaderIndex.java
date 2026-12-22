@@ -62,6 +62,10 @@ public final class ShaderIndex {
         return source;
     }
 
+    public String text(ParserRuleContext context) {
+        return source.substring(GlslVulkanPreprocess.startIdx(context), GlslVulkanPreprocess.stopIdx(context) + 1);
+    }
+
     public List<Token> occurrences(String name) {
         return identifiers.getOrDefault(name, List.of());
     }
@@ -164,6 +168,17 @@ public final class ShaderIndex {
         all.add(single.typeless_declaration());
         all.addAll(rest);
         return all;
+    }
+
+    public static GLSLParser.@Nullable Layout_qualifier_idContext layoutQualifier(@Nullable GLSLParser.Type_qualifierContext qualifier, String name) {
+        if (qualifier == null) return null;
+        for (GLSLParser.Single_type_qualifierContext q : qualifier.single_type_qualifier()) {
+            if (q.layout_qualifier() == null) continue;
+            for (GLSLParser.Layout_qualifier_idContext id : q.layout_qualifier().layout_qualifier_id_list().layout_qualifier_id()) {
+                if (id.IDENTIFIER() != null && name.equals(id.IDENTIFIER().getText())) return id;
+            }
+        }
+        return null;
     }
 
     static GLSLParser.@Nullable Function_prototypeContext prototype(GLSLParser.External_declarationContext external) {

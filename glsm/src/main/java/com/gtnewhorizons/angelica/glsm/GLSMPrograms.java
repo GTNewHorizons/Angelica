@@ -235,8 +235,14 @@ public final class GLSMPrograms {
         if (hasVertex || fragmentShader == 0) return 0;
 
         // Fragment-only program - generate a passthrough vertex shader
-        final String fragSource = RENDER_BACKEND.getShaderSource(fragmentShader, 65536);
-        String vertSource = CompatShaderTransformer.generatePassthroughVertexShader(fragSource);
+        final String fragSource = RENDER_BACKEND.getShaderSource(fragmentShader, RENDER_BACKEND.getShaderi(fragmentShader, GL20.GL_SHADER_SOURCE_LENGTH));
+        String vertSource;
+        try {
+            vertSource = CompatShaderTransformer.generatePassthroughVertexShader(fragSource);
+        } catch (RuntimeException e) {
+            LOGGER.warn("CompatShaderTransformer: No passthrough vertex shader for fragment-only program {}", program, e);
+            return 0;
+        }
         if (RenderSystem.isGLES()) {
             vertSource = CompatShaderTransformer.toGLES(vertSource, GL20.GL_VERTEX_SHADER, false);
         }

@@ -13,6 +13,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL20;
@@ -177,6 +179,15 @@ class GlsmSdlShaderObjectTest {
         final int fragment = shader(GL20.GL_FRAGMENT_SHADER, source);
 
         assertEquals(source, GLSMPrograms.glGetShaderSource(fragment, 65536));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"120, 330", "420 compatibility, 420"})
+    void legacySourceKeepsItsVersionFrom330(String declared, String expected) {
+        final int fragment = shader(GL20.GL_FRAGMENT_SHADER, "#version " + declared + "\nvarying vec4 v;\nuniform sampler2D sampler;\nvoid main() { gl_FragColor = texture2D(sampler, v.xy); }\n");
+
+        final String source = GLSMPrograms.glGetShaderSource(fragment, 65536);
+        assertTrue(source.startsWith("#version " + expected + " core\n"), source);
     }
 
     @Test

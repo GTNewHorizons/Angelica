@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.glsm.shader;
 
+import com.gtnewhorizons.angelica.glsm.CompatShaderTransformer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -163,7 +164,20 @@ class SpirvShaderTranslatorTest {
                     fragColor = flags.on && mask.y && lit ? flags.tint : vec4(1.0);
                 }
                 """,
-                new String[] { "Flags flags", "uvec3 mask", "bool lit" }, new String[0], new String[] { "uniform bool mask" }));
+                new String[] { "Flags flags", "uvec3 mask", "bool lit" }, new String[0], new String[] { "uniform bool mask" }),
+            Arguments.of("a generated passthrough vertex shader", GL20.GL_VERTEX_SHADER, "passthrough.vert", CompatShaderTransformer.generatePassthroughVertexShader("""
+                #version 320 es
+                precision highp float;
+                struct Pair { highp vec2 a; highp float b[2]; };
+                in highp vec4 angelica_TexCoord0;
+                flat in highp ivec2 id;
+                in Pair pair;
+                layout(location = 5) in highp vec4 own;
+                in Block { highp vec3 tint; } block;
+                out highp vec4 color;
+                void main() { color = angelica_TexCoord0 + own; }
+                """),
+                new String[] { "mat4 iris_TextureMatrix" }, new String[] { "flat out ivec2 id;", "out Block", "out vec4 own;" }, new String[0]));
     }
 
     @ParameterizedTest(name = "{0}")

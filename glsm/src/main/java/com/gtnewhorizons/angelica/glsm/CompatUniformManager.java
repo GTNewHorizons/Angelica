@@ -140,11 +140,15 @@ public class CompatUniformManager {
         int lastFragmentGen = -1, lastLightingGen = -1, lastClipPlaneGen = -1, lastTexCoordGen = -1;
         int lastFogMode = -1, lastFogDistanceMode = -1;
         final boolean lights;
+        final boolean material;
         ProgramUniforms(int[] locs) {
             this.locs = locs;
-            boolean any = false;
-            for (int i = LOC_LIGHT_BASE; i < LOC_MAT_BASE; i++) any |= locs[i] != -1;
-            this.lights = any;
+            this.lights = anyLocated(locs, LOC_LIGHT_BASE, LOC_MAT_BASE);
+            this.material = anyLocated(locs, LOC_MAT_BASE, LOC_MAT_BASE + MAT_FIELDS);
+        }
+        private static boolean anyLocated(int[] locs, int from, int to) {
+            for (int i = from; i < to; i++) if (locs[i] != -1) return true;
+            return false;
         }
     }
 
@@ -247,7 +251,7 @@ public class CompatUniformManager {
             pu.lastLightingGen = litGen;
             if (locs[LOC_SCENE_COLOR] != -1) uploadSceneColor(locs);
             if (pu.lights) uploadLightSources(locs);
-            uploadMaterial(locs);
+            if (pu.material) uploadMaterial(locs);
         }
 
         // Clip plane equations + enabled bool — uploaded when enable state or equations change
@@ -472,8 +476,6 @@ public class CompatUniformManager {
     }
 
     private static void uploadMaterial(int[] locs) {
-        // Early exit: if the first material field isn't present, no material uniforms exist
-        if (locs[LOC_MAT_BASE] == -1) return;
         final MaterialState mat = GLSMLighting.getFrontMaterial();
         if (locs[LOC_MAT_BASE + MF_EMISSION] != -1)
             RENDER_BACKEND.uniform4f(locs[LOC_MAT_BASE + MF_EMISSION], mat.emission.x, mat.emission.y, mat.emission.z, mat.emission.w);
