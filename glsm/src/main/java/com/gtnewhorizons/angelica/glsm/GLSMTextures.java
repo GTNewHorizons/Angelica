@@ -649,7 +649,7 @@ public final class GLSMTextures {
         }
 
         // Always delete
-        clearTextureBindings(glCtx, id);
+        clearLiveTextureBindings(glCtx, id);
     }
 
     private static boolean holds(TextureBindingStack bindings, int id) {
@@ -659,7 +659,13 @@ public final class GLSMTextures {
         return false;
     }
 
+    /** For a name the driver no longer has; a merely deferred delete keeps its glPushAttrib copies, because a pop may still bind it. */
     static void clearTextureBindings(GLContextState glCtx, int id) {
+        clearLiveTextureBindings(glCtx, id);
+        for (int i = 0; i <= glCtx.maxBoundTextureUnit; i++) glCtx.textures.getTextureUnitBindings(i).clearSaved(id);
+    }
+
+    private static void clearLiveTextureBindings(GLContextState glCtx, int id) {
         boolean cleared = false;
         for (int i = 0; i <= glCtx.maxBoundTextureUnit; i++) {
             final TextureBindingStack bindings = glCtx.textures.getTextureUnitBindings(i);

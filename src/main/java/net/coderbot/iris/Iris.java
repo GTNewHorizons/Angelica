@@ -955,9 +955,6 @@ public class Iris {
                     PerFrameUniformBlockHarvester.harvest(programs);
                     final DeferredWorldRenderingPipeline pipeline = new DeferredWorldRenderingPipeline(programs);
                     try {
-                        // These are otherwise built lazily on first draw, after this pipeline is gone
-                        pipeline.compileInstancedVariants();
-                        pipeline.compileWideLinePrograms();
                         if (IrisShaderProviderHolder.getProvider() instanceof IrisCeleritasShaderProvider terrain) {
                             terrain.compileTerrainPrograms(pipeline.getCeleritasTerrainPipeline());
                         }

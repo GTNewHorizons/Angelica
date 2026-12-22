@@ -40,6 +40,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.IntPredicate;
 import java.util.function.Supplier;
 
 import static org.lwjgl.sdl.SDLGPU.*;
@@ -138,7 +139,10 @@ public final class ResourceManager {
     public void markFboAttachment(int glId) { fboAttachedGlIds.add(glId); }
     public boolean isFboAttachment(int glId) { return fboAttachedGlIds.contains(glId); }
 
-    public boolean shouldDeferTextureUpload(ContextState st, int glId) { return st.deferUploads && !isFboAttachment(glId); }
+    /** A deferred upload reaches the GPU before the frame's own commands, so a texture they have already written must upload inline. */
+    public boolean shouldDeferTextureUpload(ContextState st, int glId, long texHandle) {
+        return st.deferUploads && !isFboAttachment(glId) && !frameManager.frame().textureWrites.contains(texHandle) && !pendingImageWrites.test(glId);
+    }
 
     private int preferredD24 = SDL_GPU_TEXTUREFORMAT_D24_UNORM;
     private int preferredD24S8 = SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT;
@@ -318,6 +322,11 @@ public final class ResourceManager {
     }
 
     private Runnable textureReplaceHook;
+    private IntPredicate pendingImageWrites = glId -> false;
+
+    public void setPendingImageWrites(IntPredicate usesTexture) {
+        pendingImageWrites = usesTexture;
+    }
 
     public void setTextureReplaceHook(Runnable hook) {
         textureReplaceHook = hook;
@@ -428,6 +437,12 @@ public final class ResourceManager {
     }
 
     public void markTextureWritten(long handle) {
+        final FrameManager.FrameState f = frameManager.frame();
+        if (f.commandBuffer != 0) f.textureWrites.add(handle);
+        bumpTextureVersion(handle);
+    }
+
+    private void bumpTextureVersion(long handle) {
         final AtomicLong version = textureWriteVersions.get(handle);
         if (version == null) return;
         version.incrementAndGet();
@@ -2245,7 +2260,7 @@ public final class ResourceManager {
         st.frameHighestEnqueuedSeq = seq;
         lastTextureUploadSeq = seq;
         markTextureContentDefined(tex);
-        markTextureWritten(tex);
+        bumpTextureVersion(tex);
         tt.enqueue(TransferThread.TextureRegionUpload.acquire(xfer, tex, x, y, w, h, level, size, seq));
         tt.wake();
     }

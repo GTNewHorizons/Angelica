@@ -20,6 +20,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
@@ -443,6 +446,68 @@ class GlsmSdlSamplerLayoutTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aComputeImageAfterManySamplersIsWritten(boolean assigned) {
+        final int source = textures[0] = texture(PATTERN);
+        final int target = textures[1] = texture(BLACK);
+        program = computeProgram(manyResources(9, "uniform sampler2D r%d;", "v = max(v, texelFetch(r%d, p, 0));"));
+        assertTrue(shaderManager().getProgram(program).computeBindingMap.rwStorageTextureGlSlots()[0] >= 8, "the image's compiler binding is past the image units");
+        bindSampler(2, source);
+        GLSMTextures.glBindImageTexture(assigned ? 1 : 0, target, 0, false, 0, GL15.GL_WRITE_ONLY, GL11.GL_RGBA8);
+        GLSMPrograms.glUseProgram(program);
+        for (int i = 0; i < 9; i++) uniform("r" + i, 2);
+        if (assigned) uniform("target", 1);
+        dispatch();
+        assertArrayEquals(PATTERN, GlsmSdlHeadlessRig.readTextureLevel(target, 0), () -> Arrays.toString(GlsmSdlHeadlessRig.readTextureLevel(target, 0)));
+    }
+
+    @Test
+    void anExplicitComputeImageBindingIsItsUnit() {
+        final int source = textures[0] = texture(PATTERN);
+        final int target = textures[1] = texture(BLACK);
+        program = computeProgram(COPY.formatted("texelFetch(source, p, 0)").replace("writeonly uniform", "layout(binding = 1) writeonly uniform"));
+        bindSampler(2, source);
+        GLSMTextures.glBindImageTexture(1, target, 0, false, 0, GL15.GL_WRITE_ONLY, GL11.GL_RGBA8);
+        GLSMPrograms.glUseProgram(program);
+        uniform("source", 2);
+        dispatch();
+        assertArrayEquals(PATTERN, GlsmSdlHeadlessRig.readTextureLevel(target, 0));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "8  | writeonly uniform image2D r%d;              | imageStore(r%d, p, v);                 | writes 9 storage images",
+        "9  | layout(rgba8) readonly uniform image2D r%d; | v = max(v, imageLoad(r%d, p));         | reads 9 readonly storage images",
+        "17 | uniform sampler2D r%d;                      | v = max(v, texelFetch(r%d, p, 0));     | samples 17 textures"})
+    void tooManyComputeTexturesFailLink(int count, String declaration, String use, String reason) {
+        program = linkCompute(manyResources(count, declaration, use));
+        assertEquals(0, GLSMPrograms.glGetProgrami(program, GL20.GL_LINK_STATUS));
+        final String log = GLSMPrograms.glGetProgramInfoLog(program, 4096);
+        assertTrue(log.contains(reason), log);
+    }
+
+    private static String manyResources(int count, String declaration, String use) {
+        final StringBuilder declarations = new StringBuilder();
+        final StringBuilder uses = new StringBuilder();
+        for (int i = 0; i < count; i++) {
+            declarations.append(declaration.formatted(i)).append('\n');
+            uses.append(use.formatted(i)).append('\n');
+        }
+        return """
+            #version 430 core
+            layout(local_size_x = 1, local_size_y = 1) in;
+            %s
+            writeonly uniform image2D target;
+            void main() {
+                ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+                vec4 v = vec4(0.0);
+                %s
+                imageStore(target, p, v);
+            }
+            """.formatted(declarations, uses);
+    }
+
     private static int texture(int[] argb) {
         final int texture = GlsmSdlHeadlessRig.newNearestTexture();
         final ByteBuffer texels = MemoryUtil.memAlloc(argb.length * 4);
@@ -474,12 +539,17 @@ class GlsmSdlSamplerLayoutTest {
     }
 
     private static int computeProgram(String source) {
+        final int compute = linkCompute(source);
+        assertEquals(1, GLSMPrograms.glGetProgrami(compute, GL20.GL_LINK_STATUS), GLSMPrograms.glGetProgramInfoLog(compute, 4096));
+        return compute;
+    }
+
+    private static int linkCompute(String source) {
         final int shader = GlTestSupport.compile(GL43.GL_COMPUTE_SHADER, source);
         final int compute = GLSMPrograms.glCreateProgram();
         GLSMPrograms.glAttachShader(compute, shader);
         GLSMPrograms.glLinkProgram(compute);
         GLSMPrograms.glDeleteShader(shader);
-        assertEquals(1, GLSMPrograms.glGetProgrami(compute, GL20.GL_LINK_STATUS), GLSMPrograms.glGetProgramInfoLog(compute, 4096));
         return compute;
     }
 

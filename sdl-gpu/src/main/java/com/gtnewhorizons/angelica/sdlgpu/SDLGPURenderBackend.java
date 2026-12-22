@@ -335,6 +335,7 @@ public class SDLGPURenderBackend extends RenderBackend {
         pipelineApplier.setDeferredUploadSink(this::enqueuePreCopied);
         frameManager.setRenderPassEndHook(vertexWriteReplayer::flush);
         resourceManager.setTextureReplaceHook(this::flushVertexWritesBeforeTextureChange);
+        resourceManager.setPendingImageWrites(vertexWriteReplayer::pendingCapturesUse);
         resourceManager.setTextureReleaseListener(movedSamplerCopies::releaseCopyOf);
         resourceManager.setTextureHandleMovedListener((oldHandle, newHandle) -> FBOClearTracker.movePendingClears(s(), oldHandle, newHandle));
         frameManager.setPreRenderPassHook(() -> {
@@ -1960,7 +1961,7 @@ public class SDLGPURenderBackend extends RenderBackend {
         final ContextState st = s();
         final ResourceManager.TextureMeta meta = resourceManager.getTextureMeta(region.glId());
         final boolean clearResolved = fboClearTracker.resolvePendingClearBeforeUpload(st, region.texHandle(), meta, region.level(), region.x(), region.y(), region.width(), region.height());
-        final boolean defer = !clearResolved && resourceManager.shouldDeferTextureUpload(st, region.glId());
+        final boolean defer = !clearResolved && resourceManager.shouldDeferTextureUpload(st, region.glId(), region.texHandle());
         if (!defer || !resourceManager.commitTextureStagingDeferred(st, region)) {
             final long cp = frameManager.ensureCopyPass();
             if (cp == 0) {
@@ -2146,7 +2147,7 @@ public class SDLGPURenderBackend extends RenderBackend {
             cs.pipeline.setColorTargetFormats(cachedSwapchainFormatArray);
             cs.pipeline.setDrawBuffers(null);
             cs.pipeline.setDepthTargetFormat(resourceManager.getSwapchainDepthStencilFormat());
-        } else if (drawing != null && drawing.getColorTexture() != 0) {
+        } else if (drawing != null) {
             fboClearTracker.updatePipelineCacheColorFormats(cs, drawing);
             cs.pipeline.setDepthTargetFormat(drawing.depthTexture != 0 ? drawing.depthFormat : 0);
         }

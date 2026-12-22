@@ -3,7 +3,6 @@ package com.gtnewhorizons.angelica.sdlgpu.resource;
 import com.gtnewhorizons.angelica.glsm.backend.CopyRectClip;
 import com.gtnewhorizons.angelica.glsm.texture.TextureInfo;
 import com.gtnewhorizons.angelica.sdlgpu.device.Device;
-import com.gtnewhorizons.angelica.sdlgpu.device.Submits;
 import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
 import com.gtnewhorizons.angelica.sdlgpu.frame.FrameManager;
 import com.gtnewhorizons.angelica.sdlgpu.resource.ResourceManager;
@@ -50,7 +49,7 @@ public final class TextureOps {
         if (meta == null || level >= meta.levels()) return false;
         if (src == null || texHandle == 0 || frameManager.getCommandBuffer() == 0) return false;
         final boolean clearResolved = fboClearTracker.resolvePendingClearBeforeUpload(st, texHandle, meta, level, x, y, w, h);
-        final boolean defer = !clearResolved && resourceManager.shouldDeferTextureUpload(st, glId);
+        final boolean defer = !clearResolved && resourceManager.shouldDeferTextureUpload(st, glId, texHandle);
         final long cp = defer ? 0L : frameManager.ensureCopyPass();
         if (!defer && cp == 0) return false;
         final ByteBuffer unpacked = PixelOps.applyUnpackPixelStore(src, w, h, srcFormat, srcType, st.pixelStore);
@@ -296,7 +295,7 @@ public final class TextureOps {
             generateMipmaps(uploadCb, handle, meta);
         }
 
-        if (!Submits.submit(uploadCb)) {
+        if (!frameManager.submitTracked(f, uploadCb)) {
             device.reportGpuFailure("submit mipmap generation CB");
         }
         frameManager.noteMipGenSubmit();

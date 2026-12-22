@@ -3,10 +3,7 @@ package com.gtnewhorizons.angelica.sdlgpu.glsm;
 import com.gtnewhorizons.angelica.glsm.GLSMBuffers;
 import com.gtnewhorizons.angelica.glsm.GLSMFramebuffer;
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
-import com.gtnewhorizons.angelica.glsm.backend.BackendManager;
-import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
 import com.gtnewhorizons.angelica.glsm.texture.TextureStaging;
-import com.gtnewhorizons.angelica.sdlgpu.SDLGPUGate;
 import com.gtnewhorizons.angelica.sdlgpu.resource.ResourceManager;
 import com.gtnewhorizons.angelica.sdlgpu.resource.TransferThread;
 import org.junit.jupiter.api.AfterAll;
@@ -46,25 +43,12 @@ class GlsmSdlTextureStagingTest {
 
     @BeforeAll
     static void boot() {
-        final Object backend = BackendManager.RENDER_BACKEND;
-        if (Reflect.get(backend, "transferThread") == null) {
-            final ResourceManager rm = GlsmSdlHeadlessRig.resourceManager();
-            installed = new TransferThread(SDLGPUGate.device(), rm);
-            Reflect.set(backend, "transferThread", installed);
-            rm.setTransferThread(installed);
-        }
+        installed = GlsmSdlHeadlessRig.installTransferThread();
     }
 
     @AfterAll
     static void removeTransferThread() throws InterruptedException {
-        if (installed == null) return;
-        GlsmSdlHeadlessRig.endFrame();
-        installed.shutdown();
-        installed.getThread().join();
-        final Object backend = BackendManager.RENDER_BACKEND;
-        Reflect.set(backend, "transferThread", null);
-        final ResourceManager rm = GlsmSdlHeadlessRig.resourceManager();
-        rm.setTransferThread(null);
+        GlsmSdlHeadlessRig.removeTransferThread(installed);
         installed = null;
     }
 

@@ -42,6 +42,12 @@ public final class TextureBindingStack extends TextureBinding implements CowStat
         else restoreSavedFrom(stack[s]);
     }
 
+    public void clearSaved(int texture) {
+        for (TextureBinding saved : stack) {
+            if (saved != null) saved.clearBinding(texture);
+        }
+    }
+
     @Override
     public boolean topSlotChanged() {
         return !cow.isEmpty() && !savedSameAs(stack[cow.top()]);
