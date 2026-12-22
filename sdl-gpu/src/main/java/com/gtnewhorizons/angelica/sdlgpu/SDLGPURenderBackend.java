@@ -172,9 +172,8 @@ public class SDLGPURenderBackend extends RenderBackend {
     private final MovedSamplerCopies movedSamplerCopies = new MovedSamplerCopies(device, frameManager, resourceManager, movedSamplerConversion);
     private final StorageTextureBinder storageTextureBinder = new StorageTextureBinder(resourceManager, shaderManager, movedSamplerCopies);
     private final StorageBufferBinder storageBufferBinder = new StorageBufferBinder(resourceManager, shaderManager);
-    private final ComputeBinder computeBinder = new ComputeBinder(device, frameManager, resourceManager, shaderManager, samplerBinder);
-    private final VoxelizationDispatcher voxelizationDispatcher =
-        new VoxelizationDispatcher(computeBinder);
+    private final ComputeBinder computeBinder = new ComputeBinder(device, frameManager, resourceManager, shaderManager, samplerBinder, fboClearTracker);
+    private final VoxelizationDispatcher voxelizationDispatcher = new VoxelizationDispatcher(computeBinder);
     private final VertexAttribs vertexAttribs = new VertexAttribs();
     private final TextureOps textureOps = new TextureOps(device, frameManager, resourceManager, fboClearTracker);
     private final ReadbackShadows readbackShadows = new ReadbackShadows(device, resourceManager, fenceTracker);

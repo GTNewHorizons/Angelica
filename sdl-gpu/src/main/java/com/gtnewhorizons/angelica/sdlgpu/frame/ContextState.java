@@ -170,6 +170,7 @@ public final class ContextState {
     public int lastFlushedSamplerBindGen = -1;
     public int lastFlushedProgram = -1;
     public int lastFlushedPendingMutationGen = -1;
+    public int lastFlushedImageBindGen = -1;
     public long lastPushedCbVs;
     public long lastPushedCbFs;
     public int lastPushedProgramVs;
@@ -320,6 +321,7 @@ public final class ContextState {
     public final int[] computeAliasImageUnits = new int[MAX_IMAGE_UNITS];
     public final int[] computeAliasImageBySampler = new int[boundTextures.length];
     public final int[] computeAliasFormatByImage = new int[MAX_IMAGE_UNITS];
+    public final int[] computeFlushGlIds = new int[MAX_SAMPLERS + 2 * MAX_IMAGE_UNITS];
 
     public final MappedRange mappingScratch = new MappedRange();
 
@@ -472,6 +474,7 @@ public final class ContextState {
         lastFlushedSamplerBindGen = -1;
         lastFlushedProgram = -1;
         lastFlushedPendingMutationGen = -1;
+        lastFlushedImageBindGen = -1;
         lastPushedCbVs = 0;
         lastPushedCbFs = 0;
         lastPushedProgramVs = -1;
