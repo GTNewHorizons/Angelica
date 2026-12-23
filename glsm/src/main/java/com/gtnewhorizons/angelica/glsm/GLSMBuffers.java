@@ -700,6 +700,7 @@ public final class GLSMBuffers {
 
     private record IndexedLimits(int bindings, int offsetMask, int sizeMask) {}
 
+    private static final IndexedLimits UNSUPPORTED = new IndexedLimits(0, 0, 0);
     private static IndexedLimits uniformLimits, storageLimits, atomicCounterLimits, feedbackLimits;
 
     private static IndexedLimits indexedLimits(int target) {
@@ -713,7 +714,16 @@ public final class GLSMBuffers {
         return limits != null ? limits : loadIndexedLimits(target);
     }
 
+    private static boolean supportsIndexedTarget(int target) {
+        return RenderSystem.isGLES() || switch (target) {
+            case GL43.GL_SHADER_STORAGE_BUFFER -> RenderSystem.supportsSSBO();
+            case GL42.GL_ATOMIC_COUNTER_BUFFER -> GLStateManager.capabilities.OpenGL42 || GLStateManager.capabilities.GL_ARB_shader_atomic_counters;
+            default -> true;
+        };
+    }
+
     private static IndexedLimits loadIndexedLimits(int target) {
+        if (!supportsIndexedTarget(target)) return UNSUPPORTED;
         return switch (target) {
             case GL31.GL_UNIFORM_BUFFER -> uniformLimits = new IndexedLimits(RENDER_BACKEND.getInteger(GL31.GL_MAX_UNIFORM_BUFFER_BINDINGS), RENDER_BACKEND.getInteger(GL31.GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT) - 1, 0);
             case GL43.GL_SHADER_STORAGE_BUFFER -> storageLimits = new IndexedLimits(RENDER_BACKEND.getShaderStorageBindingLimit(), RENDER_BACKEND.getInteger(GL43.GL_SHADER_STORAGE_BUFFER_OFFSET_ALIGNMENT) - 1, 0);
