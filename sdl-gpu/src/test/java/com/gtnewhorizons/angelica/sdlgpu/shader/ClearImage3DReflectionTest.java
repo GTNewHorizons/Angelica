@@ -3,6 +3,7 @@ package com.gtnewhorizons.angelica.sdlgpu.shader;
 import com.gtnewhorizons.angelica.glsm.shader.GlslVulkanPreprocess;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.glsm.testutil.TestPaths;
+import com.gtnewhorizons.angelica.spirv.object.ShaderObject;
 import com.gtnewhorizons.angelica.spirv.reflect.StageReflection;
 import com.gtnewhorizons.angelica.spirv.reflect.UboMember;
 import org.junit.jupiter.api.Test;
@@ -25,29 +26,19 @@ class ClearImage3DReflectionTest {
     }
 
     @Test
-    void compileShaderLeavesComputeSpirvPristine() throws Exception {
+    void compileShaderLeavesComputeSpirvPristine() {
         final ShaderManager sm = new ShaderManager(null);
         final int shader = sm.createShader(GL43.GL_COMPUTE_SHADER);
         sm.shaderSource(shader, source());
         sm.compileShader(shader);
 
-        final var shaderObjects = ShaderManager.class.getDeclaredField("shaderObjects");
-        shaderObjects.setAccessible(true);
-        final Object obj = ((java.util.Map<?, ?>) shaderObjects.get(sm)).values().iterator().next();
-        final var objClass = obj.getClass();
-        final var compiledField = objClass.getDeclaredField("compiled");
-        compiledField.setAccessible(true);
-        assertTrue((boolean) compiledField.get(obj), "clear compute must compile");
-        final var reflField = objClass.getDeclaredField("reflection");
-        reflField.setAccessible(true);
-        assertTrue(reflField.get(obj) == StageReflection.EMPTY,
+        final ShaderObject<ShaderManager.GraphicsBindingMap> obj = sm.getShader(shader);
+        assertTrue(obj.compiled, "clear compute must compile");
+        assertTrue(obj.reflection == StageReflection.EMPTY,
             "compute shaders must not receive the graphics-convention reflection; link reflects the compute-remapped copy");
 
-        final var spirvField = objClass.getDeclaredField("spirv");
-        spirvField.setAccessible(true);
-        final ByteBuffer pristine = (ByteBuffer) spirvField.get(obj);
-        final ByteBuffer copy = MemoryUtil.memAlloc(pristine.remaining());
-        copy.put(pristine.duplicate()).flip();
+        final ByteBuffer copy = MemoryUtil.memAlloc(obj.spirv.remaining());
+        copy.put(obj.spirv.duplicate()).flip();
         try {
             ShaderManager.remapSpirvForComputeSDLGPU(copy);
             final List<String> members = ShaderManager.reflectStage(copy, ShaderType.COMPUTE)

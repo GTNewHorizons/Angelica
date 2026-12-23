@@ -32,7 +32,7 @@ class PrewarmSourceFidelityTest {
         final int shader = sm.createShader(GL20.GL_VERTEX_SHADER);
         sm.shaderSource(shader, RAW);
 
-        final String stored = sm.getShaderSource(shader);
+        final String stored = sm.getShader(shader).source;
         assertNotEquals(RAW, stored, "a prewarm hit must not leave the raw pre-transform source on the shader");
         assertTrue(stored.contains(CLIP_Z), "stored source must carry the GL->Vulkan depth remap that the cached SPIR-V was built with\n\n" + stored);
     }
@@ -43,7 +43,7 @@ class PrewarmSourceFidelityTest {
         final int shader = sm.createShader(GL20.GL_VERTEX_SHADER);
         sm.shaderSource(shader, RAW);
 
-        final String stored = sm.getShaderSource(shader);
+        final String stored = sm.getShader(shader).source;
         assertTrue(stored.contains(CLIP_Z), "the non-prewarm path must agree with the prewarm path\n\n" + stored);
     }
 }

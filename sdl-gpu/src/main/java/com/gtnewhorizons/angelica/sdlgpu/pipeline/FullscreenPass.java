@@ -116,7 +116,7 @@ public final class FullscreenPass {
 
             final ShaderManager.ProgramObject po = shaderManager.getProgram(prog);
             if (po == null || !po.linked) {
-                vertexFailed = !shaderManager.isCompiled(vertexShaderId);
+                vertexFailed = !shaderManager.getShader(vertexShaderId).compiled;
                 LOG.error("{}: program failed to link: {}", label, po == null ? "no program object" : po.infoLog);
                 return 0;
             }
@@ -138,7 +138,7 @@ public final class FullscreenPass {
             if (fragmentShader == 0) LOG.error("{}: fragment SDL shader creation failed", label);
             return fragmentShader;
         } finally {
-            shaderManager.releaseProgramFinal(prog);
+            shaderManager.deleteProgram(prog, false);
             shaderManager.deleteShader(fs);
         }
     }

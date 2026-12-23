@@ -73,6 +73,7 @@ import com.gtnewhorizons.angelica.sdlgpu.sampler.SamplerBinder;
 import com.gtnewhorizons.angelica.sdlgpu.sampler.StorageBufferBinder;
 import com.gtnewhorizons.angelica.sdlgpu.sampler.StorageTextureBinder;
 import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager;
+import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager.UniformEntry;
 import com.gtnewhorizons.angelica.sdlgpu.splash.SplashDispatcher;
 import com.gtnewhorizons.angelica.sdlgpu.frame.OffscreenTarget;
 import com.gtnewhorizons.angelica.sdlgpu.util.DebugLabels;
@@ -80,7 +81,6 @@ import com.gtnewhorizons.angelica.sdlgpu.util.SdlDebugMessages;
 import com.gtnewhorizons.angelica.gpu.debug.DebugMessageRelay;
 import com.gtnewhorizons.angelica.glsm.threading.ThreadRegistry;
 
-import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
@@ -138,6 +138,7 @@ import org.lwjglx.opengl.Display;
 import me.eigenraven.lwjgl3ify.api.DisplayEvents;
 import com.gtnewhorizons.angelica.gpu.compat.Lwjgl3GLCapabilitiesShim;
 import com.gtnewhorizons.angelica.spirv.link.UniformMemberInfo;
+import com.gtnewhorizons.angelica.spirv.object.ShaderObject;
 import me.eigenraven.lwjgl3ify.api.GLCapabilitiesOverride;
 
 import static org.lwjgl.sdl.SDLGPU.*;
@@ -291,7 +292,7 @@ public class SDLGPURenderBackend extends RenderBackend {
         ShaderManager.prewarmSpirv(transformedSource, bodyTree, headerLen, glShaderType);
     }
 
-    @Override public void clearShaderPrewarmCache() { ShaderManager.clearPrewarmCache(); }
+    @Override public void clearShaderPrewarmCache() { shaderManager.clearSourceCaches(); }
 
     private boolean hasWindow() {
         return device.getClaimedWindow() != 0L;
@@ -2658,22 +2659,16 @@ public class SDLGPURenderBackend extends RenderBackend {
     @Override public void deleteShader(int shader) { shaderManager.deleteShader(shader); }
     @Override public void shaderSource(int shader, CharSequence source) { shaderManager.shaderSource(shader, source); }
     @Override public void compileShader(int shader) { shaderManager.compileShader(shader); }
-    @Override public boolean isShader(int obj)  { return shaderManager.isShader(obj); }
-    @Override public boolean isProgram(int obj) { return shaderManager.isProgram(obj); }
+    @Override public boolean isShader(int obj)  { return shaderManager.getShader(obj) != null; }
+    @Override public boolean isProgram(int obj) { return shaderManager.getProgram(obj) != null; }
     @Override public int createProgram() { return shaderManager.createProgram(); }
     @Override public void deleteProgram(int program) {
         debugLabels.onProgramDeleted(program);
-        uniformEntriesCache.remove(program);
-        if (s().boundProgram == program) {
-            shaderManager.markProgramForDeletion(program);
-            return;
-        }
-        shaderManager.releaseProgramFinal(program);
+        shaderManager.deleteProgram(program, s().boundProgram == program);
     }
     @Override public void attachShader(int program, int shader) { shaderManager.attachShader(program, shader); }
-    @Override public void detachShader(int program, int shader) { /* No-op: SDL GPU shaders only needed at link time */ }
+    @Override public void detachShader(int program, int shader) { shaderManager.detachShader(program, shader); }
     @Override public void linkProgram(int program) {
-        uniformEntriesCache.remove(program);
         shaderManager.linkProgram(program);
         final ContextState st = s();
         if (st.boundProgram == program) {
@@ -2708,12 +2703,7 @@ public class SDLGPURenderBackend extends RenderBackend {
         if (prevBoundProgram == program) return;
         debugLabels.updateAutoDebugGroup(st, program);
 
-        if (prevBoundProgram != 0) {
-            final ShaderManager.ProgramObject prevProg = shaderManager.getProgram(prevBoundProgram);
-            if (prevProg != null && prevProg.deletePending) {
-                shaderManager.releaseProgramFinal(prevBoundProgram);
-            }
-        }
+        if (prevBoundProgram != 0) shaderManager.programNoLongerCurrent(prevBoundProgram);
         st.boundProgram = program;
         st.appliedLogicOpKey = 0;
         st.activeLogicOpVariant = null;
@@ -2780,9 +2770,12 @@ public class SDLGPURenderBackend extends RenderBackend {
     }
 
 
-    @Override public String getShaderInfoLog(int shader, int maxLength) { return shaderManager.getShaderInfoLog(shader); }
+    @Override public String getShaderInfoLog(int shader, int maxLength) {
+        final ShaderObject<?> obj = shaderManager.getShader(shader);
+        return obj != null ? obj.infoLog : "";
+    }
     @Override public void getShaderInfoLog(int shader, IntBuffer length, ByteBuffer infoLog) {
-        writeUtf8(shaderManager.getShaderInfoLog(shader), length, infoLog);
+        writeUtf8(getShaderInfoLog(shader, 0), length, infoLog);
     }
     @Override public String getProgramInfoLog(int program, int maxLength) { return shaderManager.getProgramInfoLog(program); }
     @Override public void getProgramInfoLog(int program, IntBuffer length, ByteBuffer infoLog) {
@@ -2806,20 +2799,29 @@ public class SDLGPURenderBackend extends RenderBackend {
         return s == null || s.isEmpty() ? 0 : s.getBytes(StandardCharsets.UTF_8).length + 1;
     }
     @Override public int getShaderi(int shader, int pname) {
+        final ShaderObject<?> obj = shaderManager.getShader(shader);
+        if (obj == null) return 0;
         return switch (pname) {
-            case GL20.GL_COMPILE_STATUS  ->  shaderManager.isCompiled(shader) ? 1 : 0;
-            case GL20.GL_SHADER_TYPE     ->  shaderManager.getShaderType(shader);
-            case GL20.GL_INFO_LOG_LENGTH ->  glStringLength(shaderManager.getShaderInfoLog(shader));
-            case GL20.GL_SHADER_SOURCE_LENGTH -> glStringLength(shaderManager.getShaderSource(shader));
+            case GL20.GL_COMPILE_STATUS  ->  obj.compiled ? 1 : 0;
+            case GL20.GL_SHADER_TYPE     ->  obj.type;
+            case GL20.GL_INFO_LOG_LENGTH ->  glStringLength(obj.infoLog);
+            case GL20.GL_SHADER_SOURCE_LENGTH -> glStringLength(obj.rawSource);
+            case GL20.GL_DELETE_STATUS   ->  obj.isDeletePending() ? 1 : 0;
             default -> 0;
         };
     }
     @Override public int getProgrami(int program, int pname) {
         return switch (pname) {
-            case GL20.GL_LINK_STATUS -> shaderManager.isLinked(program) ? 1 : 0;
-            case GL20.GL_VALIDATE_STATUS -> shaderManager.isLinked(program) ? 1 : 0;
+            case GL20.GL_LINK_STATUS, GL20.GL_VALIDATE_STATUS -> {
+                final ShaderManager.ProgramObject prog = shaderManager.getProgram(program);
+                yield prog != null && prog.linked ? 1 : 0;
+            }
             case GL20.GL_INFO_LOG_LENGTH -> glStringLength(shaderManager.getProgramInfoLog(program));
-            case GL20.GL_ATTACHED_SHADERS -> shaderManager.getAttachedShaderCount(program);
+            case GL20.GL_DELETE_STATUS -> {
+                final ShaderManager.ProgramObject prog = shaderManager.getProgram(program);
+                yield prog != null && prog.deletePending ? 1 : 0;
+            }
+            case GL20.GL_ATTACHED_SHADERS -> shaderManager.attachedCount(program);
             case GL20.GL_ACTIVE_UNIFORMS -> {
                 final var entries = getOrBuildUniformEntries(program);
                 yield entries != null ? entries.size() : 0;
@@ -2827,7 +2829,7 @@ public class SDLGPURenderBackend extends RenderBackend {
             case GL20.GL_ACTIVE_UNIFORM_MAX_LENGTH -> {
                 final var entries = getOrBuildUniformEntries(program);
                 int max = 0;
-                if (entries != null) for (UniformEntry e : entries) max = Math.max(max, e.name.length() + 1);
+                if (entries != null) for (UniformEntry e : entries) max = Math.max(max, e.name().length() + 1);
                 yield max;
             }
             case GL20.GL_ACTIVE_ATTRIBUTES -> {
@@ -2844,14 +2846,11 @@ public class SDLGPURenderBackend extends RenderBackend {
         };
     }
 
-    private record UniformEntry(String name, int glType, int arrayLen) {}
-    private final Int2ObjectOpenHashMap<List<UniformEntry>> uniformEntriesCache = new Int2ObjectOpenHashMap<>();
-
     private List<UniformEntry> getOrBuildUniformEntries(int program) {
-        final List<UniformEntry> cached = uniformEntriesCache.get(program);
-        if (cached != null) return cached;
         final ShaderManager.ProgramObject prog = shaderManager.getProgram(program);
         if (prog == null || !prog.linked) return null;
+        final List<UniformEntry> cached = prog.uniformEntries;
+        if (cached != null) return cached;
         final ArrayList<UniformEntry> result = new ArrayList<>(prog.nameToLocation.size());
         for (Map.Entry<String, Integer> e : prog.nameToLocation.entrySet()) {
             final String name = e.getKey();
@@ -2882,15 +2881,20 @@ public class SDLGPURenderBackend extends RenderBackend {
         }
         result.sort(Comparator.comparing(UniformEntry::name));
         final List<UniformEntry> immutable = Collections.unmodifiableList(result);
-        uniformEntriesCache.put(program, immutable);
+        prog.uniformEntries = immutable;
         return immutable;
     }
 
     @Override public void getAttachedShaders(int program, IntBuffer count, IntBuffer shaders) {
-        shaderManager.getAttachedShaders(program, count, shaders);
+        final int written = shaders != null ? shaderManager.copyAttached(program, shaders) : 0;
+        if (count != null && count.remaining() > 0) count.put(count.position(), written);
+    }
+    private String originalSource(int shader) {
+        final ShaderObject<?> obj = shaderManager.getShader(shader);
+        return obj != null ? obj.rawSource : "";
     }
     @Override public String getShaderSource(int shader, int maxLength) {
-        final String src = shaderManager.getShaderSource(shader);
+        final String src = originalSource(shader);
         return maxLength > 0 && src.length() > maxLength ? src.substring(0, maxLength) : src;
     }
     @Override public void getProgramiv(int program, int pname, IntBuffer params) {
@@ -3015,7 +3019,7 @@ public class SDLGPURenderBackend extends RenderBackend {
         return Math.max(unit, 0);
     }
     @Override public void getShaderSource(int shader, IntBuffer length, ByteBuffer source) {
-        writeUtf8(shaderManager.getShaderSource(shader), length, source);
+        writeUtf8(originalSource(shader), length, source);
     }
 
     @Override public void uniform1i(int location, int v0) {

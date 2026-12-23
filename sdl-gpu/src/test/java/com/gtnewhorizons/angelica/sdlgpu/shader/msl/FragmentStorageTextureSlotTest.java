@@ -1,9 +1,9 @@
 package com.gtnewhorizons.angelica.sdlgpu.shader.msl;
 
 import com.gtnewhorizons.angelica.glsm.shader.GlslVulkanPreprocess;
-import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
 import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager;
 import com.gtnewhorizons.angelica.sdlgpu.shader.cross.CrossCompileCache;
+import com.gtnewhorizons.angelica.spirv.object.ShaderObject;
 import com.gtnewhorizons.angelica.spirv.reflect.StageReflection;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -14,7 +14,6 @@ import org.lwjgl.util.shaderc.Shaderc;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -128,13 +127,11 @@ class FragmentStorageTextureSlotTest {
         sm.shaderSource(shader, source);
         sm.compileShader(shader);
 
-        final Map<?, ?> shaderObjects = Reflect.get(sm, "shaderObjects");
-        final Object obj = shaderObjects.values().iterator().next();
-        assertTrue(Reflect.<Boolean>get(obj, "compiled"), label + " must compile");
-        final ByteBuffer spirv = Reflect.get(obj, "spirv");
-        final StageReflection refl = Reflect.get(obj, "reflection");
+        final ShaderObject<ShaderManager.GraphicsBindingMap> obj = sm.getShader(shader);
+        assertTrue(obj.compiled, label + " must compile");
+        final StageReflection refl = obj.reflection;
 
-        final CrossCompileCache.Output out = MslCrossCompile.compile(spirv, GL20.GL_FRAGMENT_SHADER, false);
+        final CrossCompileCache.Output out = MslCrossCompile.compile(obj.spirv, GL20.GL_FRAGMENT_SHADER, false);
         try {
             final String msl = StandardCharsets.UTF_8.decode(out.code().duplicate()).toString();
             final int samplerCount = refl.counts().numSamplers();

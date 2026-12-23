@@ -2,6 +2,7 @@ package com.gtnewhorizons.angelica.sdlgpu.shader;
 
 import com.gtnewhorizons.angelica.glsm.shader.ShaderCacheIO;
 import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager.GraphicsBindingMap;
+import com.gtnewhorizons.angelica.spirv.prewarm.PrewarmCache;
 import com.gtnewhorizons.angelica.spirv.transform.ShaderTransform;
 import com.gtnewhorizons.angelica.spirv.reflect.BlockReflection;
 import com.gtnewhorizons.angelica.spirv.reflect.ResourceCounts;
@@ -32,8 +33,6 @@ final class ShaderStageSerializer {
 
     static final int FORMAT_VERSION = 2;
 
-    record Stage(byte[] spirv, StageReflection reflection, GraphicsBindingMap bindingMap, Set<String> boolUniforms, String source) {}
-
     private interface Reader<T> {
         T read(ByteBuffer in);
     }
@@ -61,7 +60,7 @@ final class ShaderStageSerializer {
         return bytes.toByteArray();
     }
 
-    static Stage decode(byte[] data) {
+    static PrewarmCache.Stage<GraphicsBindingMap> decode(byte[] data) {
         try {
             final ByteBuffer in = ByteBuffer.wrap(data);
             if (in.getInt() != FORMAT_VERSION) return null;
@@ -70,7 +69,7 @@ final class ShaderStageSerializer {
             final GraphicsBindingMap bindingMap = new GraphicsBindingMap(readInts(in), readInts(in), readInts(in));
             final Set<String> bools = readStrSet(in);
             final String source = readStr(in);
-            return new Stage(spirv, reflection, bindingMap, bools, source);
+            return new PrewarmCache.Stage<>(spirv, reflection, bindingMap, bools, source);
         } catch (RuntimeException e) {
             return null;
         }
