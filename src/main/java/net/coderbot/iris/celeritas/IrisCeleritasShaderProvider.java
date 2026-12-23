@@ -68,6 +68,14 @@ public class IrisCeleritasShaderProvider implements IrisShaderProvider {
         overrides.deleteShaders();
     }
 
+    public void prepareTerrainPrograms(CeleritasTerrainPipeline pipeline) {
+        if (pipeline == null) {
+            overrides.deleteShaders();
+            return;
+        }
+        overrides.prepareShaders(pipeline);
+    }
+
     // A separate overrides instance, so the terrain programs in use are left alone
     public void compileTerrainPrograms(CeleritasTerrainPipeline pipeline) {
         if (pipeline == null) return;

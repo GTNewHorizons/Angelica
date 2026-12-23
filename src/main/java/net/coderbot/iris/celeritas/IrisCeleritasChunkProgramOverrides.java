@@ -100,7 +100,7 @@ public class IrisCeleritasChunkProgramOverrides {
             final GlObject program = (GlObject) context;
             try {
                 return new IrisCeleritasChunkShaderInterface(program.handle(), context, pipeline, pass.isShadow(), blendOverride, bufferOverrides, pipeline.getCustomUniforms());
-            } catch (ProgramSamplers.OutOfTextureUnitsException e) {
+            } catch (RuntimeException e) {
                 program.delete();
                 throw e;
             }
@@ -115,18 +115,15 @@ public class IrisCeleritasChunkProgramOverrides {
             }
         }
 
-        final GlShader vertShader = createVertexShader(pass, pipeline);
-        final GlShader geomShader = createGeometryShader(pass, pipeline);
-        final GlShader fragShader = createFragmentShader(pass, pipeline);
-
-        if (vertShader == null || fragShader == null) {
-            if (vertShader != null) vertShader.delete();
-            if (geomShader != null) geomShader.delete();
-            if (fragShader != null) fragShader.delete();
-            return null;
-        }
-
+        GlShader vertShader = null;
+        GlShader geomShader = null;
+        GlShader fragShader = null;
         try {
+            vertShader = createVertexShader(pass, pipeline);
+            geomShader = createGeometryShader(pass, pipeline);
+            fragShader = createFragmentShader(pass, pipeline);
+            if (vertShader == null || fragShader == null) return null;
+
             final GlProgram.Builder builder = GlProgram.builder(name);
 
             builder.attachShader(vertShader);
@@ -145,9 +142,9 @@ public class IrisCeleritasChunkProgramOverrides {
             }
             return program;
         } finally {
-            vertShader.delete();
+            if (vertShader != null) vertShader.delete();
             if (geomShader != null) geomShader.delete();
-            fragShader.delete();
+            if (fragShader != null) fragShader.delete();
         }
     }
 
@@ -190,6 +187,23 @@ public class IrisCeleritasChunkProgramOverrides {
             deleteShaders();
         }
         shadersCreated = true;
+    }
+
+    public void prepareShaders(CeleritasTerrainPipeline pipeline) {
+        versionCounterForShaderReload = Iris.getPipelineManager().getVersionCounterForSodiumShaderReload();
+        deleteShaders();
+        final long start = System.nanoTime();
+        final ChunkVertexType vertexType = TerrainVertexFormats.forShaders();
+        try {
+            createShaders(pipeline, pass -> createShaderOrFallBack(pass, pipeline, vertexType));
+        } catch (RuntimeException e) {
+            deleteShaders();
+            Iris.logger.warn("Failed to build the terrain programs, trying again at the first terrain draw", e);
+            return;
+        }
+        // A texture unit fallback changes the format the renderer is built with, so these no longer match it
+        if (TerrainVertexFormats.forShaders() != vertexType) deleteShaders();
+        Iris.logger.info("[Load #{}] DWRP phase=terrain elapsed_ms={}", Iris.getShaderPackLoadId(), String.format("%.1f", (System.nanoTime() - start) / 1_000_000.0));
     }
 
     @Nullable
