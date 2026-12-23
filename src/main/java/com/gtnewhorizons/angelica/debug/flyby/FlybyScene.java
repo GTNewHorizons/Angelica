@@ -6,6 +6,7 @@ import net.minecraft.command.CommandBase;
 import net.coderbot.iris.Iris;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.effect.EntityLightningBolt;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
@@ -150,6 +151,7 @@ final class FlybyScene {
             if (line.startsWith("tile ")) return placeTile(sender, line);
             if (line.startsWith("activate ")) return activate(sender, line);
             if (line.startsWith("fill ")) return fill(sender, line);
+            if (line.startsWith("lightning ")) return lightning(sender, line);
         } catch (NBTException | IOException | RuntimeException e) {
             LOGGER.warn("Flyby scene: '{}' failed", line, e);
             return false;
@@ -273,6 +275,14 @@ final class FlybyScene {
             }
         }
         return true;
+    }
+
+    private static boolean lightning(FlybyCommandSender sender, String line) {
+        final String[] args = line.split("\\s+");
+        if (args.length != 4) return false;
+        final ChunkCoordinates pos = position(sender, args, 1);
+        final World world = sender.getEntityWorld();
+        return world.addWeatherEffect(new EntityLightningBolt(world, pos.posX, pos.posY, pos.posZ));
     }
 
     private static ChunkCoordinates position(FlybyCommandSender sender, String[] args, int first) {

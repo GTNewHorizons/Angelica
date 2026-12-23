@@ -23,6 +23,7 @@ public enum RenderCondition {
 	LIGHTNING,
 	LINES,
 	SHADOW_ENTITIES(true),
+	SHADOW_LIGHTNING(true),
 	SHADOW_BLOCK(true),
 	SHADOW_TRANSLUCENT(true),
 	SHADOW(true);

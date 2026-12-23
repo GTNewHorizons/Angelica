@@ -98,11 +98,11 @@ public class ShaderStorageBufferHolder {
 		}
 	}
 
-	public int getBufferIndex(int index) {
-		if (buffers.length < index || buffers[index] == null)
+	public ShaderStorageBuffer getBuffer(int index) {
+		if (index >= buffers.length || buffers[index] == null)
 			throw new RuntimeException("Tried to query a buffer for indirect dispatch that doesn't exist!");
 
-		return buffers[index].getId();
+		return buffers[index];
 	}
 
 	public void destroyBuffers() {

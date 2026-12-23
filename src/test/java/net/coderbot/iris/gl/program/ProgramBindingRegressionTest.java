@@ -11,17 +11,27 @@ import com.gtnewhorizons.angelica.glsm.backend.RenderBackend;
 import com.gtnewhorizons.angelica.glsm.recording.GLCommand;
 import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
 import com.gtnewhorizons.angelica.iris.IrisGLSMBridge;
+import it.unimi.dsi.fastutil.ints.Int2ObjectArrayMap;
 import net.coderbot.iris.Iris;
+import net.coderbot.iris.gl.buffer.BuiltShaderStorageInfo;
+import net.coderbot.iris.gl.buffer.ShaderStorageBufferHolder;
+import net.coderbot.iris.gl.sampler.SamplerLimits;
 import net.coderbot.iris.pipeline.DeferredWorldRenderingPipeline;
 import net.coderbot.iris.pipeline.PipelineManager;
 import net.coderbot.iris.pipeline.WorldRenderingPipeline;
+import net.coderbot.iris.shaderpack.ComputeSource;
+import net.coderbot.iris.shaderpack.IndirectPointer;
 import org.junit.jupiter.api.Test;
 import org.embeddedt.embeddium.impl.render.shader.ShaderLoader;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL20;
+import org.lwjgl.opengl.GL43;
+import org.mockito.ArgumentCaptor;
 
+import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
+import java.nio.IntBuffer;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.AdditionalAnswers.delegatesTo;
@@ -170,6 +180,57 @@ class ProgramBindingRegressionTest {
             // FFP's glUseProgram(0) is lazy, so other stays current; deleting it again is GL_INVALID_OPERATION on macOS
             if (!idDeleted) GLSMPrograms.glDeleteProgram(id);
             if (!otherDeleted) GLSMPrograms.glDeleteProgram(other);
+        }
+    }
+
+    @Test
+    void anIndirectDispatchUsesTheBufferAResizeMade() {
+        final RenderBackend original = BackendManager.RENDER_BACKEND;
+        final RenderBackend backend = mock(RenderBackend.class, delegatesTo(original));
+        doReturn(1L << 30).when(backend).availableVideoMemoryBytes();
+        // A real delete could hand the old name straight back
+        doNothing().when(backend).deleteBuffers(anyInt());
+        doNothing().when(backend).bindBuffer(anyInt(), anyInt());
+        doNothing().when(backend).bindBufferBase(anyInt(), anyInt(), anyInt());
+        doNothing().when(backend).bufferStorage(anyInt(), anyLong(), anyInt());
+        doNothing().when(backend).clearBufferSubData(anyInt(), anyInt(), anyLong(), anyLong(), anyInt(), anyInt(), any(ByteBuffer.class));
+        doNothing().when(backend).getProgramiv(anyInt(), anyInt(), any(IntBuffer.class));
+        doNothing().when(backend).dispatchComputeIndirect(anyLong());
+        doNothing().when(backend).memoryBarrier(anyInt());
+        final SamplerLimits previousLimits = Reflect.getStatic(SamplerLimits.class, "instance");
+        final SamplerLimits limits = mock(SamplerLimits.class);
+        when(limits.getMaxShaderStorageUnits()).thenReturn(16);
+        final ComputeSource source = mock(ComputeSource.class);
+        when(source.getIndirectPointer()).thenReturn(new IndirectPointer(0, 0L));
+        final Int2ObjectArrayMap<BuiltShaderStorageInfo> buffers = new Int2ObjectArrayMap<>();
+        buffers.put(0, new BuiltShaderStorageInfo(4, true, 1f, 1f, null));
+        final int id = linkedProgram();
+        Reflect.setStaticFinal(BackendManager.class, "RENDER_BACKEND", RenderBackend.class, backend);
+        Reflect.setStatic(SamplerLimits.class, "instance", limits);
+        ShaderStorageBufferHolder holder = null;
+        ComputeProgram program = null;
+        try {
+            holder = new ShaderStorageBufferHolder(buffers, 64, 64);
+            program = new ComputeProgram(id, null, mock(ProgramUniforms.class), mock(ProgramSamplers.class), mock(ProgramImages.class));
+            program.setWorkGroupInfo(source, holder);
+            final ArgumentCaptor<Integer> dispatched = ArgumentCaptor.forClass(Integer.class);
+            program.dispatch(64, 64);
+            verify(backend, atLeastOnce()).bindBuffer(eq(GL43.GL_DISPATCH_INDIRECT_BUFFER), dispatched.capture());
+            final int beforeResize = dispatched.getValue();
+            holder.hasResizedScreen(128, 128);
+            program.dispatch(128, 128);
+            verify(backend, atLeastOnce()).bindBuffer(eq(GL43.GL_DISPATCH_INDIRECT_BUFFER), dispatched.capture());
+
+            final ArgumentCaptor<Integer> bound = ArgumentCaptor.forClass(Integer.class);
+            verify(backend, atLeastOnce()).bindBufferBase(eq(GL43.GL_SHADER_STORAGE_BUFFER), eq(0), bound.capture());
+            assertNotEquals(beforeResize, bound.getValue(), "the resize must make a new buffer");
+            assertEquals(bound.getValue(), dispatched.getValue(), "the second dispatch must read the resized buffer");
+        } finally {
+            if (holder != null) holder.destroyBuffers();
+            Reflect.setStatic(SamplerLimits.class, "instance", previousLimits);
+            Reflect.setStaticFinal(BackendManager.class, "RENDER_BACKEND", RenderBackend.class, original);
+            if (program != null) program.destroy();
+            else GLSMPrograms.glDeleteProgram(id);
         }
     }
 }

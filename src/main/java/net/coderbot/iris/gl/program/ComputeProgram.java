@@ -5,9 +5,10 @@ import net.coderbot.iris.Iris;
 import net.coderbot.iris.gl.GlResource;
 import net.coderbot.iris.gl.blending.DepthColorStorage;
 import net.coderbot.iris.pipeline.WorldRenderingPipeline;
+import net.coderbot.iris.gl.buffer.ShaderStorageBuffer;
 import net.coderbot.iris.gl.buffer.ShaderStorageBufferHolder;
 import net.coderbot.iris.shaderpack.ComputeSource;
-import net.coderbot.iris.shaderpack.FilledIndirectPointer;
+import net.coderbot.iris.shaderpack.IndirectPointer;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector2f;
 import org.joml.Vector3i;
@@ -24,7 +25,8 @@ public final class ComputeProgram extends GlResource {
 	private final ProgramImages images;
 	private Vector3i absoluteWorkGroups;
 	private Vector2f relativeWorkGroups;
-	private FilledIndirectPointer indirectPointer;
+	@Nullable private ShaderStorageBuffer indirectBuffer;
+	private long indirectOffset;
 	private final IntBuffer localSizeBuffer;
 	private float cachedWidth;
 	private float cachedHeight;
@@ -50,11 +52,15 @@ public final class ComputeProgram extends GlResource {
 	public void setWorkGroupInfo(ComputeSource source, @Nullable ShaderStorageBufferHolder holder) {
 		this.relativeWorkGroups = source.getWorkGroupRelative();
 		this.absoluteWorkGroups = source.getWorkGroups();
-		this.indirectPointer = FilledIndirectPointer.basedOff(holder, source.getIndirectPointer());
+		final IndirectPointer pointer = source.getIndirectPointer();
+		if (holder != null && pointer != null) {
+			this.indirectBuffer = holder.getBuffer(pointer.buffer());
+			this.indirectOffset = pointer.offset();
+		}
 	}
 
 	public Vector3i getWorkGroups(float width, float height) {
-		if (indirectPointer != null) return null;
+		if (indirectBuffer != null) return null;
 
 		if (cachedWidth != width || cachedHeight != height || cachedWorkGroups == null) {
 			this.cachedWidth = width;
@@ -85,16 +91,16 @@ public final class ComputeProgram extends GlResource {
 		if (!Iris.getPipelineManager().getPipeline().map(WorldRenderingPipeline::allowConcurrentCompute).orElse(false)) {
 			barriers |= GL42.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL42.GL_TEXTURE_FETCH_BARRIER_BIT | GL43.GL_SHADER_STORAGE_BARRIER_BIT;
 		}
-		if (indirectPointer != null) {
+		if (indirectBuffer != null) {
 			barriers |= GL42.GL_COMMAND_BARRIER_BIT;
 		}
 		if (barriers != 0) {
 			RenderSystem.memoryBarrier(barriers);
 		}
 
-		if (indirectPointer != null) {
-			RenderSystem.bindBuffer(GL43.GL_DISPATCH_INDIRECT_BUFFER, indirectPointer.buffer());
-			RenderSystem.dispatchComputeIndirect(indirectPointer.offset());
+		if (indirectBuffer != null) {
+			RenderSystem.bindBuffer(GL43.GL_DISPATCH_INDIRECT_BUFFER, indirectBuffer.getId());
+			RenderSystem.dispatchComputeIndirect(indirectOffset);
 		} else {
 			RenderSystem.dispatchCompute(getWorkGroups(width, height));
 		}

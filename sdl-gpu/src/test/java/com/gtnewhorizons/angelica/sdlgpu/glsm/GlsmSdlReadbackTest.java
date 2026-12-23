@@ -868,6 +868,42 @@ class GlsmSdlReadbackTest {
         GLSMPrograms.glDeleteProgram(program);
     }
 
+    private static final String WRITE_GROUPS = """
+        #version 430 core
+        layout(local_size_x = 1) in;
+        layout(std430, binding = 2) buffer State { uvec3 groups; uint sum; };
+        void main() { groups = uvec3(3, 2, 1); }
+        """;
+
+    private static final String COUNT_GROUPS = """
+        #version 430 core
+        layout(local_size_x = 1) in;
+        layout(std430, binding = 2) buffer State { uvec3 groups; uint sum; };
+        void main() { atomicAdd(sum, 1u); }
+        """;
+
+    @Test
+    void aDispatchReadsItsGroupCountFromABufferItAlsoWrites() {
+        final int writer = computeProgram(WRITE_GROUPS);
+        final int counter = computeProgram(COUNT_GROUPS);
+        final int state = ssbo(2, 0, 0, 0, 0);
+        GLSMPrograms.glUseProgram(writer);
+        GLSMPrograms.glDispatchCompute(1, 1, 1);
+        BackendManager.RENDER_BACKEND.memoryBarrier(GL42.GL_COMMAND_BARRIER_BIT | GL43.GL_SHADER_STORAGE_BARRIER_BIT);
+        GLSMPrograms.glUseProgram(counter);
+        GLSMBuffers.glBindBuffer(GL43.GL_DISPATCH_INDIRECT_BUFFER, state);
+        BackendManager.RENDER_BACKEND.dispatchComputeIndirect(0L);
+        final IntBuffer words = BufferUtils.createIntBuffer(4);
+        GLSMBuffers.glBindBuffer(GL31.GL_COPY_READ_BUFFER, state);
+        GLSMBuffers.glGetBufferSubData(GL31.GL_COPY_READ_BUFFER, 0, words);
+        assertEquals(6, words.get(3));
+        GLSMPrograms.glUseProgram(0);
+        GLSMBuffers.glBindBuffer(GL43.GL_DISPATCH_INDIRECT_BUFFER, 0);
+        deleteSsbos(state);
+        GLSMPrograms.glDeleteProgram(writer);
+        GLSMPrograms.glDeleteProgram(counter);
+    }
+
     private static final String WHITE_FRAG = """
         #version 330 core
         out vec4 fragColor;
