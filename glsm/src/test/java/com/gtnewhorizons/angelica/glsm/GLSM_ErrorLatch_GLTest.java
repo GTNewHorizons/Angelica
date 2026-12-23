@@ -820,6 +820,17 @@ public class GLSM_ErrorLatch_GLTest {
     }
 
     @Test
+    void anUnsupportedIndexedTargetIsRejectedWithoutADriverError() {
+        assumeTrue(!RenderSystem.supportsSSBO() && !supports(ATOMIC) && !GLStateManager.capabilities.GL_ARB_shader_atomic_counters, "both targets must be unsupported");
+        for (Indexed target : new Indexed[] {STORAGE, ATOMIC}) {
+            final String name = "0x" + Integer.toHexString(target.target());
+            GLSMBuffers.glBindBufferBase(target.target(), 0, 0);
+            assertEquals(GL11.GL_INVALID_VALUE, GLSMQueries.glGetError(), name);
+            assertEquals(GL11.GL_NO_ERROR, GLSMQueries.glGetError(), name + " must not reach the driver");
+        }
+    }
+
+    @Test
     void aDeletedBufferLeavesTheTransformFeedbackBindingAndRange() {
         bindScratchRange(FEEDBACK);
         try {

@@ -6,6 +6,7 @@ import com.gtnewhorizons.angelica.glsm.GLCoreTest;
 import com.gtnewhorizons.angelica.glsm.GLSMDraws;
 import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
 import com.gtnewhorizons.angelica.glsm.GlTestSupport;
+import com.gtnewhorizons.angelica.glsm.RenderSystem;
 import com.gtnewhorizons.angelica.glsm.backend.BackendManager;
 import com.gtnewhorizons.angelica.glsm.backend.RenderBackend;
 import com.gtnewhorizons.angelica.glsm.recording.GLCommand;
@@ -34,6 +35,7 @@ import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.Mockito.*;
 
@@ -185,6 +187,7 @@ class ProgramBindingRegressionTest {
 
     @Test
     void anIndirectDispatchUsesTheBufferAResizeMade() {
+        assumeTrue(RenderSystem.supportsSSBO(), "SSBOs unsupported");
         final RenderBackend original = BackendManager.RENDER_BACKEND;
         final RenderBackend backend = mock(RenderBackend.class, delegatesTo(original));
         doReturn(1L << 30).when(backend).availableVideoMemoryBytes();
