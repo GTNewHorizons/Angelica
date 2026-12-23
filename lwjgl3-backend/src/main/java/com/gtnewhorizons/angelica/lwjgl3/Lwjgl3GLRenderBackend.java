@@ -523,26 +523,6 @@ public final class Lwjgl3GLRenderBackend extends RenderBackend {
     }
 
     @Override
-    protected void issueDrawElements(int mode, ByteBuffer indices) {
-        GL11C.glDrawElements(mode, indices);
-    }
-
-    @Override
-    protected void issueDrawElements(int mode, IntBuffer indices) {
-        GL11C.glDrawElements(mode, indices);
-    }
-
-    @Override
-    protected void issueDrawElements(int mode, ShortBuffer indices) {
-        GL11C.glDrawElements(mode, indices);
-    }
-
-    @Override
-    protected void issueDrawElements(int mode, int count, int type, ByteBuffer indices) {
-        GL11C.glDrawElements(mode, count, type, MemoryUtil.memAddress(indices));
-    }
-
-    @Override
     protected void issueDrawElementsInstanced(int mode, int count, int type, long indices, int primcount) {
         GL31C.glDrawElementsInstanced(mode, count, type, indices, primcount);
     }
@@ -1916,11 +1896,11 @@ public final class Lwjgl3GLRenderBackend extends RenderBackend {
     }
 
     @Override
-    public void clearTexImage(int texture, int level, int format, int type) {
+    public void clearTexImage(int texture, int level, int format, int type, ByteBuffer data) {
         if (caps.OpenGL44) {
-            GL44C.glClearTexImage(texture, level, format, type, (ByteBuffer) null);
+            GL44C.glClearTexImage(texture, level, format, type, data);
         } else {
-            ARBClearTexture.glClearTexImage(texture, level, format, type, (ByteBuffer) null);
+            ARBClearTexture.glClearTexImage(texture, level, format, type, data);
         }
     }
 

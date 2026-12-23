@@ -22,6 +22,8 @@ import static com.gtnewhorizons.angelica.gpu.texture.PixelTestBuffers.ps;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -170,6 +172,29 @@ class PixelCodecTest {
         assertDoesNotThrow(() -> PixelCodec.validate(GL11.GL_STENCIL_INDEX, GL11.GL_FLOAT));
         assertDoesNotThrow(() -> PixelCodec.validate(GL30.GL_DEPTH_STENCIL, GL30.GL_UNSIGNED_INT_24_8));
         assertDoesNotThrow(() -> PixelCodec.validate(GL11.GL_RGB, GL30.GL_UNSIGNED_INT_10F_11F_11F_REV));
+    }
+
+    private static byte[] uploaded(int format, int type, TexelLayout storage, byte[] source, int width) {
+        final ByteBuffer src = direct(source, source.length);
+        final ByteBuffer out = PixelCodec.convertForUpload(format, type, storage, src, width, 1);
+        assertNotSame(src, out);
+        final byte[] bytes = read(out, width * storage.texelBytes());
+        MemoryUtil.memFree(out);
+        return bytes;
+    }
+
+    @Test
+    void uploadsOfTypesWithoutALayoutConvert() {
+        assertArrayEquals(b(1, 2, 3, 4), uploaded(GL11.GL_RGBA, GL12.GL_UNSIGNED_INT_8_8_8_8, TexelLayout.RGBA8_UNORM, le32(0x01020304), 1));
+        assertArrayEquals(b(0xFF, 0, 0, 0xFF), uploaded(GL11.GL_RGB, GL12.GL_UNSIGNED_BYTE_3_3_2, TexelLayout.RGBA8_UNORM, b(0xE0), 1));
+        assertArrayEquals(b(3, 2, 1, 1), uploaded(GL30.GL_BGRA_INTEGER, GL12.GL_UNSIGNED_INT_2_10_10_10_REV, TexelLayout.RGBA8_UINT, le32(1 | 2 << 10 | 3 << 20 | 1 << 30), 1));
+        assertArrayEquals(f32(1.0f, 0.5f, 0.0f, 1.0f), uploaded(GL11.GL_RGB, GL30.GL_UNSIGNED_INT_5_9_9_9_REV, TexelLayout.RGBA32_FLOAT, le32(256 | 128 << 9 | 16 << 27), 1));
+    }
+
+    @Test
+    void anUploadGlRejectsIsReturnedUnconverted() {
+        final ByteBuffer src = direct(b(1, 2, 3, 4), 4);
+        assertSame(src, PixelCodec.convertForUpload(GL11.GL_RGBA, GL12.GL_UNSIGNED_SHORT_5_6_5, TexelLayout.RGBA8_UNORM, src, 1, 1));
     }
 
     @Test

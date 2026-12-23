@@ -16,8 +16,7 @@ public final class InterfaceLocations {
     private static final int NO_LOCATION = -1;
     private static final int MAX_ID_BOUND = 4_194_303;
 
-    private final Int2IntOpenHashMap inputs = newCountMap();
-    private final Int2IntOpenHashMap outputs = newCountMap();
+    private final Int2IntOpenHashMap variables = newCountMap();
     private boolean flatInputs;
 
     private InterfaceLocations() {}
@@ -26,12 +25,8 @@ public final class InterfaceLocations {
         return flatInputs;
     }
 
-    public int inputCount(int location) {
-        return inputs.get(location);
-    }
-
-    public int outputCount(int location) {
-        return outputs.get(location);
+    public int variableCount(int id) {
+        return variables.get(id);
     }
 
     public static InterfaceLocations scan(ByteBuffer spirv, ShaderType stage) {
@@ -101,9 +96,7 @@ public final class InterfaceLocations {
             if (input && flat[id]) out.flatInputs = true;
             int type = op[pointer] == Spv.SpvOpTypePointer ? second[pointer] : pointer;
             if (!patch[id] && arrayedPerVertex(stage, input) && op[type] == Spv.SpvOpTypeArray) type = first[type];
-            final int count = locationsOf(type, op, first, second, structMembers);
-            final Int2IntOpenHashMap target = input ? out.inputs : out.outputs;
-            target.put(location[id], Math.max(target.get(location[id]), count));
+            out.variables.put(id, locationsOf(type, op, first, second, structMembers));
         }
         return out;
     }

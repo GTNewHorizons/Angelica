@@ -397,70 +397,6 @@ public abstract class RenderBackend {
         }
     }
 
-    public final void drawElements(int mode, ByteBuffer indices) {
-        if (!beginDraw()) return;
-        try {
-            issueDrawElements(mode, indices);
-        } finally {
-            DepthPeel.end();
-        }
-        if (DepthEcho.begin()) {
-            try {
-                issueDrawElements(mode, indices);
-            } finally {
-                DepthEcho.end();
-            }
-        }
-    }
-
-    public final void drawElements(int mode, IntBuffer indices) {
-        if (!beginDraw()) return;
-        try {
-            issueDrawElements(mode, indices);
-        } finally {
-            DepthPeel.end();
-        }
-        if (DepthEcho.begin()) {
-            try {
-                issueDrawElements(mode, indices);
-            } finally {
-                DepthEcho.end();
-            }
-        }
-    }
-
-    public final void drawElements(int mode, ShortBuffer indices) {
-        if (!beginDraw()) return;
-        try {
-            issueDrawElements(mode, indices);
-        } finally {
-            DepthPeel.end();
-        }
-        if (DepthEcho.begin()) {
-            try {
-                issueDrawElements(mode, indices);
-            } finally {
-                DepthEcho.end();
-            }
-        }
-    }
-
-    public final void drawElements(int mode, int count, int type, ByteBuffer indices) {
-        if (!beginDraw()) return;
-        try {
-            issueDrawElements(mode, count, type, indices);
-        } finally {
-            DepthPeel.end();
-        }
-        if (DepthEcho.begin()) {
-            try {
-                issueDrawElements(mode, count, type, indices);
-            } finally {
-                DepthEcho.end();
-            }
-        }
-    }
-
     public final void multiDrawElementsIndirect(int mode, int type, long indirect, int drawcount, int stride) {
         if (!beginDraw()) return;
         try {
@@ -575,10 +511,6 @@ public abstract class RenderBackend {
 
     protected abstract void issueDrawArrays(int mode, int first, int count);
     protected abstract void issueDrawElements(int mode, int count, int type, long indices);
-    protected void issueDrawElements(int mode, ByteBuffer indices) {}
-    protected void issueDrawElements(int mode, IntBuffer indices) {}
-    protected void issueDrawElements(int mode, ShortBuffer indices) {}
-    protected void issueDrawElements(int mode, int count, int type, ByteBuffer indices) {}
     protected abstract void issueMultiDrawElementsIndirect(int mode, int type, long indirect, int drawcount, int stride);
     protected abstract void issueDrawElementsInstanced(int mode, int count, int type, long indices, int primcount);
     protected abstract void issueDrawArraysInstanced(int mode, int first, int count, int primcount);
@@ -983,7 +915,7 @@ public abstract class RenderBackend {
 
     public abstract void clearBufferSubData(int target, int internalFormat, long offset, long size, int format, int type, ByteBuffer data);
     public abstract void clearBufferData(int target, int internalformat, int format, int type, ByteBuffer data);
-    public abstract void clearTexImage(int texture, int level, int format, int type);
+    public abstract void clearTexImage(int texture, int level, int format, int type, ByteBuffer data);
 
     public abstract void bindImageTexture(int unit, int texture, int level, boolean layered, int layer, int access, int format);
     public abstract void memoryBarrier(int barriers);

@@ -57,6 +57,8 @@ public final class GlslVulkanPreprocess {
     public static final String BUFFER_TEXTURE_TYPE = "usamplerBuffer";
     private static final List<String> BUFFER_TEXTURE_FETCHES = List.of("texelFetch", "texelFetchBuffer");
 
+    private static final Set<String> BOOL_TYPES = Set.of("bool", "bvec2", "bvec3", "bvec4");
+
     private static final int MAX_VS_INPUT_LOCATIONS = 16;
 
     private static final int CACHE_MAX = 256;
@@ -205,11 +207,11 @@ public final class GlslVulkanPreprocess {
                 continue;
             }
 
-            final boolean boolDecl = hasUniform && isBool(fst);
             final boolean explicitInputDecl = isVertex && hasIn && hasLocation;
             final List<GLSLParser.Typeless_declarationContext> declarators = ShaderIndex.declarators(list);
             for (GLSLParser.Typeless_declarationContext td : declarators) {
-                handleDeclarator(td, hasUniform, boolDecl, explicitInputDecl, bools, explicitInputs, edits);
+                handleDeclarator(td, hasUniform, explicitInputDecl, explicitInputs, edits);
+                if (hasUniform && td.IDENTIFIER() != null) addBools(td.IDENTIFIER().getText(), fst.type_specifier(), index, bools);
             }
 
             if (!uniformType.isEmpty()) {
@@ -340,9 +342,7 @@ public final class GlslVulkanPreprocess {
 
         Object2IntOpenHashMap<String> prototypes = null;
         for (GLSLParser.External_declarationContext external : root.external_declaration()) {
-            final GLSLParser.Function_definitionContext function = external.function_definition();
-            final GLSLParser.DeclarationContext declaration = function == null ? external.declaration() : null;
-            final GLSLParser.Function_prototypeContext prototype = function != null ? function.function_prototype() : declaration != null ? declaration.function_prototype() : null;
+            final GLSLParser.Function_prototypeContext prototype = ShaderIndex.prototype(external);
             final TerminalNode identifier = prototype == null ? null : prototype.IDENTIFIER();
             if (identifier == null) continue;
             final String name = identifier.getText();
@@ -401,17 +401,29 @@ public final class GlslVulkanPreprocess {
         };
     }
 
-    private static void handleDeclarator(GLSLParser.Typeless_declarationContext td, boolean hasUniform, boolean asBool, boolean asInput, Set<String> bools, Set<String> inputs, List<Edit> edits) {
+    private static void handleDeclarator(GLSLParser.Typeless_declarationContext td, boolean hasUniform, boolean asInput, Set<String> inputs, List<Edit> edits) {
         if (td.IDENTIFIER() == null) return;
         final String name = td.IDENTIFIER().getText();
-        if (asBool) bools.add(name);
         if (asInput) inputs.add(name);
         if (hasUniform && td.EQUAL() != null && td.initializer() != null) {
             edits.add(new Edit(td.EQUAL().getSymbol().getStartIndex(), td.initializer().getStop().getStopIndex(), ""));
         }
     }
 
-    private static boolean isBool(GLSLParser.Fully_specified_typeContext fst) {
-        return fst.type_specifier() != null && fst.type_specifier().type_specifier_nonarray() != null && "bool".equals(fst.type_specifier().type_specifier_nonarray().getText());
+    private static void addBools(String name, @Nullable GLSLParser.Type_specifierContext type, ShaderIndex index, Set<String> bools) {
+        final GLSLParser.Type_specifier_nonarrayContext base = type == null ? null : type.type_specifier_nonarray();
+        if (base == null) return;
+        if (BOOL_TYPES.contains(base.getText())) {
+            bools.add(name);
+            return;
+        }
+        final GLSLParser.Struct_specifierContext struct = base.struct_specifier() != null ? base.struct_specifier() : index.structs().get(base.getText());
+        if (struct == null || struct.struct_declaration_list() == null) return;
+        for (GLSLParser.Struct_declarationContext member : struct.struct_declaration_list().struct_declaration()) {
+            if (member.struct_declarator_list() == null) continue;
+            for (GLSLParser.Struct_declaratorContext field : member.struct_declarator_list().struct_declarator()) {
+                if (field.IDENTIFIER() != null) addBools(name + "." + field.IDENTIFIER().getText(), member.type_specifier(), index, bools);
+            }
+        }
     }
 }

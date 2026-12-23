@@ -11,6 +11,7 @@ import java.nio.ByteBuffer;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 @GLCoreTest
 public class GLSM_TextureUploadGeneration_GLTest {
@@ -72,6 +73,21 @@ public class GLSM_TextureUploadGeneration_GLTest {
             assertEquals(afterSub, info.getUploadGeneration(), "only level 0 is tracked");
             // Level 1 was never allocated, so the driver rejects that upload.
             assertEquals(GL11.GL_INVALID_OPERATION, GL11.glGetError());
+        } finally {
+            GLSMTextures.glDeleteTextures(texId);
+        }
+    }
+
+    @Test
+    void clearingATextureWritesTheColor() {
+        assumeTrue(GLStateManager.capabilities.OpenGL44 || GLStateManager.capabilities.GL_ARB_clear_texture, "needs GL 4.4 or ARB_clear_texture");
+        final int texId = allocate(4);
+        try {
+            final ByteBuffer color = BufferUtils.createByteBuffer(4).put(new byte[] {10, 20, 30, 40}).flip();
+            GLSMTextures.glClearTexImage(texId, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, color);
+            final ByteBuffer out = BufferUtils.createByteBuffer(4 * 4 * 4);
+            GLSMTextures.glGetTexImage(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, out);
+            for (int i = 0; i < out.capacity(); i++) assertEquals(color.get(i % 4), out.get(i), "byte " + i);
         } finally {
             GLSMTextures.glDeleteTextures(texId);
         }

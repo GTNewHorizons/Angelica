@@ -3,11 +3,15 @@ package com.gtnewhorizons.angelica.glsm;
 import com.gtnewhorizon.gtnhlib.client.renderer.vertex.VertexFormatElement.Usage;
 import com.gtnewhorizons.angelica.config.SystemProperties;
 import com.gtnewhorizons.angelica.glsm.backend.RenderBackend;
+import com.gtnewhorizons.angelica.glsm.shader.ConstantInts;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderDiskCache;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderIndex;
 import com.gtnewhorizons.angelica.glsm.shader.SpirvShaderTranslator;
+import com.gtnewhorizons.angelica.glsm.shader.ZeroValues;
 import org.antlr.v4.runtime.tree.ParseTree;
 import org.antlr.v4.runtime.tree.TerminalNode;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.lwjgl.opengl.GL20;
 import org.taumc.glsl.grammar.GLSLLexer;
 import org.taumc.glsl.grammar.GLSLParser;
@@ -21,7 +25,6 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -51,6 +54,17 @@ import static com.gtnewhorizons.angelica.glsm.backend.BackendManager.RENDER_BACK
  * </ul>
  */
 public class CompatShaderTransformer {
+
+    private static final Logger LOGGER = LogManager.getLogger("CompatShaderTransformer");
+
+    private static final String FRONT_COLOR = "angelica_FrontColor";
+    private static final String FOG_FRAG_COORD = "angelica_FogFragCoord";
+    private static final String TEX_COORD = "angelica_TexCoord";
+
+    public static boolean isBuiltinVarying(String name) {
+        return name.equals(FRONT_COLOR) || name.equals(FOG_FRAG_COORD)
+            || name.startsWith(TEX_COORD) && name.length() > TEX_COORD.length() && Character.isDigit(name.charAt(TEX_COORD.length()));
+    }
 
     private static final Pattern VERSION_PATTERN = Pattern.compile("#version[ \\t]+(\\d+)(?:[ \\t]+(\\w+))?");
 
@@ -198,12 +212,7 @@ public class CompatShaderTransformer {
     }
 
     private static String transformInternal(String source, boolean isFragment) {
-        final Matcher versionMatcher = VERSION_PATTERN.matcher(source);
-        int declaredVersion = 110;
-        if (versionMatcher.find()) {
-            declaredVersion = Integer.parseInt(versionMatcher.group(1));
-        }
-
+        final int declaredVersion = GlslTransformUtils.declaredVersion(source);
         final int targetVersion = Math.max(declaredVersion, minGlslVersion());
 
         // Pre-parse reserved word renaming - prevents ANTLR parse failures
@@ -213,7 +222,7 @@ public class CompatShaderTransformer {
         final GlslTransformUtils.QuietParse parsed = GlslTransformUtils.parseBothQuiet(source);
         final Transformer transformer = new Transformer(parsed.full());
 
-        injectMatrixUniforms(transformer);
+        injectMatrixUniforms(transformer, source);
 
         transformFog(transformer, isFragment, source);
 
@@ -247,26 +256,26 @@ public class CompatShaderTransformer {
         // Vertex side is unconditional: fragment may read gl_Color without vertex writing gl_FrontColor.
         // Uses angelica_ prefix to avoid colliding with user-declared varyings (e.g. "v_Color").
         if (!isFragment) {
-            transformer.injectVariable("out vec4 angelica_FrontColor;");
-            transformer.rename("gl_FrontColor", "angelica_FrontColor");
-            transformer.prependMain("angelica_FrontColor = vec4(1.0);");
+            transformer.injectVariable("out vec4 " + FRONT_COLOR + ";");
+            transformer.rename("gl_FrontColor", FRONT_COLOR);
+            transformer.prependMain(FRONT_COLOR + " = vec4(1.0);");
 
             final FFPInputs ffp = FFPInputs.detect(source);
             assignVertexInputLocations(transformer, ffp);
             transformVertexAttributes(transformer, source, ffp);
         } else {
             if (source.contains("gl_Color")) {
-                transformer.injectVariable("in vec4 angelica_FrontColor;");
-                transformer.rename("gl_Color", "angelica_FrontColor");
+                transformer.injectVariable("in vec4 " + FRONT_COLOR + ";");
+                transformer.rename("gl_Color", FRONT_COLOR);
             }
         }
 
         // gl_TexCoord[N] varying array -> per-index in/out declarations
         final Set<Integer> texCoordIndices = new HashSet<>();
-        transformer.renameArray("gl_TexCoord", "angelica_TexCoord", texCoordIndices);
+        transformer.renameArray("gl_TexCoord", TEX_COORD, texCoordIndices);
         for (Integer i : texCoordIndices) {
             final String qualifier = isFragment ? "in" : "out";
-            transformer.injectVariable(qualifier + " vec4 angelica_TexCoord" + i + ";");
+            transformer.injectVariable(qualifier + " vec4 " + TEX_COORD + i + ";");
         }
 
         // Fragment output handling + alpha test discard
@@ -287,7 +296,7 @@ public class CompatShaderTransformer {
         transformer.renameAndWrapShadow("shadow2D", "texture");
         transformer.renameAndWrapShadow("shadow2DLod", "textureLod");
 
-        final String versionDirective = "#version " + targetVersion + " core\n";
+        final String versionDirective = "#version " + Math.max(declaredVersion, 330) + " core\n";
         final String extensions = VERSION_PATTERN.matcher(GlslTransformUtils.getFormattedShader(parsed.pre(), "")).replaceFirst("").trim();
 
         // Preserve #define directives
@@ -313,23 +322,24 @@ public class CompatShaderTransformer {
     /**
      * Inject matrix uniforms and rename compat builtins.
      */
-    private static void injectMatrixUniforms(Transformer transformer) {
+    private static void injectMatrixUniforms(Transformer transformer, String source) {
         transformer.injectVariable("uniform mat4 angelica_ModelViewMatrix;");
         transformer.injectVariable("uniform mat4 angelica_ModelViewMatrixInverse;");
         transformer.injectVariable("uniform mat4 angelica_ProjectionMatrix;");
         transformer.injectVariable("uniform mat4 angelica_ProjectionMatrixInverse;");
         transformer.injectVariable("uniform mat3 angelica_NormalMatrix;");
         transformer.injectVariable("uniform mat4 angelica_LightmapTextureMatrix;");
+        if (source.contains("gl_TextureMatrix")) transformer.injectVariable("uniform mat4 iris_TextureMatrix;");
 
         transformer.rename(MATRIX_RENAMES);
 
         // Expression replacements
         transformer.replaceExpression("gl_ModelViewProjectionMatrix", "(angelica_ProjectionMatrix * angelica_ModelViewMatrix)");
-        transformer.replaceExpression("gl_TextureMatrix[0]", "mat4(1.0)");
+        transformer.replaceExpression("gl_TextureMatrix[0]", "iris_TextureMatrix");
         transformer.replaceExpression("gl_TextureMatrix[1]", "angelica_LightmapTextureMatrix");
         transformer.replaceExpression(
                 "gl_TextureMatrix",
-                "mat4[8](mat4(1.0), angelica_LightmapTextureMatrix, mat4(1.0), mat4(1.0), mat4(1.0), mat4(1.0), mat4(1.0), mat4(1.0))");
+                "mat4[8](iris_TextureMatrix, angelica_LightmapTextureMatrix, mat4(1.0), mat4(1.0), mat4(1.0), mat4(1.0), mat4(1.0), mat4(1.0))");
     }
 
     /**
@@ -356,13 +366,13 @@ public class CompatShaderTransformer {
 
     private static void transformFog(Transformer transformer, boolean isFragment, String source) {
         // Vertex side is unconditional: fragment may read gl_FogFragCoord without vertex writing it
-        transformer.rename("gl_FogFragCoord", "angelica_FogFragCoord");
+        transformer.rename("gl_FogFragCoord", FOG_FRAG_COORD);
         if (!isFragment) {
-            transformer.injectVariable("out float angelica_FogFragCoord;");
-            transformer.prependMain("angelica_FogFragCoord = 0.0;");
+            transformer.injectVariable("out float " + FOG_FRAG_COORD + ";");
+            transformer.prependMain(FOG_FRAG_COORD + " = 0.0;");
         } else {
             if (source.contains("gl_FogFragCoord")) {
-                transformer.injectVariable("in float angelica_FogFragCoord;");
+                transformer.injectVariable("in float " + FOG_FRAG_COORD + ";");
             }
         }
 
@@ -522,22 +532,13 @@ public class CompatShaderTransformer {
     }
 
     private static int explicitLocation(GLSLParser.Single_declarationContext decl) {
-        final GLSLParser.Type_qualifierContext qualifier = decl.fully_specified_type().type_qualifier();
-        if (qualifier == null) return -1;
-        for (GLSLParser.Single_type_qualifierContext single : qualifier.single_type_qualifier()) {
-            final GLSLParser.Layout_qualifierContext layout = single.layout_qualifier();
-            if (layout == null) continue;
-            for (GLSLParser.Layout_qualifier_idContext id : layout.layout_qualifier_id_list().layout_qualifier_id()) {
-                if (id.IDENTIFIER() != null && "location".equals(id.IDENTIFIER().getText()) && id.constant_expression() != null) {
-                    try {
-                        return Integer.decode(GlslTransformUtils.getFormattedShader(id.constant_expression(), "").trim());
-                    } catch (NumberFormatException ignored) {
-                        return -1;
-                    }
-                }
-            }
+        final GLSLParser.Layout_qualifier_idContext location = ShaderIndex.layoutQualifier(decl.fully_specified_type().type_qualifier(), "location");
+        if (location == null || location.constant_expression() == null) return -1;
+        try {
+            return Integer.decode(GlslTransformUtils.getFormattedShader(location.constant_expression(), "").trim());
+        } catch (NumberFormatException ignored) {
+            return -1;
         }
-        return -1;
     }
 
     private static boolean hasLayoutQualifier(GLSLParser.Single_declarationContext decl) {
@@ -590,11 +591,6 @@ public class CompatShaderTransformer {
         return source;
     }
 
-    private static final String PRECISION_QUALIFIER = "(?:highp\\s+|mediump\\s+|lowp\\s+)?";
-    private static final Pattern FRAG_IN_COLOR = Pattern.compile("\\bin\\s+" + PRECISION_QUALIFIER + "(vec[234])\\s+angelica_FrontColor\\b");
-    private static final Pattern FRAG_IN_TEXCOORD = Pattern.compile("\\bin\\s+" + PRECISION_QUALIFIER + "(vec[234])\\s+angelica_TexCoord(\\d+)\\b");
-    private static final Pattern FRAG_IN_FOGCOORD = Pattern.compile("\\bin\\s+" + PRECISION_QUALIFIER + "float\\s+angelica_FogFragCoord\\b");
-
     /**
      * Generate a passthrough vertex shader for a fragment-only program.
      *
@@ -602,53 +598,177 @@ public class CompatShaderTransformer {
      * @return a complete vertex shader source string
      */
     public static String generatePassthroughVertexShader(String fragmentSource) {
-        final StringBuilder sb = new StringBuilder(512);
-        sb.append("#version 330 core\n\n");
+        final int version = Math.max(GlslTransformUtils.declaredVersion(fragmentSource), 330);
+        final String declarations = GlslTransformUtils.withoutDirectives(fragmentSource);
+        final PassthroughOutputs outputs = new PassthroughOutputs(new ShaderIndex(GlslTransformUtils.parseFullQuiet(declarations), declarations));
+        return "#version " + version + " core\n"
+            + (outputs.located && version < 410 ? "#extension GL_ARB_separate_shader_objects : require\n" : "")
+            + "\nlayout(location = 0) in vec4 angelica_Vertex;\n"
+            + "uniform mat4 angelica_ModelViewMatrix;\n"
+            + "uniform mat4 angelica_ProjectionMatrix;\n"
+            + outputs.inputs + outputs.declarations
+            + "\nvoid main() {\n"
+            + "  gl_Position = angelica_ProjectionMatrix * angelica_ModelViewMatrix * angelica_Vertex;\n"
+            + outputs.assignments
+            + "}\n";
+    }
 
-        // Always have position
-        sb.append("layout(location = 0) in vec4 a_Position;\n");
+    private static final class PassthroughOutputs {
+        private final ShaderIndex index;
+        private final ConstantInts constants;
+        private final ZeroValues zeros;
+        private final Set<String> names = new HashSet<>();
+        private final Set<String> structs = new HashSet<>();
+        private final StringBuilder inputs = new StringBuilder();
+        private final StringBuilder declarations = new StringBuilder();
+        private final StringBuilder assignments = new StringBuilder();
+        private boolean located;
 
-        // Matrix uniforms for position transform
-        sb.append("uniform mat4 angelica_ModelViewMatrix;\n");
-        sb.append("uniform mat4 angelica_ProjectionMatrix;\n");
-
-        final StringBuilder varyings = new StringBuilder();
-        final StringBuilder assignments = new StringBuilder();
-        final Matcher colorMatcher = FRAG_IN_COLOR.matcher(fragmentSource);
-        if (colorMatcher.find()) {
-            final String colorType = colorMatcher.group(1);
-            sb.append("layout(location = 1) in ").append(colorType).append(" a_Color;\n");
-            varyings.append("out ").append(colorType).append(" angelica_FrontColor;\n");
-            assignments.append("  angelica_FrontColor = a_Color;\n");
+        private PassthroughOutputs(ShaderIndex index) {
+            this.index = index;
+            this.constants = new ConstantInts(index);
+            this.zeros = new ZeroValues(index, constants);
+            for (GLSLParser.DeclarationContext declaration : index.globalDeclarations()) {
+                if (declaration.LEFT_BRACE() != null) {
+                    final String name = declaration.IDENTIFIER(0).getText();
+                    if (ShaderIndex.hasStorageQualifier(declaration.type_qualifier(), "in") && !name.startsWith("gl_") && names.add(name)) {
+                        addOrLeaveOut(name, () -> addBlock(declaration, name));
+                    }
+                } else if (declaration.init_declarator_list() != null) {
+                    addVariables(declaration.init_declarator_list());
+                }
+            }
         }
 
-        final Matcher texCoordMatcher = FRAG_IN_TEXCOORD.matcher(fragmentSource);
-        final Map<Integer, String> texCoordTypes = new HashMap<>();
-        while (texCoordMatcher.find()) {
-            texCoordTypes.putIfAbsent(Integer.parseInt(texCoordMatcher.group(2)), texCoordMatcher.group(1));
-        }
-        for (Map.Entry<Integer, String> e : texCoordTypes.entrySet()) {
-            final int i = e.getKey();
-            final String type = e.getValue();
-            // PRIMARY_UV=2, SECONDARY_UV=3. Only indices 0 and 1 are supported; higher indices collide at location 3.
-            final int location = i == 0 ? 2 : 3;
-            sb.append("layout(location = ").append(location).append(") in ").append(type).append(" a_TexCoord").append(i).append(";\n");
-            varyings.append("out ").append(type).append(" angelica_TexCoord").append(i).append(";\n");
-            assignments.append("  angelica_TexCoord").append(i).append(" = a_TexCoord").append(i).append(";\n");
+        private void addVariables(GLSLParser.Init_declarator_listContext list) {
+            final GLSLParser.Fully_specified_typeContext type = list.single_declaration().fully_specified_type();
+            if (!ShaderIndex.hasStorageQualifier(type.type_qualifier(), "in")) return;
+            for (GLSLParser.Typeless_declarationContext declarator : ShaderIndex.declarators(list)) {
+                final String name = declarator.IDENTIFIER().getText();
+                if (!name.startsWith("gl_") && names.add(name)) addOrLeaveOut(name, () -> addVariable(type, declarator, name));
+            }
         }
 
-        if (FRAG_IN_FOGCOORD.matcher(fragmentSource).find()) {
-            varyings.append("out float angelica_FogFragCoord;\n");
-            assignments.append("  angelica_FogFragCoord = abs((angelica_ModelViewMatrix * a_Position).z);\n");
+        private static void addOrLeaveOut(String name, Runnable add) {
+            try {
+                add.run();
+            } catch (UnsupportedOperationException e) {
+                LOGGER.warn("The generated vertex shader does not write fragment input '{}': {}", name, e.getMessage());
+            }
         }
 
-        sb.append(varyings);
-        sb.append("\nvoid main() {\n");
-        sb.append("  gl_Position = angelica_ProjectionMatrix * angelica_ModelViewMatrix * a_Position;\n");
-        sb.append(assignments);
-        sb.append("}\n");
+        private void addVariable(GLSLParser.Fully_specified_typeContext type, GLSLParser.Typeless_declarationContext declarator, String name) {
+            final String base = zeros.typeName(type.type_specifier());
+            final int[] sizes = zeros.sizes(declarator.array_specifier(), type.type_specifier().array_specifier());
+            final String zero = zeros.zero(base, sizes);
+            final StringBuilder declaration = appendMember(new StringBuilder(), type.type_qualifier(), base, name, sizes);
+            final String builtin = sizes.length == 0 ? builtinValue(name, base) : null;
+            addStruct(base);
+            declarations.append(declaration).append('\n');
+            assignments.append("  ").append(name).append(" = ").append(builtin != null ? builtin : zero).append(";\n");
+        }
 
-        return sb.toString();
+        private void addBlock(GLSLParser.DeclarationContext block, String name) {
+            final List<String> memberAssignments = new ArrayList<>();
+            ZeroValues.forEachField(block.struct_declaration_list(), (member, field) ->
+                memberAssignments.add(field.IDENTIFIER().getText() + " = " + zeros.zero(zeros.typeName(member.type_specifier()), zeros.sizes(member, field))));
+            final int[] sizes = zeros.sizes(block.array_specifier(), null);
+            final StringBuilder declaration = appendQualifiers(new StringBuilder(), block.type_qualifier()).append(name).append(" { ");
+            ZeroValues.forEachField(block.struct_declaration_list(), (member, field) -> appendField(declaration, member, field));
+            declarations.append(declaration).append('}');
+            if (block.IDENTIFIER().size() < 2) {
+                declarations.append(";\n");
+                for (String member : memberAssignments) assignments.append("  ").append(member).append(";\n");
+                return;
+            }
+            ZeroValues.appendDimensions(declarations.append(' ').append(block.IDENTIFIER(1).getText()), sizes, 0).append(";\n");
+            assignElements(block.IDENTIFIER(1).getText(), sizes, 0, memberAssignments);
+        }
+
+        private void appendField(StringBuilder out, GLSLParser.Struct_declarationContext member, GLSLParser.Struct_declaratorContext field) {
+            final String base = zeros.typeName(member.type_specifier());
+            addStruct(base);
+            appendMember(out, member.type_qualifier(), base, field.IDENTIFIER().getText(), zeros.sizes(member, field)).append(' ');
+        }
+
+        private void assignElements(String element, int[] sizes, int dimension, List<String> memberAssignments) {
+            if (dimension == sizes.length) {
+                for (String member : memberAssignments) assignments.append("  ").append(element).append('.').append(member).append(";\n");
+                return;
+            }
+            for (int i = 0; i < sizes[dimension]; i++) assignElements(element + "[" + i + "]", sizes, dimension + 1, memberAssignments);
+        }
+
+        private void addStruct(String name) {
+            final GLSLParser.Struct_specifierContext struct = index.structs().get(name);
+            if (struct == null || !structs.add(name)) return;
+            final StringBuilder members = new StringBuilder();
+            ZeroValues.forEachField(struct.struct_declaration_list(), (member, field) -> appendField(members, member, field));
+            declarations.append("struct ").append(name).append(" { ").append(members).append("};\n");
+        }
+
+        private StringBuilder appendMember(StringBuilder out, GLSLParser.Type_qualifierContext qualifier, String type, String name, int[] sizes) {
+            appendQualifiers(out, qualifier).append(type).append(' ').append(name);
+            return ZeroValues.appendDimensions(out, sizes, 0).append(';');
+        }
+
+        private StringBuilder appendQualifiers(StringBuilder out, GLSLParser.Type_qualifierContext qualifier) {
+            if (qualifier == null) return out;
+            for (GLSLParser.Single_type_qualifierContext q : qualifier.single_type_qualifier()) {
+                if (q.precision_qualifier() != null) continue;
+                if (q.layout_qualifier() != null) appendLayout(out, q.layout_qualifier());
+                else out.append("in".equals(q.getText()) ? "out" : q.getText()).append(' ');
+            }
+            return out;
+        }
+
+        private void appendLayout(StringBuilder out, GLSLParser.Layout_qualifierContext layout) {
+            String separator = "layout(";
+            for (GLSLParser.Layout_qualifier_idContext id : layout.layout_qualifier_id_list().layout_qualifier_id()) {
+                final String name = id.getChild(0).getText();
+                out.append(separator).append(name);
+                separator = ", ";
+                located |= "location".equals(name);
+                if (id.constant_expression() == null) continue;
+                final Integer value = constants.value(id.constant_expression());
+                if (value == null) throw new UnsupportedOperationException("the " + name + " " + id.constant_expression().getText() + " of a stage input is not a constant expression");
+                out.append(" = ").append(value);
+            }
+            out.append(") ");
+        }
+
+        private String builtinValue(String name, String type) {
+            if (FOG_FRAG_COORD.equals(name)) return "float".equals(type) ? "abs((angelica_ModelViewMatrix * angelica_Vertex).z)" : null;
+            final String swizzle = switch (type) {
+                case "vec2" -> ".xy";
+                case "vec3" -> ".xyz";
+                case "vec4" -> "";
+                default -> null;
+            };
+            if (swizzle == null) return null;
+            final String value = switch (name) {
+                case FRONT_COLOR -> {
+                    inputs.append("layout(location = 1) in vec4 angelica_Color;\n");
+                    yield "angelica_Color";
+                }
+                case TEX_COORD + 0 -> texCoord(0, Usage.PRIMARY_UV, "iris_TextureMatrix");
+                case TEX_COORD + 1 -> texCoord(1, Usage.SECONDARY_UV, "angelica_LightmapTextureMatrix");
+                case TEX_COORD + 2, TEX_COORD + 3 -> {
+                    final String current = name.replace("angelica_", "angelica_Current");
+                    inputs.append("uniform vec4 ").append(current).append(";\n");
+                    yield current;
+                }
+                case TEX_COORD + 4, TEX_COORD + 5, TEX_COORD + 6, TEX_COORD + 7 -> GlslTransformUtils.UNSET_TEX_COORD;
+                default -> null;
+            };
+            return value == null ? null : value + swizzle;
+        }
+
+        private String texCoord(int unit, Usage usage, String matrix) {
+            inputs.append("layout(location = ").append(usage.getAttributeLocation()).append(") in vec4 angelica_MultiTexCoord").append(unit).append(";\n")
+                .append("uniform mat4 ").append(matrix).append(";\n");
+            return "(" + matrix + " * angelica_MultiTexCoord" + unit + ")";
+        }
     }
 
     /** 330-core -> GLSL ES 320 via shaderc + SPIRV-Cross. Throws on shaderc failure. */

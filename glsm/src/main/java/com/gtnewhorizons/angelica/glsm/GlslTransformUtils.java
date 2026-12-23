@@ -65,9 +65,11 @@ public class GlslTransformUtils {
         )
     );
 
+    static final String UNSET_TEX_COORD = "vec4(0.0, 0.0, 0.0, 1.0)";
+
     public static void replaceGlMultiTexCoordBounded(Transformer transformer, int from, int to) {
         for (int i = from; i <= to; i++) {
-            if (transformer.containsCall(MULTI_TEX_COORDS[i])) transformer.replaceExpression(MULTI_TEX_COORDS[i], "vec4(0.0, 0.0, 0.0, 1.0)");
+            if (transformer.containsCall(MULTI_TEX_COORDS[i])) transformer.replaceExpression(MULTI_TEX_COORDS[i], UNSET_TEX_COORD);
         }
     }
 
@@ -168,6 +170,25 @@ public class GlslTransformUtils {
             parser.getInterpreter().setPredictionMode(PredictionMode.LL);
             return rule.apply(parser);
         }
+    }
+
+    public static int declaredVersion(String source) {
+        final GLSLLexer lexer = quietLexer(source);
+        for (Token token = lexer.nextToken(); token.getType() != Token.EOF && token.getChannel() != Token.DEFAULT_CHANNEL; token = lexer.nextToken()) {
+            if (token.getType() == GLSLLexer.NUMBER) return Integer.parseInt(token.getText());
+        }
+        return 110;
+    }
+
+    /** Keeps the text of every conditional branch: the grammar never sees it, so do not rebuild this from parse trees. */
+    static String withoutDirectives(String source) {
+        final StringBuilder out = new StringBuilder(source);
+        final GLSLLexer lexer = quietLexer(source);
+        for (Token token = lexer.nextToken(); token.getType() != Token.EOF; token = lexer.nextToken()) {
+            if (token.getChannel() != GLSLLexer.DIRECTIVES || token.getType() == GLSLLexer.PROGRAM_TEXT) continue;
+            for (int i = token.getStartIndex(); i <= token.getStopIndex(); i++) out.setCharAt(i, ' ');
+        }
+        return out.toString();
     }
 
     public static GLSLLexer quietLexer(String source) {

@@ -13,7 +13,6 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -44,7 +43,7 @@ class CompatShaderTransformerTest {
                     vec4 pos = gl_ModelViewMatrix * gl_Vertex;
                     gl_Position = gl_ProjectionMatrix * pos;
                 }
-                """, strings("angelica_ModelViewMatrix", "angelica_ProjectionMatrix", "#version 330 core"), strings("gl_ModelViewMatrix", "gl_ProjectionMatrix")),
+                """, strings("angelica_ModelViewMatrix", "angelica_ProjectionMatrix", "#version 330 core"), strings("gl_ModelViewMatrix", "gl_ProjectionMatrix", "iris_TextureMatrix")),
             Arguments.of("normal matrix", false, """
                 #version 120
                 void main() {
@@ -70,6 +69,15 @@ class CompatShaderTransformerTest {
                     vec4 lmCoord = gl_TextureMatrix[1] * gl_MultiTexCoord1;
                 }
                 """, strings(), strings("gl_TextureMatrix")),
+            Arguments.of("texture matrix of unit 0", false, """
+                #version 120
+                varying vec4 uv, other;
+                void main() {
+                    uv = gl_TextureMatrix[0] * gl_MultiTexCoord0;
+                    other = gl_TextureMatrix[2] * gl_MultiTexCoord0;
+                    gl_Position = ftransform();
+                }
+                """, strings("uniform mat4 iris_TextureMatrix", "iris_TextureMatrix * angelica_MultiTexCoord0", "mat4 [ 8 ] ( iris_TextureMatrix"), strings("gl_TextureMatrix")),
             Arguments.of("unbound texture coordinate", false, """
                 #version 120
                 void main() {
@@ -262,6 +270,13 @@ class CompatShaderTransformerTest {
                     vertexColor = vec4(1.0);
                 }
                 """, strings("#version 430 core", "in vec3 Position", "ModelViewMat", "ProjMat", "fogDistance"), strings()),
+            Arguments.of("a version in a comment is not the declared one", true, """
+                // ported from #version 430
+                #version 120
+                void main() {
+                    gl_FragColor = vec4(1.0);
+                }
+                """, strings("#version 330 core"), strings("430")),
             Arguments.of("vertex attribute and varying become in and out", false, """
                 #version 120
                 attribute float a_Custom;
@@ -476,6 +491,7 @@ class CompatShaderTransformerTest {
             in highp vec4 angelica_TexCoord0;
             in highp vec4 angelica_FrontColor;
             in highp float angelica_FogFragCoord;
+            flat in mediump int id;
             layout(location = 0) out highp vec4 angelica_FragData0;
             void main() {
                 angelica_FragData0 = angelica_FrontColor * angelica_TexCoord0 + vec4(angelica_FogFragCoord);
@@ -483,10 +499,77 @@ class CompatShaderTransformerTest {
             """;
 
         final String vs = CompatShaderTransformer.generatePassthroughVertexShader(esFrag);
-        assertNotNull(vs);
+        assertNeedles(vs, strings("#version 330 core\n", "flat out int id;"), strings("highp", "mediump"));
         assertTrue(vs.contains("out vec4 angelica_FrontColor"), "VS must declare angelica_FrontColor output\n" + vs);
         assertTrue(vs.contains("out vec4 angelica_TexCoord0"), "VS must declare angelica_TexCoord0 output\n" + vs);
         assertTrue(vs.contains("out float angelica_FogFragCoord"), "VS must declare angelica_FogFragCoord output\n" + vs);
+    }
+
+    static Stream<Arguments> passthroughOutputs() {
+        return Stream.of(
+            Arguments.of("texture coordinates go through their unit's matrix or current value", """
+                #version 330 core
+                in vec4 angelica_TexCoord0; in vec4 angelica_TexCoord1; in vec4 angelica_TexCoord2; in vec4 angelica_TexCoord3; in vec4 angelica_TexCoord4; in vec4 angelica_TexCoord7;
+                """, strings("angelica_TexCoord0 = (iris_TextureMatrix * angelica_MultiTexCoord0);", "angelica_TexCoord1 = (angelica_LightmapTextureMatrix * angelica_MultiTexCoord1);",
+                "layout(location = 2) in vec4 angelica_MultiTexCoord0;", "layout(location = 3) in vec4 angelica_MultiTexCoord1;",
+                "angelica_TexCoord2 = angelica_CurrentTexCoord2;", "angelica_TexCoord3 = angelica_CurrentTexCoord3;", "uniform vec4 angelica_CurrentTexCoord3;",
+                "angelica_TexCoord4 = vec4(0.0, 0.0, 0.0, 1.0);", "angelica_TexCoord7 = vec4(0.0, 0.0, 0.0, 1.0);"), strings()),
+            Arguments.of("color and fog come from the vertex", """
+                #version 330 core
+                in vec4 angelica_FrontColor; in float angelica_FogFragCoord;
+                """, strings("angelica_FrontColor = angelica_Color;", "angelica_FogFragCoord = abs((angelica_ModelViewMatrix * angelica_Vertex).z);"), strings()),
+            Arguments.of("other variables are zero and keep their qualifiers", """
+                #version 330 core
+                const int N = 2;
+                struct Inner { float w; };
+                struct S { vec2 a[N + 1]; Inner inner; };
+                flat in ivec2 a_Color, id[N]; noperspective centroid in mat3 m; in S s; in vec4 gl_FragCoord;
+                """, strings("flat out ivec2 a_Color;", "flat out ivec2 id[2];", "noperspective centroid out mat3 m;", "struct S { vec2 a[3]; Inner inner; };", "out S s;",
+                "a_Color = ivec2(0);", "id = ivec2[2](ivec2(0), ivec2(0));", "m = mat3(0);", "s = S(vec2[3](vec2(0), vec2(0), vec2(0)), Inner(float(0)));"), strings("gl_FragCoord", "#extension")),
+            Arguments.of("blocks are zero member by member", """
+                #version 330 core
+                in Data { flat int id; vec2 uv[2]; } data[2]; in Loose { vec3 tint; };
+                """, strings("out Data { flat int id; vec2 uv[2]; } data[2];", "data[1].uv = vec2[2](vec2(0), vec2(0));", "data[0].id = int(0);", "out Loose { vec3 tint; };", "tint = vec3(0);"), strings()),
+            Arguments.of("locations need an extension below 4.10", """
+                #version 330 core
+                #extension GL_ARB_separate_shader_objects : require
+                layout(location = 3) in vec4 own;
+                """, strings("#version 330 core\n#extension GL_ARB_separate_shader_objects : require\n", "layout(location = 3) out vec4 own;"), strings()),
+            Arguments.of("a newer fragment shader sets the version", """
+                #version 430 core
+                layout(location = 1 + 2) in vec4 own;
+                """, strings("#version 430 core\n", "layout(location = 3) out vec4 own;"), strings("#extension")),
+            Arguments.of("an input declared per branch counts once", """
+                #version 330 core
+                #ifdef HIGH
+                in vec4 own;
+                #else
+                in vec2 own;
+                #endif
+                """, strings("out vec4 own;", "own = vec4(0);"), strings("vec2")),
+            Arguments.of("an input with an unknown type name is left out", """
+                #version 330 core
+                #define V4 vec4
+                in V4 own;
+                """, strings("gl_Position = "), strings("V4", "own")),
+            Arguments.of("an unknown type name leaves out that input alone", """
+                #version 330 core
+                #define V4 vec4
+                struct S { V4 a; };
+                in V4 own; in S s; in Block { V4 b; } block; in vec4 kept;
+                """, strings("out vec4 kept;", "kept = vec4(0);"), strings("V4", "own", "S s", "Block")),
+            Arguments.of("an array size that is not a constant expression leaves out that input alone", """
+                #version 330 core
+                #define N 2
+                struct S { vec2 a[N]; };
+                in vec4 own[N], kept; in S s; layout(location = N) in vec4 placed; in Block { vec4 a[N]; } block; in vec4 angelica_TexCoord0;
+                """, strings("out vec4 kept;", "kept = vec4(0);", "angelica_TexCoord0 = (iris_TextureMatrix * angelica_MultiTexCoord0);"), strings("own", "S s", "placed", "Block")));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource
+    void passthroughOutputs(String name, String inputs, String[] present, String[] absent) {
+        assertNeedles(CompatShaderTransformer.generatePassthroughVertexShader(inputs + "out vec4 color;\nvoid main() { color = vec4(1.0); }\n"), present, absent);
     }
 
     @Test

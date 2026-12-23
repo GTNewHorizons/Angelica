@@ -54,7 +54,7 @@ public final class Image3DClear {
         }
     }
 
-    public boolean clear(int glTexture, int width, int height, int depth) {
+    public boolean clear(int glTexture, int level, int width, int height, int depth) {
         if (width <= 0 || height <= 0 || depth <= 0) return true;
         if (!ensureProgram()) return false;
 
@@ -63,7 +63,7 @@ public final class Image3DClear {
         final ImageUnitBinding savedImage = previousImage == null ? null : previousImage.copy();
         GLSMPrograms.glUseProgram(program);
         try {
-            GLSMTextures.glBindImageTexture(0, glTexture, 0, true, 0, GL15.GL_WRITE_ONLY, 0);
+            GLSMTextures.glBindImageTexture(0, glTexture, level, true, 0, GL15.GL_WRITE_ONLY, 0);
             if (extentLocation >= 0) GLSMPrograms.glUniform3i(extentLocation, width, height, depth);
             GLSMPrograms.glDispatchCompute(groups(width), groups(height), groups(depth));
         } finally {

@@ -1,6 +1,11 @@
 package com.gtnewhorizons.angelica.sdlgpu.glsm;
 
+import com.gtnewhorizons.angelica.glsm.GLSMCurrentAttribs;
 import com.gtnewhorizons.angelica.glsm.GLSMDraws;
+import com.gtnewhorizons.angelica.glsm.GlTestSupport;
+import com.gtnewhorizons.angelica.glsm.GLSMTextures;
+import com.gtnewhorizons.angelica.glsm.GLSMFramebuffer;
+import com.gtnewhorizons.angelica.glsm.GLSMDepthStencilAlpha;
 import com.gtnewhorizons.angelica.glsm.GLSMEnable;
 import com.gtnewhorizons.angelica.glsm.GLSMLighting;
 import com.gtnewhorizons.angelica.glsm.GLSMMatrices;
@@ -21,11 +26,17 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
+import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.GL32;
 
+import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 
+import static com.gtnewhorizons.angelica.sdlgpu.glsm.GlsmSdlHeadlessRig.BLACK;
+import static com.gtnewhorizons.angelica.sdlgpu.glsm.GlsmSdlHeadlessRig.GREEN;
 import static com.gtnewhorizons.angelica.sdlgpu.glsm.GlsmSdlHeadlessRig.SIZE;
+import static com.gtnewhorizons.angelica.sdlgpu.glsm.GlsmSdlHeadlessRig.assertHalves;
 import static com.gtnewhorizons.angelica.sdlgpu.glsm.GlsmSdlHeadlessRig.TEXEL;
 import static com.gtnewhorizons.angelica.sdlgpu.glsm.GlsmSdlHeadlessRig.describe;
 import static com.gtnewhorizons.angelica.sdlgpu.glsm.GlsmSdlHeadlessRig.pixelAt;
@@ -149,6 +160,73 @@ class GlsmSdlFfpTest {
                 GLSMEnable.glDisable(GL11.GL_CLIP_PLANE0);
                 GLSMEnable.glDisable(GL11.GL_CLIP_PLANE1);
             }
+        }
+    }
+
+    private static void quadsOutsideTheDepthRange() {
+        GlsmSdlHeadlessRig.beginFrameAndClear();
+        GLSMDraws.glBegin(GL11.GL_QUADS);
+        for (int half = 0; half < 2; half++) {
+            final float x = half - 1.0f;
+            final float z = half == 0 ? -2.0f : 2.0f;
+            GLSMCurrentAttribs.glColor4f(0.0f, 1.0f, 0.0f, 1.0f);
+            GLSMDraws.glVertex3f(x, -1.0f, z);
+            GLSMDraws.glVertex3f(x + 1.0f, -1.0f, z);
+            GLSMDraws.glVertex3f(x + 1.0f, 1.0f, z);
+            GLSMDraws.glVertex3f(x, 1.0f, z);
+        }
+        GLSMDraws.glEnd();
+    }
+
+    @Test
+    void geometryOutsideTheDepthRangeIsClippedUnlessDepthClampIsEnabled() {
+        try {
+            quadsOutsideTheDepthRange();
+            assertHalves(BLACK, BLACK);
+            GLSMEnable.glEnable(GL32.GL_DEPTH_CLAMP);
+            quadsOutsideTheDepthRange();
+            assertHalves(GREEN, GREEN);
+            GLSMEnable.glDisable(GL32.GL_DEPTH_CLAMP);
+            quadsOutsideTheDepthRange();
+            assertHalves(BLACK, BLACK);
+        } finally {
+            GLSMEnable.glDisable(GL32.GL_DEPTH_CLAMP);
+        }
+    }
+
+    @Test
+    void fragmentDepthPastTheFarPlaneIsClampedOnFloatDepthStorage() {
+        final int color = GlsmSdlHeadlessRig.newNearestTexture();
+        GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, SIZE, SIZE, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (ByteBuffer) null);
+        final int depth = GlsmSdlHeadlessRig.newNearestTexture();
+        GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL30.GL_DEPTH_COMPONENT32F, SIZE, SIZE, 0, GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, (ByteBuffer) null);
+        final int fbo = GlsmSdlHeadlessRig.fboWithColor(color, 0);
+        GLSMFramebuffer.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_DEPTH_ATTACHMENT, GL11.GL_TEXTURE_2D, depth, 0);
+        final int program = GlTestSupport.program(GlsmSdlHeadlessRig.FULLSCREEN_VERTEX, """
+            #version 330 core
+            out vec4 color;
+            void main() {
+                gl_FragDepth = 1.5;
+                color = vec4(0.0, 1.0, 0.0, 1.0);
+            }
+            """);
+        try {
+            GLSMDepthStencilAlpha.glClearDepth(1.0);
+            GlsmSdlHeadlessRig.clearTo(0.0f, 0.0f, 0.0f, 1.0f);
+            GLSMEnable.glEnable(GL11.GL_DEPTH_TEST);
+            GLSMDepthStencilAlpha.glDepthFunc(GL11.GL_LEQUAL);
+            GLSMPrograms.glUseProgram(program);
+            GLSMDraws.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
+            GlsmSdlHeadlessRig.assertUniform(GlsmSdlHeadlessRig.readTextureLevel(color, 0), GREEN, "gl_FragDepth 1.5 against a clear of 1.0");
+        } finally {
+            GLSMPrograms.glUseProgram(0);
+            GLSMPrograms.glDeleteProgram(program);
+            GLSMDepthStencilAlpha.glDepthFunc(GL11.GL_LESS);
+            GLSMEnable.glDisable(GL11.GL_DEPTH_TEST);
+            GLSMFramebuffer.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
+            GLSMFramebuffer.glDeleteFramebuffers(fbo);
+            GLSMTextures.glDeleteTextures(color);
+            GLSMTextures.glDeleteTextures(depth);
         }
     }
 

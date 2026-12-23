@@ -88,12 +88,14 @@ public final class SpirvShaderTranslator {
 
         final List<Edit> edits = new ArrayList<>();
         BlockInfo defaultBlock = null;
+        Set<String> scalarBools = Set.of();
         final Map<String, Set<String>> bareMembersByVar = new HashMap<>();
         for (BlockInfo block : finder.blocks) {
             final String structReplacement;
             if (block.source == null) {
                 defaultBlock = block;
-                structReplacement = buildLooseUniforms(block.members, boolUniformNames);
+                scalarBools = scalarBools(block.members, boolUniformNames);
+                structReplacement = buildLooseUniforms(block.members, scalarBools);
                 bareMembersByVar.put(block.varName, block.memberNames());
             } else if (block.source.instanceName() == null) {
                 structReplacement = block.source.qualifierText() + " " + block.structName + " " + block.body + ";";
@@ -106,7 +108,7 @@ public final class SpirvShaderTranslator {
         }
 
         final Set<String> defaultMembers = defaultBlock == null ? Set.of() : bareMembersByVar.get(defaultBlock.varName);
-        final UseSiteRewriter rewriter = new UseSiteRewriter(defaultBlock, defaultMembers, boolUniformNames, bareMembersByVar, edits);
+        final UseSiteRewriter rewriter = new UseSiteRewriter(defaultBlock, defaultMembers, scalarBools, bareMembersByVar, edits);
         ParseTreeWalker.DEFAULT.walk(rewriter, root);
 
         return GlslVulkanPreprocess.applyEdits(glslEs, edits);
@@ -121,6 +123,14 @@ public final class SpirvShaderTranslator {
     }
 
     private record MemberInfo(String typePrefix, String name) {}
+
+    private static Set<String> scalarBools(List<MemberInfo> members, Set<String> boolUniformNames) {
+        final Set<String> names = new HashSet<>();
+        for (MemberInfo m : members) {
+            if ((m.typePrefix.equals("uint") || m.typePrefix.endsWith(" uint")) && boolUniformNames.contains(m.name)) names.add(m.name);
+        }
+        return names;
+    }
 
     private static String buildLooseUniforms(List<MemberInfo> members, Set<String> boolNames) {
         final StringBuilder sb = new StringBuilder();

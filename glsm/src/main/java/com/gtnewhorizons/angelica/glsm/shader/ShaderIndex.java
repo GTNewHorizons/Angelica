@@ -31,6 +31,7 @@ public final class ShaderIndex {
     private final Map<String, List<GLSLParser.Postfix_expressionContext>> calls = new HashMap<>();
     private final List<GLSLParser.DeclarationContext> globalDeclarations = new ArrayList<>();
     private @Nullable Directives directives;
+    private @Nullable Map<String, GLSLParser.Struct_specifierContext> structs;
 
     public ShaderIndex(GLSLParser.Translation_unitContext root, String source) {
         this.root = root;
@@ -61,6 +62,10 @@ public final class ShaderIndex {
         return source;
     }
 
+    public String text(ParserRuleContext context) {
+        return source.substring(GlslVulkanPreprocess.startIdx(context), GlslVulkanPreprocess.stopIdx(context) + 1);
+    }
+
     public List<Token> occurrences(String name) {
         return identifiers.getOrDefault(name, List.of());
     }
@@ -71,6 +76,21 @@ public final class ShaderIndex {
 
     public List<GLSLParser.DeclarationContext> globalDeclarations() {
         return globalDeclarations;
+    }
+
+    public Map<String, GLSLParser.Struct_specifierContext> structs() {
+        if (structs == null) {
+            structs = new HashMap<>();
+            for (GLSLParser.DeclarationContext declaration : globalDeclarations) {
+                final GLSLParser.Init_declarator_listContext list = declaration.init_declarator_list();
+                final GLSLParser.Single_declarationContext single = list == null ? null : list.single_declaration();
+                final GLSLParser.Fully_specified_typeContext type = single == null ? null : single.fully_specified_type();
+                if (type == null || type.type_specifier() == null || type.type_specifier().type_specifier_nonarray() == null) continue;
+                final GLSLParser.Struct_specifierContext struct = type.type_specifier().type_specifier_nonarray().struct_specifier();
+                if (struct != null && struct.IDENTIFIER() != null) structs.putIfAbsent(struct.IDENTIFIER().getText(), struct);
+            }
+        }
+        return structs;
     }
 
     /** Lexes the source on first use. */
@@ -148,6 +168,27 @@ public final class ShaderIndex {
         all.add(single.typeless_declaration());
         all.addAll(rest);
         return all;
+    }
+
+    public static GLSLParser.@Nullable Layout_qualifier_idContext layoutQualifier(@Nullable GLSLParser.Type_qualifierContext qualifier, String name) {
+        if (qualifier == null) return null;
+        for (GLSLParser.Single_type_qualifierContext q : qualifier.single_type_qualifier()) {
+            if (q.layout_qualifier() == null) continue;
+            for (GLSLParser.Layout_qualifier_idContext id : q.layout_qualifier().layout_qualifier_id_list().layout_qualifier_id()) {
+                if (id.IDENTIFIER() != null && name.equals(id.IDENTIFIER().getText())) return id;
+            }
+        }
+        return null;
+    }
+
+    static GLSLParser.@Nullable Function_prototypeContext prototype(GLSLParser.External_declarationContext external) {
+        return external.function_definition() != null ? external.function_definition().function_prototype()
+            : external.declaration() != null ? external.declaration().function_prototype() : null;
+    }
+
+    public static GLSLParser.@Nullable Function_prototypeContext mainPrototype(GLSLParser.External_declarationContext external) {
+        final GLSLParser.Function_prototypeContext prototype = prototype(external);
+        return prototype != null && prototype.IDENTIFIER() != null && "main".equals(prototype.IDENTIFIER().getText()) ? prototype : null;
     }
 
     public static boolean hasStorageQualifier(@Nullable GLSLParser.Type_qualifierContext qualifier, String keyword) {

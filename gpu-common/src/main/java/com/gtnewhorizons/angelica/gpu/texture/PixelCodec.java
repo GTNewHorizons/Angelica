@@ -40,9 +40,9 @@ public final class PixelCodec {
     public static final int CH_L_RG = 7;
     private static final int REBASE_IDENTITY = CH_R | (CH_G << 4) | (CH_B << 8) | (CH_A << 12);
 
-    private static final int OK = 0;
-    private static final int INVALID_ENUM = 1;
-    private static final int INVALID_OPERATION = 2;
+    public static final int OK = GL11.GL_NO_ERROR;
+    private static final int INVALID_ENUM = GL11.GL_INVALID_ENUM;
+    private static final int INVALID_OPERATION = GL11.GL_INVALID_OPERATION;
 
     private static final float MAX_RGB9E5 = 65408.0f;
 
@@ -94,6 +94,56 @@ public final class PixelCodec {
             for (int c = 0; c < 3; c++) MemoryUtil.memPutFloat(dst + i * 16L + c * 4L, (texel >>> c * 9 & 0x1FF) * scale);
             MemoryUtil.memPutFloat(dst + i * 16L + 12, 1.0f);
         }
+    }
+
+    public static TexelLayout decodeToRgba32(int format, int type, long src, int pixelCount, long dst) {
+        if (type == GL30.GL_UNSIGNED_INT_5_9_9_9_REV) {
+            decodeRgb9e5(src, pixelCount, dst);
+            return TexelLayout.RGBA32_FLOAT;
+        }
+        final boolean integer = isIntegerFormat(format);
+        final boolean signed = type == GL11.GL_BYTE || type == GL11.GL_SHORT || type == GL11.GL_INT;
+        final int one = integer ? 1 : Float.floatToRawIntBits(1.0f);
+        final int packedBytes = GLTypes.packedTexelBytes(type);
+        final int pixelBytes = GLTypes.pixelBytes(format, type);
+        final int components = GLTypes.formatComponents(format);
+        final int swizzle = formatSwizzle(format, false);
+        final boolean luminance = isLuminanceFormat(format);
+        final int unwritten = format == GL11.GL_ALPHA ? one : 0;
+        for (int x = 0; x < pixelCount; x++) {
+            final long s = src + (long) x * pixelBytes;
+            final long d = dst + x * 16L;
+            for (int ch = CH_R; ch < CH_A; ch++) MemoryUtil.memPutInt(d + ch * 4L, unwritten);
+            MemoryUtil.memPutInt(d + CH_A * 4L, one);
+            final long word = packedBytes != 0 ? getUnsigned(s, packedBytes) : 0L;
+            for (int i = 0; i < components; i++) {
+                final int value = packedBytes != 0 ? unpackedComponent(word, type, i, integer) : component(s + (long) i * GLTypes.sizeBytes(type), type, integer, signed);
+                MemoryUtil.memPutInt(d + (swizzle >>> (i << 2) & 0xF) * 4L, value);
+            }
+            if (luminance) {
+                MemoryUtil.memPutInt(d + CH_G * 4L, MemoryUtil.memGetInt(d));
+                MemoryUtil.memPutInt(d + CH_B * 4L, MemoryUtil.memGetInt(d));
+            }
+        }
+        return !integer ? TexelLayout.RGBA32_FLOAT : signed ? TexelLayout.RGBA32_SINT : TexelLayout.RGBA32_UINT;
+    }
+
+    private static int unpackedComponent(long word, int type, int i, boolean integer) {
+        if (type == GL30.GL_UNSIGNED_INT_10F_11F_11F_REV) {
+            return Float.floatToRawIntBits(i == 2 ? uf10ToFloat((int) (word >>> 22)) : uf11ToFloat((int) (word >>> (i * 11)) & 0x7FF));
+        }
+        final int bits = packedBits(type, i);
+        final long field = word >>> packedShift(type, i) & maxUnsigned(bits);
+        return integer ? (int) field : Float.floatToRawIntBits(unormToFloat(field, bits));
+    }
+
+    private static int component(long at, int type, boolean integer, boolean signed) {
+        if (type == GL11.GL_FLOAT) return MemoryUtil.memGetInt(at);
+        if (type == GL30.GL_HALF_FLOAT) return Float.floatToRawIntBits(halfToFloat(MemoryUtil.memGetShort(at) & 0xFFFF));
+        final int bytes = GLTypes.sizeBytes(type);
+        final long value = signed ? getSized(at, bytes) : getUnsigned(at, bytes);
+        if (integer) return (int) value;
+        return Float.floatToRawIntBits(signed ? snormToFloat(value, bytes * 8) : unormToFloat(value, bytes * 8));
     }
 
     public static void reorderToRgba(int format, int type, long src, int pixelCount, long dst) {
@@ -209,16 +259,19 @@ public final class PixelCodec {
         ByteBuffer pixels = src;
         TexelLayout layout = TexelLayout.forClient(format, type);
         if (layout == null) {
-            final boolean rgb9e5 = format == GL11.GL_RGB && type == GL30.GL_UNSIGNED_INT_5_9_9_9_REV;
-            if (!rgb9e5 && (GLTypes.packedTexelBytes(type) != 0 || GLTypes.formatComponents(format) != 3 && !isBgrFormat(format))) return src;
-            final int rgbaFormat = isIntegerFormat(format) ? GL30.GL_RGBA_INTEGER : GL11.GL_RGBA;
-            final int rgbaType = rgb9e5 ? GL11.GL_FLOAT : type;
-            layout = TexelLayout.forClient(rgbaFormat, rgbaType);
-            if (layout == null) return src;
-            pixels = MemoryUtil.memAlloc(rgbaBytes(rgbaType, width * height));
-            if (rgb9e5) decodeRgb9e5(MemoryUtil.memAddress(src), width * height, MemoryUtil.memAddress(pixels));
-            else reorderToRgba(format, type, MemoryUtil.memAddress(src), width * height, MemoryUtil.memAddress(pixels));
-            if (storage.matches(rgbaFormat, rgbaType)) return pixels;
+            if (checkFormatAndType(format, type) != OK) return src;
+            final int pixelCount = width * height;
+            if (GLTypes.packedTexelBytes(type) == 0 && (GLTypes.formatComponents(format) == 3 || isBgrFormat(format))) {
+                layout = TexelLayout.forClient(isIntegerFormat(format) ? GL30.GL_RGBA_INTEGER : GL11.GL_RGBA, type);
+            }
+            if (layout != null) {
+                pixels = MemoryUtil.memAlloc(rgbaBytes(type, pixelCount));
+                reorderToRgba(format, type, MemoryUtil.memAddress(src), pixelCount, MemoryUtil.memAddress(pixels));
+            } else {
+                pixels = MemoryUtil.memAlloc(rgbaBytes(GL11.GL_FLOAT, pixelCount));
+                layout = decodeToRgba32(format, type, MemoryUtil.memAddress(src), pixelCount, MemoryUtil.memAddress(pixels));
+            }
+            if (storage.matches(layout.glFormat(), layout.glType())) return pixels;
         }
         final ByteBuffer dst = MemoryUtil.memAlloc(width * height * storage.texelBytes());
         packColor(MemoryUtil.memAddress(pixels), layout, GL11.GL_RGBA, width * layout.texelBytes(), width, height, false, false, storage.glFormat(), storage.glType(), TIGHT, MemoryUtil.memAddress(dst));
@@ -500,6 +553,10 @@ public final class PixelCodec {
             case 2 -> MemoryUtil.memGetShort(p);
             default -> MemoryUtil.memGetInt(p);
         };
+    }
+
+    private static long getUnsigned(long p, int size) {
+        return getSized(p, size) & maxUnsigned(size * 8);
     }
 
     public static void putSized(long p, int size, int v) {
@@ -821,7 +878,7 @@ public final class PixelCodec {
         return isBaseType(type) || GLTypes.packedTexelBytes(type) != 0;
     }
 
-    private static int checkFormatAndType(int format, int type) {
+    public static int checkFormatAndType(int format, int type) {
         if (!isKnownFormat(format) || !isKnownType(type)) return INVALID_ENUM;
         if (format == GL30.GL_DEPTH_STENCIL && type != GL30.GL_UNSIGNED_INT_24_8 && type != GL30.GL_FLOAT_32_UNSIGNED_INT_24_8_REV) {
             return INVALID_ENUM;

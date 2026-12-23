@@ -138,6 +138,7 @@ import org.lwjglx.opengl.Display;
 import me.eigenraven.lwjgl3ify.api.DisplayEvents;
 import com.gtnewhorizons.angelica.gpu.compat.Lwjgl3GLCapabilitiesShim;
 import com.gtnewhorizons.angelica.spirv.link.UniformMemberInfo;
+import com.gtnewhorizons.angelica.spirv.link.UniformNames;
 import com.gtnewhorizons.angelica.spirv.object.ShaderObject;
 import me.eigenraven.lwjgl3ify.api.GLCapabilitiesOverride;
 
@@ -953,6 +954,9 @@ public class SDLGPURenderBackend extends RenderBackend {
             }
             case GL11.GL_POLYGON_OFFSET_FILL -> {
                 if (cs.pipeline.polygonOffsetFillEnabled != on) { cs.pipeline.polygonOffsetFillEnabled = on; cs.pipeline.markOutputDirty(); }
+            }
+            case GL32.GL_DEPTH_CLAMP -> {
+                if (cs.pipeline.depthClampEnabled != on) { cs.pipeline.depthClampEnabled = on; cs.pipeline.markOutputDirty(); }
             }
             case GL11.GL_STENCIL_TEST -> {
                 if (cs.pipeline.stencilTestEnabled != on) { cs.pipeline.stencilTestEnabled = on; cs.pipeline.markOutputDirty(); }
@@ -2873,7 +2877,7 @@ public class SDLGPURenderBackend extends RenderBackend {
                 } else {
                     glType = GL20.GL_FLOAT_VEC4;
                 }
-                if (prog.boolUniforms.contains(name)) {
+                if (prog.boolUniforms.contains(UniformNames.withoutIndices(name))) {
                     glType = FormatMap.remapUnsignedIntToBool(glType);
                 }
             }
@@ -3002,7 +3006,7 @@ public class SDLGPURenderBackend extends RenderBackend {
         if (info.baseType() == Spvc.SPVC_BASETYPE_FP32) return ReadType.FLOAT;
         if (info.baseType() != Spvc.SPVC_BASETYPE_UINT32) return ReadType.INT;
         final String name = prog.locationName[base];
-        return name != null && prog.boolUniforms.contains(name) ? ReadType.BOOL : ReadType.UINT;
+        return name != null && prog.boolUniforms.contains(UniformNames.withoutIndices(name)) ? ReadType.BOOL : ReadType.UINT;
     }
     private static int roundHalfAwayFromZero(float f) {
         final double r = Math.floor(Math.abs((double) f) + 0.5);
@@ -4762,6 +4766,7 @@ public class SDLGPURenderBackend extends RenderBackend {
             case GL11.GL_BLEND -> cs.pipeline.blendEnabledPerDrawBuffer[0];
             case GL11.GL_CULL_FACE -> cs.pipeline.cullEnabled;
             case GL11.GL_POLYGON_OFFSET_FILL -> cs.pipeline.polygonOffsetFillEnabled;
+            case GL32.GL_DEPTH_CLAMP -> cs.pipeline.depthClampEnabled;
             case GL11.GL_SCISSOR_TEST -> cs.scissorEnabled;
             case GL11.GL_STENCIL_TEST -> cs.pipeline.stencilTestEnabled;
             case GL11.GL_DEPTH_WRITEMASK -> cs.pipeline.depthWriteEnabled;
@@ -4871,28 +4876,69 @@ public class SDLGPURenderBackend extends RenderBackend {
         }
     }
 
-    @Override public void clearTexImage(int texture, int level, int format, int type) {
+    @Override public void clearTexImage(int texture, int level, int format, int type, ByteBuffer data) {
         final long texHandle = resourceManager.getTextureHandle(texture);
         if (texHandle == 0 || frameManager.getCommandBuffer() == 0) return;
         final ResourceManager.TextureMeta meta = resourceManager.getTextureMeta(texture);
         if (meta == null || level >= meta.levels()) return;
+        final boolean depthStencilIntoColor = data != null && PixelCodec.isDepthStencilFormat(format) && !PixelOps.isDepthFormat(meta.sdlFormat());
+        final int error = depthStencilIntoColor ? GL11.GL_INVALID_OPERATION : PixelCodec.checkFormatAndType(format, type);
+        if (error != PixelCodec.OK) {
+            GLStateManager.recordError(error);
+            return;
+        }
         final int mipW = TextureInfo.mipLevelSize(meta.width(), level);
         final int mipH = TextureInfo.mipLevelSize(meta.height(), level);
         final boolean volume = meta.glTarget() == GL12.GL_TEXTURE_3D;
         final int mipD = volume ? TextureInfo.mipLevelSize(meta.depth(), level) : Math.max(1, meta.depth());
         final int bpp = PixelOps.sdlFormatTexelBytes(meta.sdlFormat());
         if (mipW <= 0 || mipH <= 0 || bpp <= 0) return;
+        ByteBuffer texel = null;
+        if (data != null) {
+            if (PixelOps.isDepthFormat(meta.sdlFormat())) {
+                if (format != PixelCodec.glBaseFormat(meta.glFormat())) {
+                    GLStateManager.recordError(GL11.GL_INVALID_OPERATION);
+                    return;
+                }
+                if (PixelOps.copiesDepthTexel(meta.sdlFormat(), format, type)) {
+                    texel = data;
+                } else if (!PixelOps.isZeroTexel(data, GLTypes.pixelBytes(format, type))) {
+                    throw new UnsupportedOperationException("glClearTexImage of format 0x" + Integer.toHexString(format) + " type 0x" + Integer.toHexString(type) + " into a depth texture is not supported on SDL-GPU");
+                }
+            } else {
+                if (!PixelOps.takesColor(meta.sdlFormat(), format)) {
+                    GLStateManager.recordError(GL11.GL_INVALID_OPERATION);
+                    return;
+                }
+                texel = PixelOps.prepareUploadBuffer(format, type, meta.sdlFormat(), data, 1, 1);
+            }
+        }
+        try {
+            fillLevel(texture, level, texHandle, meta, mipW, mipH, mipD, bpp, texel == null || PixelOps.isZeroTexel(texel, bpp) ? null : texel);
+        } finally {
+            if (texel != null && texel != data) MemoryUtil.memFree(texel);
+        }
+    }
+
+    private void fillLevel(int texture, int level, long texHandle, ResourceManager.TextureMeta meta, int mipW, int mipH, int mipD, int bpp, ByteBuffer texel) {
+        final boolean volume = meta.glTarget() == GL12.GL_TEXTURE_3D;
         fboClearTracker.resolvePendingClearBeforeUpload(s(), texHandle, meta, level, 0, 0, mipW, mipH);
 
-        if (volume && mipD > 1 && PixelOps.isSdlFormatUnsignedInteger(meta.sdlFormat())
-                && image3DClear.clear(texture, mipW, mipH, mipD)) {
+        if (texel == null && volume && mipD > 1 && PixelOps.isSdlFormatUnsignedInteger(meta.sdlFormat())
+                && image3DClear.clear(texture, level, mipW, mipH, mipD)) {
             return;
         }
 
         final long cp = frameManager.ensureCopyPass();
         if (cp == 0) return;
+        if (texel != null) {
+            if (!resourceManager.fillTextureSlices(cp, texHandle, mipW, mipH, mipD, level, bpp, texel, !volume)) {
+                throw new IllegalStateException("glClearTexImage: no transfer buffer for a " + mipW + "x" + mipH + " slice");
+            }
+            return;
+        }
         // A volume-sized staging buffer would allocate and upload each byte (1 GB for Euphoria Patches' floodfill!!)
-        if (mipD > 1 && resourceManager.zeroTextureSlices(cp, texHandle, mipW, mipH, mipD, level, bpp, !volume)) {
+        if (mipD > 1 && resourceManager.fillTextureSlices(cp, texHandle, mipW, mipH, mipD, level, bpp, null, !volume)) {
             return;
         }
         final long totalBytes = (long) mipW * mipH * mipD * bpp;

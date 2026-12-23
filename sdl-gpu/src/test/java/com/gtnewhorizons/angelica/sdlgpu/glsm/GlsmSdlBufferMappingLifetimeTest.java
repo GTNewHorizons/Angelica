@@ -3,6 +3,7 @@ package com.gtnewhorizons.angelica.sdlgpu.glsm;
 import com.gtnewhorizons.angelica.glsm.GLSMBuffers;
 import com.gtnewhorizons.angelica.glsm.GLSMDraws;
 import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
+import com.gtnewhorizons.angelica.glsm.GLSMQueries;
 import com.gtnewhorizons.angelica.glsm.GLSMVertexInput;
 import com.gtnewhorizons.angelica.glsm.GlTestSupport;
 import com.gtnewhorizons.angelica.glsm.backend.BackendManager;
@@ -824,6 +825,41 @@ class GlsmSdlBufferMappingLifetimeTest {
             half(HALF, () -> GLSMDraws.glDrawElements(GL11.GL_QUADS, ints(4, 5, 7, 6).asIntBuffer()));
             assertEquals(pass, pass(), "both draws must share one pass");
             assertHalves(GREEN, BLUE);
+        }
+    }
+
+    private enum ClientIndices {
+        SHORTS {
+            @Override void draw(int first) {
+                GLSMDraws.glDrawElements(GL11.GL_TRIANGLES, BufferUtils.createShortBuffer(3).put((short) first).put((short) (first + 1)).put((short) (first + 2)).flip());
+            }
+        },
+        INTS {
+            @Override void draw(int first) { GLSMDraws.glDrawElements(GL11.GL_TRIANGLES, ints(first, first + 1, first + 2).asIntBuffer()); }
+        },
+        COUNT_AND_TYPE {
+            @Override void draw(int first) { GLSMDraws.glDrawElements(GL11.GL_TRIANGLES, 3, GL11.GL_UNSIGNED_INT, ints(first, first + 1, first + 2)); }
+        };
+
+        abstract void draw(int first);
+    }
+
+    @ParameterizedTest
+    @EnumSource(ClientIndices.class)
+    void eachTriangleDrawReadsItsOwnClientIndices(ClientIndices indices) {
+        try (ColorDraw draw = ColorDraw.create(greenThenBlue())) {
+            half(0, () -> indices.draw(0));
+            half(HALF, () -> indices.draw(4));
+            assertHalves(GREEN, BLUE);
+        }
+    }
+
+    @Test
+    void anUnknownClientIndexTypeRaisesInvalidEnum() {
+        try (ColorDraw draw = ColorDraw.create(greenThenBlue())) {
+            GLSMQueries.glGetError();
+            GLSMDraws.glDrawElements(GL11.GL_TRIANGLES, 3, GL11.GL_FLOAT, ints(0, 1, 2));
+            assertEquals(GL11.GL_INVALID_ENUM, GLSMQueries.glGetError());
         }
     }
 

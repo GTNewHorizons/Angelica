@@ -35,6 +35,7 @@ public class LinkedProgram {
     public boolean deletePending;
     public String infoLog = "";
     public boolean linked;
+    public int glslVersion;
     public final Int2ObjectOpenHashMap<String> locationToName = new Int2ObjectOpenHashMap<>();
     public final Int2ObjectOpenHashMap<UniformMemberInfo> locationToMemberInfo = new Int2ObjectOpenHashMap<>();
 

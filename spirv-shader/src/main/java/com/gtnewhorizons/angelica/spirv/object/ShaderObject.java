@@ -16,6 +16,7 @@ public final class ShaderObject<M> {
     public Set<String> boolUniforms = Set.of();
     public boolean compiled;
     public String compiledSource = "";
+    public int compiledVersion;
     public Set<String> compiledBoolUniforms = Set.of();
     public String infoLog = "";
     public ByteBuffer spirv;

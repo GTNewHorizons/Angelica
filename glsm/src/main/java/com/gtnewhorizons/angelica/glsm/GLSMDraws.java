@@ -174,10 +174,13 @@ public final class GLSMDraws {
     }
 
     // Runs after preDraw: the FFP variant and line stipple chosen there decide whether provoking-vertex conversion applies.
-    private static boolean drawsConvertedClientElements(GLContextState glCtx, int mode, int count, int type, long indices) {
-        if (!ConvertedDraws.convertsClientElements(glCtx, mode, type)) return false;
-        if (!ConvertedDraws.rejectsNegative(count)) ConvertedDraws.drawClientElements(glCtx, ConvertedDraws.DrawKind.PLAIN, mode, count, type, indices, 0, 1, 0);
-        return true;
+    private static void drawClientElements(GLContextState glCtx, int mode, int count, int type, long indices) {
+        if (ConvertedDraws.rejectsNegative(count)) return;
+        if (!ConvertedDraws.isIndexType(type)) {
+            recordError(GL11.GL_INVALID_ENUM);
+            return;
+        }
+        ConvertedDraws.drawClientElements(glCtx, ConvertedDraws.DrawKind.PLAIN, mode, count, type, indices, 0, 1, 0);
     }
 
     private static boolean drawsConvertedElements(GLContextState glCtx, ConvertedDraws.DrawKind kind, int mode, int count, int type, long indices, int baseVertex, int primcount) {
@@ -215,8 +218,7 @@ public final class GLSMDraws {
                 return;
             }
             preDraw(glCtx, mode);
-            if (drawsConvertedClientElements(glCtx, mode, indices.remaining(), GL11.GL_UNSIGNED_BYTE, MemoryUtilities.memAddress(indices))) return;
-            RENDER_BACKEND.drawElements(mode, indices);
+            drawClientElements(glCtx, mode, indices.remaining(), GL11.GL_UNSIGNED_BYTE, MemoryUtilities.memAddress(indices));
         } finally {
             if (locked) releaseDrawLock();
             if (savedRecorder != null) DisplayListManager.resumeRecording(savedRecorder);
@@ -246,8 +248,7 @@ public final class GLSMDraws {
                 return;
             }
             preDraw(glCtx, mode);
-            if (drawsConvertedClientElements(glCtx, mode, indices.remaining(), GL11.GL_UNSIGNED_INT, MemoryUtilities.memAddress(indices))) return;
-            RENDER_BACKEND.drawElements(mode, indices);
+            drawClientElements(glCtx, mode, indices.remaining(), GL11.GL_UNSIGNED_INT, MemoryUtilities.memAddress(indices));
         } finally {
             if (locked) releaseDrawLock();
             if (savedRecorder != null) DisplayListManager.resumeRecording(savedRecorder);
@@ -277,8 +278,7 @@ public final class GLSMDraws {
                 return;
             }
             preDraw(glCtx, mode);
-            if (drawsConvertedClientElements(glCtx, mode, indices.remaining(), GL11.GL_UNSIGNED_SHORT, MemoryUtilities.memAddress(indices))) return;
-            RENDER_BACKEND.drawElements(mode, indices);
+            drawClientElements(glCtx, mode, indices.remaining(), GL11.GL_UNSIGNED_SHORT, MemoryUtilities.memAddress(indices));
         } finally {
             if (locked) releaseDrawLock();
             if (savedRecorder != null) DisplayListManager.resumeRecording(savedRecorder);
@@ -308,8 +308,7 @@ public final class GLSMDraws {
                 return;
             }
             preDraw(glCtx, mode);
-            if (drawsConvertedClientElements(glCtx, mode, count, type, MemoryUtilities.memAddress(indices))) return;
-            RENDER_BACKEND.drawElements(mode, count, type, indices);
+            drawClientElements(glCtx, mode, count, type, MemoryUtilities.memAddress(indices));
         } finally {
             if (locked) releaseDrawLock();
             if (savedRecorder != null) DisplayListManager.resumeRecording(savedRecorder);

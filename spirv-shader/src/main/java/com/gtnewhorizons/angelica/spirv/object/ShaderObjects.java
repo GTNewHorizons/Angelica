@@ -120,8 +120,10 @@ public final class ShaderObjects<M, P extends LinkedProgram> {
         @SuppressWarnings("unchecked")
         final ShaderObject<M>[] byStage = (ShaderObject<M>[]) new ShaderObject<?>[STAGE_COUNT];
         final IntArrayList attached = program.attachedShaders;
+        program.glslVersion = 0;
         for (int i = 0; i < attached.size(); i++) {
             final ShaderObject<M> shader = shaders.get(attached.getInt(i));
+            program.glslVersion = Math.max(program.glslVersion, shader.compiledVersion);
             final int stage = shader.stage.ordinal();
             if (byStage[stage] != null) {
                 program.failLink("More than one " + shader.stage.name().toLowerCase(Locale.ROOT) + " shader is attached");

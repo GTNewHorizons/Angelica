@@ -1,8 +1,16 @@
 package com.gtnewhorizons.angelica.glsm;
 
+import com.gtnewhorizon.gtnhlib.client.renderer.vertex.VertexFormatElement.Usage;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL20;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -23,6 +31,85 @@ class GLSM_ProgramLink_GLTest {
             GLSMPrograms.glDeleteProgram(program);
             GLSMPrograms.glDeleteShader(vertex);
             GLSMPrograms.glDeleteShader(fragment);
+        }
+    }
+
+    @ParameterizedTest(name = "after {0} characters")
+    @ValueSource(ints = {0, 70_000})
+    void ownInputsOfAFragmentOnlyProgramReadZero(int padding) {
+        final String fragment = "#version 330 core\n//" + "x".repeat(padding) + """
+
+            struct Pair { vec2 a; float b[2]; };
+            in vec4 own;
+            in Pair pair;
+            in Block { vec3 tint; flat int id; } block;
+            out vec4 color;
+            void main() { color = own + vec4(pair.a, pair.b[1], 0.0) + vec4(block.tint, float(block.id)) + vec4(0.2, 0.4, 0.6, 1.0); }
+            """;
+        assertDraws(GlTestSupport.link(GlTestSupport.compile(GL20.GL_FRAGMENT_SHADER, fragment)), "336699ff");
+    }
+
+    @Test
+    void theMaterialIsUploadedWhenOnlyDiffuseIsUsed() {
+        final int program = GlTestSupport.link(GlTestSupport.compile(GL20.GL_FRAGMENT_SHADER, "#version 330 core\nstruct Material { vec4 diffuse; };\nuniform Material angelica_FrontMaterial;\nout vec4 color;\nvoid main() { color = angelica_FrontMaterial.diffuse; }\n"));
+        GLSMLighting.glMaterial(GL11.GL_FRONT, GL11.GL_DIFFUSE, GlTestSupport.floats(0.2f, 0.4f, 0.6f, 1.0f));
+        try {
+            assertDraws(program, "336699ff");
+        } finally {
+            GLSMLighting.glMaterial(GL11.GL_FRONT, GL11.GL_DIFFUSE, GlTestSupport.floats(0.8f, 0.8f, 0.8f, 1.0f));
+        }
+    }
+
+    @ParameterizedTest(name = "own vertex shader: {0}")
+    @ValueSource(booleans = {true, false})
+    void legacyTextureCoordinatesGoThroughTheTextureMatrix(boolean ownVertexShader) {
+        final int fragment = GlTestSupport.compile(GL20.GL_FRAGMENT_SHADER, "#version 120\nvoid main() { gl_FragColor = vec4(gl_TexCoord[0].xy, 0.0, 1.0); }\n");
+        final int program = ownVertexShader
+            ? GlTestSupport.link(GlTestSupport.compile(GL20.GL_VERTEX_SHADER, "#version 120\nvoid main() { gl_TexCoord[0] = gl_TextureMatrix[0] * gl_MultiTexCoord0; gl_Position = ftransform(); }\n"), fragment)
+            : GlTestSupport.link(fragment);
+        GLSMMatrices.glMatrixMode(GL11.GL_TEXTURE);
+        GLSMMatrices.glLoadIdentity();
+        GLSMMatrices.glScalef(2.0f, 4.0f, 1.0f);
+        try {
+            assertDraws(program, "336600ff");
+        } finally {
+            GLSMMatrices.glMatrixMode(GL11.GL_TEXTURE);
+            GLSMMatrices.glLoadIdentity();
+            GLSMMatrices.glMatrixMode(GL11.GL_MODELVIEW);
+        }
+    }
+
+    private static void assertDraws(int program, String expected) {
+        final int vao = GLSMVertexInput.glGenVertexArrays();
+        final int vbo = GLSMBuffers.glGenBuffers();
+        try {
+            GLSMVertexInput.glBindVertexArray(vao);
+            GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, vbo);
+            GLSMBuffers.glBufferData(GL15.GL_ARRAY_BUFFER, GlTestSupport.floats(-1, -1, 0.1f, 0.1f, 3, -1, 0.1f, 0.1f, -1, 3, 0.1f, 0.1f), GL15.GL_STATIC_DRAW);
+            GLSMVertexInput.glVertexAttribPointer(Usage.POSITION.getAttributeLocation(), 2, GL11.GL_FLOAT, false, 16, 0L);
+            GLSMVertexInput.glEnableVertexAttribArray(Usage.POSITION.getAttributeLocation());
+            GLSMVertexInput.glVertexAttribPointer(Usage.PRIMARY_UV.getAttributeLocation(), 2, GL11.GL_FLOAT, false, 16, 8L);
+            GLSMVertexInput.glEnableVertexAttribArray(Usage.PRIMARY_UV.getAttributeLocation());
+            GLSMMatrices.glMatrixMode(GL11.GL_PROJECTION);
+            GLSMMatrices.glLoadIdentity();
+            GLSMMatrices.glMatrixMode(GL11.GL_MODELVIEW);
+            GLSMMatrices.glLoadIdentity();
+            GLSMRasterizer.glViewport(0, 0, 4, 4);
+            GLSMBlend.glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+            GLSMFramebuffer.glClear(GL11.GL_COLOR_BUFFER_BIT);
+            GLSMPrograms.glUseProgram(program);
+            GLSMDraws.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
+            final ByteBuffer pixel = BufferUtils.createByteBuffer(4).order(ByteOrder.BIG_ENDIAN);
+            GLSMFramebuffer.glReadPixels(1, 1, 1, 1, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, pixel);
+            assertEquals(expected, String.format("%08x", pixel.getInt(0)));
+        } finally {
+            GLSMPrograms.glUseProgram(0);
+            GLSMPrograms.glDeleteProgram(program);
+            GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
+            GLSMBuffers.glDeleteBuffers(vbo);
+            GLSMVertexInput.glBindVertexArray(0);
+            GLSMVertexInput.glDeleteVertexArrays(vao);
+            GLSMRasterizer.glViewport(0, 0, 800, 600);
         }
     }
 }

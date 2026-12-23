@@ -20,7 +20,9 @@ import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import static org.lwjgl.system.MemoryStack.stackPush;
 
@@ -29,6 +31,7 @@ public final class SpirvReflector {
     private static final Logger LOG = LogManager.getLogger("Angelica-SPIRV");
 
     private static final String[] NO_NAMES = new String[0];
+    private static final long NO_RESOURCES = 0L;
 
     private SpirvReflector() {}
 
@@ -198,11 +201,7 @@ public final class SpirvReflector {
                     if (Spvc.spvc_compiler_get_declared_struct_size(compiler, baseTypeHandle, pSize) == Spvc.SPVC_SUCCESS) {
                         uboSize = (int) pSize.get(0);
                     }
-                    final int memberCount = Spvc.spvc_type_get_num_member_types(Spvc.spvc_compiler_get_type_handle(compiler, ubo.type_id()));
-                    for (int m = 0; m < memberCount; m++) {
-                        final UboMember member = reflectMember(compiler, ubo.base_type_id(), baseTypeHandle, m, pOffset, pStride, pSize);
-                        if (member != null) uboMembers.add(member);
-                    }
+                    addStructMembers(compiler, ubo.base_type_id(), "", 0, uboMembers, stack);
                 }
             }
         }
@@ -250,7 +249,7 @@ public final class SpirvReflector {
         forEachResource(resources, Spvc.SPVC_RESOURCE_TYPE_STAGE_OUTPUT, stack, (i, r) -> {
             if (fragment) {
                 final int location = Spvc.spvc_compiler_get_decoration(compiler, r.id(), Spv.SpvDecorationLocation);
-                maxOutputLocation[0] = Math.max(maxOutputLocation[0], location + locations.outputCount(location) - 1);
+                maxOutputLocation[0] = Math.max(maxOutputLocation[0], location + locations.variableCount(r.id()) - 1);
             }
             addStageVariable(compiler, r, pBinaryOffset, false, locations, outputs);
         });
@@ -281,7 +280,7 @@ public final class SpirvReflector {
         final boolean hasOffset = Spvc.spvc_compiler_get_binary_offset_for_decoration(compiler, id, Spv.SpvDecorationLocation, pBinaryOffset);
         if (input && !hasOffset) return;
         final long typeHandle = Spvc.spvc_compiler_get_type_handle(compiler, r.type_id());
-        out.add(new StageVariable(name, location, input ? locations.inputCount(location) : locations.outputCount(location), hasOffset ? pBinaryOffset.get(0) : StageVariable.NO_BINARY_OFFSET,
+        out.add(new StageVariable(name, location, locations.variableCount(id), hasOffset ? pBinaryOffset.get(0) : StageVariable.NO_BINARY_OFFSET,
             Spvc.spvc_compiler_has_decoration(compiler, id, Spv.SpvDecorationPatch),
             Spvc.spvc_type_get_vector_size(typeHandle), Spvc.spvc_type_get_basetype(typeHandle)));
     }
@@ -329,6 +328,52 @@ public final class SpirvReflector {
             (memberArrayStride > 0) ? Math.max(1, memberSize / memberArrayStride) : 1);
     }
 
+    private static void addMember(long compiler, long parentHandle, int m, UboMember member, List<UboMember> out, MemoryStack stack) {
+        final long type = Spvc.spvc_compiler_get_type_handle(compiler, Spvc.spvc_type_get_member_type(parentHandle, m));
+        final int dimensions = Spvc.spvc_type_get_num_array_dimensions(type);
+        final boolean struct = member.baseType() == Spvc.SPVC_BASETYPE_STRUCT;
+        if (!struct && dimensions < 2) {
+            out.add(member);
+            return;
+        }
+        final int innermost = struct ? 0 : 1;
+        int elements = 1;
+        for (int d = innermost; d < dimensions; d++) elements *= Spvc.spvc_type_get_array_dimension(type, d);
+        final int size = dimensions == 0 ? member.size() : member.arrayStride() / (elements / Spvc.spvc_type_get_array_dimension(type, dimensions - 1));
+        for (int e = 0; e < elements; e++) {
+            final StringBuilder name = new StringBuilder(member.name());
+            int inner = elements;
+            int rest = e;
+            for (int d = dimensions - 1; d >= innermost; d--) {
+                inner /= Spvc.spvc_type_get_array_dimension(type, d);
+                name.append('[').append(rest / inner).append(']');
+                rest %= inner;
+            }
+            final int offset = member.offset() + e * size;
+            if (struct) {
+                addStructMembers(compiler, Spvc.spvc_type_get_base_type_id(type), name.append('.').toString(), offset, out, stack);
+            } else {
+                final int length = Spvc.spvc_type_get_array_dimension(type, 0);
+                out.add(new UboMember(name.toString(), offset, size, size / length, member.vectorSize(), member.columns(), member.baseType(), length));
+            }
+        }
+    }
+
+    private static void addStructMembers(long compiler, int structId, String prefix, int offset, List<UboMember> out, MemoryStack stack) {
+        final long struct = Spvc.spvc_compiler_get_type_handle(compiler, structId);
+        try (MemoryStack frame = stack.push()) {
+            final IntBuffer pOffset = frame.mallocInt(1);
+            final IntBuffer pStride = frame.mallocInt(1);
+            final PointerBuffer pSize = frame.mallocPointer(1);
+            for (int i = 0; i < Spvc.spvc_type_get_num_member_types(struct); i++) {
+                final UboMember member = reflectMember(compiler, structId, struct, i, pOffset, pStride, pSize);
+                if (member == null) continue;
+                addMember(compiler, struct, i, new UboMember(prefix + member.name(), offset + member.offset(), member.size(), member.arrayStride(), member.vectorSize(),
+                    member.columns(), member.baseType(), member.arrayLen()), out, frame);
+            }
+        }
+    }
+
     private static void collectSamplerEntries(long resources, long compiler, int resourceType, List<String> namesOut, IntArrayList bindingsOut, MemoryStack stack) {
         forEachResource(resources, resourceType, stack, (i, r) -> {
             final String name = Spvc.spvc_compiler_get_name(compiler, r.id());
@@ -338,16 +383,32 @@ public final class SpirvReflector {
         });
     }
 
-    private static List<String> unusedSamplerNames(long compiler, long resources, MemoryStack stack) {
+    private static long activeResources(long compiler, MemoryStack stack) {
         final PointerBuffer pActive = stack.mallocPointer(1);
-        final PointerBuffer pActiveResources = stack.mallocPointer(1);
+        final PointerBuffer pResources = stack.mallocPointer(1);
         if (Spvc.spvc_compiler_get_active_interface_variables(compiler, pActive) != Spvc.SPVC_SUCCESS
-            || Spvc.spvc_compiler_create_shader_resources_for_active_variables(compiler, pActiveResources, pActive.get(0)) != Spvc.SPVC_SUCCESS) {
-            return List.of();
+            || Spvc.spvc_compiler_create_shader_resources_for_active_variables(compiler, pResources, pActive.get(0)) != Spvc.SPVC_SUCCESS) {
+            return NO_RESOURCES;
         }
+        return pResources.get(0);
+    }
+
+    public static Set<String> activeInputNames(ByteBuffer spirv) {
+        return withSpvc(spirv, Set.of(), (compiler, resources, stack) -> {
+            final long active = activeResources(compiler, stack);
+            if (active == NO_RESOURCES) return Set.of();
+            final Set<String> names = new HashSet<>();
+            forEachResource(active, Spvc.SPVC_RESOURCE_TYPE_STAGE_INPUT, stack, (i, r) -> names.add(r.nameString()));
+            return names;
+        });
+    }
+
+    private static List<String> unusedSamplerNames(long compiler, long resources, MemoryStack stack) {
+        final long activeResources = activeResources(compiler, stack);
+        if (activeResources == NO_RESOURCES) return List.of();
         final IntOpenHashSet active = new IntOpenHashSet();
-        forEachResource(pActiveResources.get(0), Spvc.SPVC_RESOURCE_TYPE_SAMPLED_IMAGE, stack, (i, r) -> active.add(r.id()));
-        forEachResource(pActiveResources.get(0), Spvc.SPVC_RESOURCE_TYPE_SEPARATE_IMAGE, stack, (i, r) -> active.add(r.id()));
+        forEachResource(activeResources, Spvc.SPVC_RESOURCE_TYPE_SAMPLED_IMAGE, stack, (i, r) -> active.add(r.id()));
+        forEachResource(activeResources, Spvc.SPVC_RESOURCE_TYPE_SEPARATE_IMAGE, stack, (i, r) -> active.add(r.id()));
         final List<String> unused = new ArrayList<>();
         forEachResource(resources, Spvc.SPVC_RESOURCE_TYPE_SAMPLED_IMAGE, stack, (i, r) -> {
             if (active.contains(r.id())) return;

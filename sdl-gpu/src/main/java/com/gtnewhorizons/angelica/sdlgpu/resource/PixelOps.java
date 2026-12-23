@@ -79,7 +79,7 @@ public final class PixelOps {
 
     public static ByteBuffer prepareUploadBuffer(int format, int type, int dstSdlFormat, ByteBuffer src, int width, int height) {
         if (src == null) return null;
-        if (!PixelCodec.expandsToRgba(format)) return PixelPack.convertForUpload(format, type, dstSdlFormat, src, width, height);
+        if (type != GL11.GL_UNSIGNED_BYTE || !PixelCodec.expandsToRgba(format)) return PixelPack.convertForUpload(format, type, dstSdlFormat, src, width, height);
         final int pixelCount = width * height;
         Objects.checkFromIndexSize(0, pixelCount * GLTypes.formatComponents(format), src.remaining());
         final ByteBuffer expanded = MemoryUtil.memAlloc(PixelCodec.rgbaBytes(GL11.GL_UNSIGNED_BYTE, pixelCount));
@@ -87,6 +87,23 @@ public final class PixelOps {
         final ByteBuffer converted = PixelPack.convertForUpload(GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, dstSdlFormat, expanded, width, height);
         if (converted != expanded) MemoryUtil.memFree(expanded);
         return converted;
+    }
+
+    public static boolean isZeroTexel(ByteBuffer data, int bytes) {
+        for (int i = 0; i < bytes; i++) {
+            if (data.get(data.position() + i) != 0) return false;
+        }
+        return true;
+    }
+
+    public static boolean takesColor(int sdlFormat, int format) {
+        final TexelLayout layout = PixelPack.layout(sdlFormat);
+        return layout != null && PixelCodec.isColorFormat(format) && PixelCodec.isIntegerFormat(format) == layout.isInteger();
+    }
+
+    public static boolean copiesDepthTexel(int sdlFormat, int format, int type) {
+        return format == GL11.GL_DEPTH_COMPONENT && (sdlFormat == SDL_GPU_TEXTUREFORMAT_D32_FLOAT && type == GL11.GL_FLOAT
+            || sdlFormat == SDL_GPU_TEXTUREFORMAT_D16_UNORM && type == GL11.GL_UNSIGNED_SHORT);
     }
 
     private static int unpackRowStride(int width, int pixelBytes, ContextState.PixelStoreState ps) {

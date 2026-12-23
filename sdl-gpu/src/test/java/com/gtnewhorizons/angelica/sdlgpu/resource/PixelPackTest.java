@@ -449,7 +449,14 @@ class PixelPackTest {
             Arguments.of("luminance alpha into RGBA8", GL11.GL_LUMINANCE_ALPHA, GL11.GL_UNSIGNED_BYTE, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, b(10, 20, 30, 40), b(10, 10, 10, 20, 30, 30, 30, 40)),
             Arguments.of("red floats into bytes", GL11.GL_RED, GL11.GL_FLOAT, SDL_GPU_TEXTUREFORMAT_R8_UNORM, f32(1.0f, 2.0f), b(255, 255)),
             Arguments.of("RGBA bytes into B5G6R5", GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, SDL_GPU_TEXTUREFORMAT_B5G6R5_UNORM, b(255, 0, 0, 255, 0, 255, 0, 255), le16(0xF800, 0x07E0)),
-            Arguments.of("5_6_5 into RGBA8", GL11.GL_RGB, GL12.GL_UNSIGNED_SHORT_5_6_5, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, le16(0xF800, 0x07E0), b(255, 0, 0, 255, 0, 255, 0, 255)));
+            Arguments.of("5_6_5 into RGBA8", GL11.GL_RGB, GL12.GL_UNSIGNED_SHORT_5_6_5, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, le16(0xF800, 0x07E0), b(255, 0, 0, 255, 0, 255, 0, 255)),
+            Arguments.of("BGRA 8_8_8_8 into BGRA8", GL12.GL_BGRA, GL12.GL_UNSIGNED_INT_8_8_8_8, SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM, le32(0x0A141E28), b(0x0A, 0x14, 0x1E, 0x28)),
+            Arguments.of("5_5_5_1 into RGBA8", GL11.GL_RGBA, GL12.GL_UNSIGNED_SHORT_5_5_5_1, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, le16(0xF801, 0x07C0), b(255, 0, 0, 255, 0, 255, 0, 0)),
+            Arguments.of("4_4_4_4 into RGBA8", GL11.GL_RGBA, GL12.GL_UNSIGNED_SHORT_4_4_4_4, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, le16(0xF05A), b(255, 0, 0x55, 0xAA)),
+            Arguments.of("green bytes into RGBA8", GL11.GL_GREEN, GL11.GL_UNSIGNED_BYTE, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, b(51), b(0, 51, 0, 255)),
+            Arguments.of("alpha floats into RGBA8", GL11.GL_ALPHA, GL11.GL_FLOAT, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, f32(0.2f, 1.0f), b(255, 255, 255, 51, 255, 255, 255, 255)),
+            Arguments.of("luminance floats into RGBA8", GL11.GL_LUMINANCE, GL11.GL_FLOAT, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, f32(0.2f, 1.0f), b(51, 51, 51, 255, 255, 255, 255, 255)),
+            Arguments.of("luminance alpha floats into RGBA8", GL11.GL_LUMINANCE_ALPHA, GL11.GL_FLOAT, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, f32(0.2f, 1.0f, 1.0f, 0.2f), b(51, 51, 51, 255, 255, 255, 255, 51)));
     }
 
     @ParameterizedTest(name = "{0}")

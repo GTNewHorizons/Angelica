@@ -7,6 +7,7 @@ import com.gtnewhorizons.angelica.glsm.GLSMDraws;
 import com.gtnewhorizons.angelica.glsm.GLSMEnable;
 import com.gtnewhorizons.angelica.glsm.GLSMFramebuffer;
 import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
+import com.gtnewhorizons.angelica.glsm.GLSMQueries;
 import com.gtnewhorizons.angelica.glsm.GLSMRasterizer;
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
 import com.gtnewhorizons.angelica.glsm.GLSMVertexInput;
@@ -24,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -55,6 +57,7 @@ import static com.gtnewhorizons.angelica.sdlgpu.glsm.GlsmSdlHeadlessRig.readText
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -493,9 +496,165 @@ class GlsmSdlMipAttachmentTest {
     @ValueSource(ints = {GL30.GL_TEXTURE_2D_ARRAY, GL12.GL_TEXTURE_3D})
     void clearTexImageClearsEverySlice(int target) {
         final int texture = slicedTexture(target, SLICE_SIZE, SLICE_SIZE, SLICE_COLORS.length, 0, slice -> SLICE_COLORS[slice]);
+        final ByteBuffer color = MemoryUtil.memAlloc(4);
         try {
+            GlsmSdlHeadlessRig.putArgb(color, 0, CLEAR);
+            GLSMTextures.glClearTexImage(texture, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, color);
+            assertSlices(target, texture, new int[] {CLEAR, CLEAR, CLEAR}, "glClearTexImage with a color");
             GLSMTextures.glClearTexImage(texture, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, null);
             assertSlices(target, texture, new int[SLICE_COLORS.length], "glClearTexImage");
+        } finally {
+            MemoryUtil.memFree(color);
+            GLSMTextures.glDeleteTextures(texture);
+        }
+    }
+
+    @Test
+    void clearTexImageWithZeroRgbLeavesAlphaOpaque() {
+        final int texture = slicedTexture(GL11.GL_TEXTURE_2D, SLICE_SIZE, SLICE_SIZE, 1, 0, slice -> CLEAR);
+        try {
+            GLSMTextures.glClearTexImage(texture, 0, GL11.GL_RGB, GL11.GL_UNSIGNED_BYTE, BufferUtils.createByteBuffer(3));
+            assertUniform(readTextureLevel(texture, 0), 0xFF000000, "glClearTexImage with zero GL_RGB");
+        } finally {
+            GLSMTextures.glDeleteTextures(texture);
+        }
+    }
+
+    @Test
+    void clearTexImageWithZeroOfAnotherDepthTypeClearsToZero() {
+        final int texture = GLSMTextures.glGenTextures();
+        final ByteBuffer value = BufferUtils.createByteBuffer(4).putFloat(0, 0.25f);
+        final ByteBuffer out = BufferUtils.createByteBuffer(SLICE_SIZE * SLICE_SIZE * 4);
+        try {
+            GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
+            GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, texture);
+            GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL30.GL_DEPTH_COMPONENT32F, SLICE_SIZE, SLICE_SIZE, 0, GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, (ByteBuffer) null);
+            GLSMTextures.glClearTexImage(texture, 0, GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, value);
+            GLSMTextures.glClearTexImage(texture, 0, GL11.GL_DEPTH_COMPONENT, GL11.GL_UNSIGNED_SHORT, BufferUtils.createByteBuffer(2));
+            GLSMTextures.glGetTexImage(GL11.GL_TEXTURE_2D, 0, GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, out);
+            for (int i = 0; i < SLICE_SIZE * SLICE_SIZE; i++) assertEquals(0.0f, out.getFloat(i * 4), "texel " + i);
+        } finally {
+            GLSMTextures.glDeleteTextures(texture);
+        }
+    }
+
+    @Test
+    void clearTexImageWithAValueOfAnotherDepthTypeIsUnsupported() {
+        final int texture = GLSMTextures.glGenTextures();
+        try {
+            GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
+            GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, texture);
+            GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL30.GL_DEPTH_COMPONENT32F, SLICE_SIZE, SLICE_SIZE, 0, GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, (ByteBuffer) null);
+            final ByteBuffer nonZero = BufferUtils.createByteBuffer(2).putShort(0, (short) 1);
+            assertThrows(UnsupportedOperationException.class, () -> GLSMTextures.glClearTexImage(texture, 0, GL11.GL_DEPTH_COMPONENT, GL11.GL_UNSIGNED_SHORT, nonZero));
+        } finally {
+            GLSMTextures.glDeleteTextures(texture);
+        }
+    }
+
+    @Test
+    void clearTexImageRejectsColorIntoADepthTexture() {
+        final int texture = GLSMTextures.glGenTextures();
+        final ByteBuffer depth = BufferUtils.createByteBuffer(4).putFloat(0, 0.25f);
+        final ByteBuffer out = BufferUtils.createByteBuffer(SLICE_SIZE * SLICE_SIZE * 4);
+        try {
+            GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
+            GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, texture);
+            GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL30.GL_DEPTH_COMPONENT32F, SLICE_SIZE, SLICE_SIZE, 0, GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, (ByteBuffer) null);
+            GLSMTextures.glClearTexImage(texture, 0, GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, depth);
+            GLSMQueries.glGetError();
+            GLSMTextures.glClearTexImage(texture, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, BufferUtils.createByteBuffer(4));
+            assertEquals(GL11.GL_INVALID_OPERATION, GLSMQueries.glGetError());
+            GLSMTextures.glGetTexImage(GL11.GL_TEXTURE_2D, 0, GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, out);
+            for (int i = 0; i < SLICE_SIZE * SLICE_SIZE; i++) assertEquals(0.25f, out.getFloat(i * 4), "texel " + i);
+        } finally {
+            GLSMTextures.glDeleteTextures(texture);
+        }
+    }
+
+    @Test
+    void clearTexImageColorReachesBgraStorage() {
+        final int texture = GLSMTextures.glGenTextures();
+        final ByteBuffer color = MemoryUtil.memAlloc(4);
+        try {
+            GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
+            GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, texture);
+            GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, SLICE_SIZE, SLICE_SIZE, 0, GL12.GL_BGRA, GL12.GL_UNSIGNED_INT_8_8_8_8_REV, (IntBuffer) null);
+            GlsmSdlHeadlessRig.putArgb(color, 0, CLEAR);
+            GLSMTextures.glClearTexImage(texture, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, color);
+            assertUniform(readTextureLevel(texture, 0), CLEAR, "glClearTexImage with a color");
+        } finally {
+            MemoryUtil.memFree(color);
+            GLSMTextures.glDeleteTextures(texture);
+        }
+    }
+
+    @Test
+    void clearTexImageOfALevelLeavesTheBaseOfAnUnsignedVolume() {
+        final int texture = GLSMTextures.glGenTextures();
+        final ByteBuffer texels = MemoryUtil.memAlloc(SLICE_SIZE * SLICE_SIZE * SLICE_SIZE * 4);
+        try {
+            MemoryUtil.memSet(MemoryUtil.memAddress(texels), 7, texels.capacity());
+            GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
+            GLSMTextures.glBindTexture(GL12.GL_TEXTURE_3D, texture);
+            GLSMTextures.glTexParameteri(GL12.GL_TEXTURE_3D, GL12.GL_TEXTURE_MAX_LEVEL, 1);
+            for (int level = 0; level < 2; level++) {
+                final int size = SLICE_SIZE >> level;
+                GLSMTextures.glTexImage3D(GL12.GL_TEXTURE_3D, level, GL30.GL_RGBA8UI, size, size, size, 0, GL30.GL_RGBA_INTEGER, GL11.GL_UNSIGNED_BYTE, texels);
+            }
+            GLSMTextures.glClearTexImage(texture, 1, GL30.GL_RGBA_INTEGER, GL11.GL_UNSIGNED_BYTE, null);
+            assertUniform(readIntegerVolumeSlice(texture, 0), 0x07070707, "level 0");
+            assertUniform(readIntegerVolumeSlice(texture, 1), 0, "level 1");
+        } finally {
+            MemoryUtil.memFree(texels);
+            GLSMTextures.glDeleteTextures(texture);
+        }
+    }
+
+    private static int[] readIntegerVolumeSlice(int texture, int level) {
+        final int size = SLICE_SIZE >> level;
+        final IntBuffer out = BufferUtils.createIntBuffer(size * size);
+        GLSMTextures.glBindTexture(GL12.GL_TEXTURE_3D, texture);
+        GLSMTextures.glGetTexImage(GL12.GL_TEXTURE_3D, level, GL30.GL_RGBA_INTEGER, GL11.GL_UNSIGNED_BYTE, out);
+        final int[] texels = new int[size * size];
+        out.get(texels);
+        return texels;
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "0x81A5, 0x1403, 2", "0x8CAC, 0x1406, 4" })
+    void clearTexImageCopiesAMatchingDepthTexel(int internalFormat, int type, int texelBytes) {
+        final int texture = GLSMTextures.glGenTextures();
+        final ByteBuffer depth = BufferUtils.createByteBuffer(texelBytes);
+        final ByteBuffer out = BufferUtils.createByteBuffer(SLICE_SIZE * SLICE_SIZE * texelBytes);
+        if (type == GL11.GL_FLOAT) depth.putFloat(0, 0.25f);
+        else depth.putShort(0, (short) 0x4000);
+        try {
+            GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
+            GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, texture);
+            GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, 0, internalFormat, SLICE_SIZE, SLICE_SIZE, 0, GL11.GL_DEPTH_COMPONENT, type, (ByteBuffer) null);
+            GLSMTextures.glClearTexImage(texture, 0, GL11.GL_DEPTH_COMPONENT, type, depth);
+            GLSMTextures.glGetTexImage(GL11.GL_TEXTURE_2D, 0, GL11.GL_DEPTH_COMPONENT, type, out);
+            for (int i = 0; i < SLICE_SIZE * SLICE_SIZE; i++) {
+                if (type == GL11.GL_FLOAT) assertEquals(0.25f, out.getFloat(i * texelBytes), "texel " + i);
+                else assertEquals((short) 0x4000, out.getShort(i * texelBytes), "texel " + i);
+            }
+        } finally {
+            GLSMTextures.glDeleteTextures(texture);
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "0x1908, 0x8363, 1", "0x8D99, 0x1401, 1", "0x8D99, 0x1401, 0", "0x1902, 0x1406, 1", "0x84F9, 0x1401, 1" })
+    void clearTexImageRejectsAValueTheTextureCannotHold(int format, int type, byte first) {
+        final int texture = slicedTexture(GL11.GL_TEXTURE_2D, SLICE_SIZE, SLICE_SIZE, 1, 0, slice -> CLEAR);
+        final ByteBuffer value = BufferUtils.createByteBuffer(16);
+        value.put(0, first);
+        try {
+            GLSMQueries.glGetError();
+            GLSMTextures.glClearTexImage(texture, 0, format, type, value);
+            assertEquals(GL11.GL_INVALID_OPERATION, GLSMQueries.glGetError());
+            assertUniform(readTextureLevel(texture, 0), CLEAR, "the rejected clear");
         } finally {
             GLSMTextures.glDeleteTextures(texture);
         }

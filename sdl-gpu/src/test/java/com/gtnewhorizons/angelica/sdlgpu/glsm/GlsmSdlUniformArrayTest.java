@@ -1,6 +1,7 @@
 package com.gtnewhorizons.angelica.sdlgpu.glsm;
 
 import com.gtnewhorizons.angelica.glsm.GLSMDraws;
+import com.gtnewhorizons.angelica.glsm.GLSMLighting;
 import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
 import com.gtnewhorizons.angelica.glsm.GLSMVertexInput;
 import com.gtnewhorizons.angelica.glsm.GlTestSupport;
@@ -18,6 +19,7 @@ import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.IntConsumer;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -97,7 +99,7 @@ class GlsmSdlUniformArrayTest {
         }
     }
 
-    private void writeElement(int location, int[] rgb) {
+    private static void writeElement(int location, int[] rgb) {
         final float[] v = vec(rgb);
         GLSMPrograms.glUniform4f(location, v[0], v[1], v[2], v[3]);
     }
@@ -107,9 +109,13 @@ class GlsmSdlUniformArrayTest {
     }
 
     private int drawPick(int index) {
+        GLSMPrograms.glUniform1i(pick, index);
+        return draw();
+    }
+
+    private static int draw() {
         GlsmSdlHeadlessRig.beginFrame();
         GlsmSdlHeadlessRig.bindTarget();
-        GLSMPrograms.glUniform1i(pick, index);
         GLSMDraws.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
         return GlsmSdlHeadlessRig.readTarget(GlsmSdlHeadlessRig.SIZE / 2, GlsmSdlHeadlessRig.SIZE / 2, 1, 1)[0];
     }
@@ -197,11 +203,11 @@ class GlsmSdlUniformArrayTest {
         GLSMPrograms.glUniform4i(element1, X[0], X[1], X[2], 255);
 
         assertPick(-2, X, "pick=-2 shows iarr[1]");
-        assertArrayEquals(new int[] {X[0], X[1], X[2], 255}, readIntUniform(element1), "glGetUniformiv iarr[1]");
-        assertArrayEquals(new int[] {1, 2, 3, 4}, readIntUniform(loc("iarr")), "glGetUniformiv iarr[0]");
+        assertArrayEquals(new int[] {X[0], X[1], X[2], 255}, readIntUniform(program, element1), "glGetUniformiv iarr[1]");
+        assertArrayEquals(new int[] {1, 2, 3, 4}, readIntUniform(program, loc("iarr")), "glGetUniformiv iarr[0]");
     }
 
-    private int[] readIntUniform(int location) {
+    private static int[] readIntUniform(int program, int location) {
         final IntBuffer buf = MemoryUtil.memAllocInt(4);
         try {
             GLSMPrograms.glGetUniform(program, location, buf);
@@ -215,15 +221,80 @@ class GlsmSdlUniformArrayTest {
 
     @Test
     void activeUniformReportsArrayNameWithIndexZero() {
-        final Map<String, Integer> sizes = activeUniformSizes();
-        assertEquals(COUNT, sizes.getOrDefault("arr[0]", -1), "size of arr[0] in " + sizes);
-        assertEquals(1, sizes.getOrDefault("single", -1), "size of single in " + sizes);
-        assertEquals(1, sizes.getOrDefault("one[0]", -1), "size of one[0] in " + sizes);
+        final Map<String, ActiveUniform> active = activeUniforms(program);
+        assertEquals(COUNT, active.getOrDefault("arr[0]", NONE).size, "size of arr[0] in " + active);
+        assertEquals(1, active.getOrDefault("single", NONE).size, "size of single in " + active);
+        assertEquals(1, active.getOrDefault("one[0]", NONE).size, "size of one[0] in " + active);
     }
 
-    private Map<String, Integer> activeUniformSizes() {
+    private static void withProgram(String fragment, IntConsumer body) {
+        final int own = GlTestSupport.program(GlsmSdlHeadlessRig.FULLSCREEN_VERTEX, fragment);
+        try {
+            GLSMPrograms.glUseProgram(own);
+            body.accept(own);
+        } finally {
+            GLSMPrograms.glUseProgram(0);
+            GLSMPrograms.glDeleteProgram(own);
+        }
+    }
+
+    private static final String STRUCT_FRAGMENT = """
+        #version 330 core
+        struct Inner { bool on; bvec3 mask; vec4 tints[2]; };
+        struct Entry { float scale; Inner inner; };
+        uniform Entry entries[2];
+        out vec4 color;
+        void main() {
+            Inner inner = entries[1].inner;
+            color = inner.on && inner.mask.y ? inner.tints[1] * entries[1].scale : vec4(1.0);
+        }
+        """;
+
+    @Test
+    void structMembersAreSetOneByOne() {
+        withProgram(STRUCT_FRAGMENT, own -> {
+            GLSMPrograms.glUniform1f(GLSMPrograms.glGetUniformLocation(own, "entries[1].scale"), 1.0f);
+            GLSMPrograms.glUniform1i(GLSMPrograms.glGetUniformLocation(own, "entries[1].inner.on"), 1);
+            GLSMPrograms.glUniform3i(GLSMPrograms.glGetUniformLocation(own, "entries[1].inner.mask"), 0, 1, 0);
+            writeElement(GLSMPrograms.glGetUniformLocation(own, "entries[0].inner.tints[1]"), A[0]);
+            writeElement(GLSMPrograms.glGetUniformLocation(own, "entries[1].inner.tints[1]"), X);
+            assertEquals(Integer.toHexString(argb(X)), Integer.toHexString(draw()), "entries[1].inner.tints[1]");
+        });
+    }
+
+    @Test
+    void boolMembersAreReportedAsBool() {
+        withProgram(STRUCT_FRAGMENT, own -> {
+            final Map<String, ActiveUniform> active = activeUniforms(own);
+            assertEquals(new ActiveUniform(1, GL20.GL_BOOL), active.get("entries[1].inner.on"), () -> active.toString());
+            assertEquals(new ActiveUniform(1, GL20.GL_BOOL_VEC3), active.get("entries[1].inner.mask"), () -> active.toString());
+            assertEquals(new ActiveUniform(2, GL20.GL_FLOAT_VEC4), active.get("entries[1].inner.tints[0]"), () -> active.toString());
+
+            final int on = GLSMPrograms.glGetUniformLocation(own, "entries[1].inner.on");
+            GLSMPrograms.glUniform1i(on, 5);
+            assertEquals(1, readIntUniform(own, on)[0], "glGetUniformiv of a bool set to 5");
+        });
+    }
+
+    @Test
+    void legacyLightSourceShowsTheCurrentLight() {
+        withProgram("#version 120\nvoid main() { gl_FragColor = gl_LightSource[1].diffuse; }\n", own -> {
+            GLSMLighting.glLight(GL11.GL_LIGHT1, GL11.GL_DIFFUSE, GlTestSupport.floats(vec(X)));
+            try {
+                assertEquals(Integer.toHexString(argb(X)), Integer.toHexString(draw()), "gl_LightSource[1].diffuse");
+            } finally {
+                GLSMLighting.glLight(GL11.GL_LIGHT1, GL11.GL_DIFFUSE, GlTestSupport.floats(0.0f, 0.0f, 0.0f, 1.0f));
+            }
+        });
+    }
+
+    private record ActiveUniform(int size, int type) {}
+
+    private static final ActiveUniform NONE = new ActiveUniform(-1, -1);
+
+    private static Map<String, ActiveUniform> activeUniforms(int program) {
         final int active = GLSMPrograms.glGetProgrami(program, GL20.GL_ACTIVE_UNIFORMS);
-        final Map<String, Integer> sizes = new HashMap<>();
+        final Map<String, ActiveUniform> uniforms = new HashMap<>();
         final IntBuffer length = MemoryUtil.memAllocInt(1);
         final IntBuffer size = MemoryUtil.memAllocInt(1);
         final IntBuffer type = MemoryUtil.memAllocInt(1);
@@ -233,7 +304,7 @@ class GlsmSdlUniformArrayTest {
                 GLSMPrograms.glGetActiveUniform(program, i, length, size, type, name);
                 final byte[] bytes = new byte[length.get(0)];
                 for (int c = 0; c < bytes.length; c++) bytes[c] = name.get(c);
-                sizes.put(new String(bytes, java.nio.charset.StandardCharsets.US_ASCII), size.get(0));
+                uniforms.put(new String(bytes, java.nio.charset.StandardCharsets.US_ASCII), new ActiveUniform(size.get(0), type.get(0)));
             }
         } finally {
             MemoryUtil.memFree(name);
@@ -241,6 +312,6 @@ class GlsmSdlUniformArrayTest {
             MemoryUtil.memFree(size);
             MemoryUtil.memFree(length);
         }
-        return sizes;
+        return uniforms;
     }
 }

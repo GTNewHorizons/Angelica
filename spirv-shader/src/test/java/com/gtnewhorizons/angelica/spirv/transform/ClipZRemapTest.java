@@ -54,7 +54,28 @@ class ClipZRemapTest {
         final String transformed = ShaderTransform.applyPrewarmTransformsFull(optionsFor(stage), source, stage.id, null, null).source();
         assertEquals(remaps, count(transformed, REMAP), transformed);
         assertEquals(wrappedEmits, count(transformed, "{ " + REMAP + "EmitVertex(); }"), transformed);
-        final SpirvCompiler.Result r = SpirvCompiler.compile(transformed, ShaderTransform.shaderKindFor(stage.id), "clipz", SpirvCompiler.Options.vulkanForced460Core(), false);
+        assertCompiles(transformed, stage);
+    }
+
+    static Stream<Arguments> mains() {
+        return Stream.of(
+            Arguments.of("early return", "void main() { gl_Position = vec4(u_z); if (u_z > 0.0) return; gl_Position.x = 1.0; }", true),
+            Arguments.of("early return behind a prototype", "void main();\nvoid main() { gl_Position = vec4(u_z); if (u_z > 0.0) return; gl_Position.x = 1.0; }", true),
+            Arguments.of("return in another function", "float twice(float v) { return v * 2.0; }\nvoid main() { gl_Position = vec4(twice(u_z)); }", false));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("mains")
+    void onlyAMainThatMayReturnEarlyIsWrapped(String name, String main, boolean wrapped) {
+        final String source = "#version 460 core\nuniform float u_z;\n" + main + "\n";
+        final String remapped = ShaderTransform.applyPrewarmTransformsFull(ShaderTransformChain.SDL_OPTIONS, source, ShaderType.VERTEX.id, null, null).source();
+        assertEquals(1, count(remapped, REMAP), remapped);
+        assertEquals(wrapped, remapped.contains("angelica_clip_z_body();\n" + REMAP), remapped);
+        assertCompiles(remapped, ShaderType.VERTEX);
+    }
+
+    private static void assertCompiles(String source, ShaderType stage) {
+        final SpirvCompiler.Result r = SpirvCompiler.compile(source, ShaderTransform.shaderKindFor(stage.id), "clipz", SpirvCompiler.Options.vulkanForced460Core(), false);
         assertNotNull(r.spirv(), r.error());
         memFree(r.spirv());
     }

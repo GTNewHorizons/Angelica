@@ -112,6 +112,7 @@ public class GLSM_ErrorLatch_GLTest {
             new Producer("nested glBegin is ignored", GL11.GL_INVALID_OPERATION, GLSM_ErrorLatch_GLTest::beginTriangle, GLSM_ErrorLatch_GLTest::nestedBeginIgnored, NO_PROBE, GLSM_ErrorLatch_GLTest::endIfInsideBegin),
             new Producer("glEnd outside glBegin", GL11.GL_INVALID_OPERATION, NOTHING, GLSMDraws::glEnd, NO_PROBE, NOTHING),
             new Producer("glGetError inside glBegin", GL11.GL_INVALID_OPERATION, GLSM_ErrorLatch_GLTest::beginTriangle, GLSM_ErrorLatch_GLTest::readErrorThenEnd, NO_PROBE, GLSM_ErrorLatch_GLTest::endIfInsideBegin),
+            new Producer("glDrawElements client indices negative count", GL11.GL_INVALID_VALUE, NOTHING, () -> GLSMDraws.glDrawElements(GL11.GL_TRIANGLES, -3, GL11.GL_UNSIGNED_INT, CLIENT_POINTER), NO_PROBE, NOTHING),
             new Producer("converted glDrawElementsBaseVertex negative count", GL11.GL_INVALID_VALUE, NOTHING, () -> GLSMDraws.glDrawElementsBaseVertex(GL11.GL_QUADS, -4, GL11.GL_UNSIGNED_SHORT, 0L, 0), NO_PROBE, NOTHING),
             new Producer("glDrawBuffer bogus enum", GL11.GL_INVALID_ENUM, NOTHING, () -> GLSMFramebuffer.glDrawBuffer(INVALID_CAP), GLSM_ErrorLatch_GLTest::drawBuffer0, NOTHING),
             new Producer("glDrawBuffer GL_BACK on a framebuffer object", GL11.GL_INVALID_OPERATION, GLSM_ErrorLatch_GLTest::bindScratchFramebuffer, () -> GLSMFramebuffer.glDrawBuffer(GL11.GL_BACK), GLSM_ErrorLatch_GLTest::drawBuffer0, GLSM_ErrorLatch_GLTest::deleteScratchFramebuffer),
