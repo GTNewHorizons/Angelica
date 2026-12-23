@@ -4,11 +4,14 @@ import com.gtnewhorizons.angelica.glsm.GLCoreTest;
 import com.gtnewhorizons.angelica.glsm.GLSMAttribStack;
 import com.gtnewhorizons.angelica.glsm.GLSMBlend;
 import com.gtnewhorizons.angelica.glsm.GLSMDepthStencilAlpha;
+import com.gtnewhorizons.angelica.glsm.GLSMEnable;
 import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
+import com.gtnewhorizons.angelica.glsm.GLSMQueries;
 import com.gtnewhorizons.angelica.glsm.GLSMRasterizer;
 import com.gtnewhorizons.angelica.glsm.GlTestSupport;
 import com.gtnewhorizons.angelica.glsm.StateSet;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMHooks;
+import com.gtnewhorizons.angelica.glsm.stacks.RetainedState;
 import com.gtnewhorizons.angelica.glsm.states.AlphaState;
 import com.gtnewhorizons.angelica.glsm.states.AlphaTestFunction;
 import com.gtnewhorizons.angelica.glsm.states.BlendState;
@@ -35,14 +38,18 @@ import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL20;
+import org.lwjgl.opengl.GL30;
 
 import java.lang.reflect.Constructor;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 import java.util.function.IntSupplier;
+import java.util.function.IntUnaryOperator;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -51,6 +58,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @GLCoreTest
 class StateSetOverrideGLTest {
+
+    private static final int[] VANILLA = {GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO};
+    private static final int[] PACK = {GL11.GL_ONE, GL11.GL_ONE, GL11.GL_ZERO, GL11.GL_ONE};
+    private static final int[] MOD = {GL11.GL_DST_COLOR, GL11.GL_ZERO, GL11.GL_ZERO, GL11.GL_ONE};
 
     private static Runnable listener;
     private int program;
@@ -71,6 +82,7 @@ class StateSetOverrideGLTest {
         AlphaTestStorage.restoreAlphaTest();
         DepthColorStorage.unlockDepthColor();
         VanillaLayerRig.clear();
+        GLSMAttribStack.popStateTo(0);
         GLSMBlend.disableBlend();
         GLSMBlend.tryBlendFuncSeparate(GL11.GL_ONE, GL11.GL_ZERO, GL11.GL_ONE, GL11.GL_ZERO);
         GLSMDepthStencilAlpha.disableAlphaTest();
@@ -96,11 +108,8 @@ class StateSetOverrideGLTest {
 
     /** Vanilla blend is enabled SRC_ALPHA/ONE_MINUS_SRC_ALPHA/ONE/ZERO under an Iris override. */
     private static void overrideVanillaBlend() {
-        VanillaLayerRig.installBlend();
-
-        GLSMBlend.enableBlend();
-        GLSMBlend.tryBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
-        BlendModeStorage.overrideBlend(new BlendState(GL11.GL_ONE, GL11.GL_ONE, GL11.GL_ZERO, GL11.GL_ONE));
+        installVanillaBlend(true);
+        BlendModeStorage.overrideBlend(blendState(PACK));
     }
 
     /** Vanilla alpha test is enabled GREATER 0.5 under an Iris override. */
@@ -312,6 +321,160 @@ class StateSetOverrideGLTest {
         GLSMAttribStack.popStateTo(outer);
 
         assertEquals(vanillaBefore, BlendModeStorage.ENABLE_LAYER.getVanilla(), "the enclosing member bracket pop restores the change that carried through the non-member pop");
+    }
+
+    static Stream<Arguments> bufferBlendPushes() {
+        return Stream.of(
+            Arguments.of("GL_COLOR_BUFFER_BIT", (Runnable) () -> GLSMAttribStack.pushState(GL11.GL_COLOR_BUFFER_BIT)),
+            Arguments.of("batch", (Runnable) () -> GLSMAttribStack.pushState(StateSet.BATCH)),
+            Arguments.of("block entity pass", (Runnable) () -> GLSMAttribStack.pushState(StateSet.BLOCK_ENTITY_PASS)));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("bufferBlendPushes")
+    void bufferBlendOverrideTakenInsideAPushEndsAtRelease(String name, Runnable push) {
+        installVanillaBlend(false);
+        push.run();
+        BlendModeStorage.overrideBufferBlend(1, blendState(PACK));
+        final long calls = GLSMAttribStack.attribBackendCalls;
+        GLSMAttribStack.popState();
+        assertEquals(0, GLSMAttribStack.attribBackendCalls - calls, "nothing was restored");
+        assertPackFuncUntilRelease();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("bufferBlendPushes")
+    void globalBlendOverrideTakenInsideAPushHidesTheBufferFuncUntilRelease(String name, Runnable push) {
+        installVanillaBlend(false);
+        setBufferBlendFunc(MOD);
+        push.run();
+        BlendModeStorage.overrideBlend(blendState(PACK));
+        GLSMAttribStack.popState();
+        assertPackFuncUntilRelease();
+    }
+
+    @Test
+    void bufferBlendDisabledByThePackStaysOffAfterGlPopAttrib() {
+        installVanillaBlend(true);
+        GLSMAttribStack.glPushAttrib(GL11.GL_ENABLE_BIT);
+        BlendModeStorage.overrideBufferBlend(1, null);
+        GLSMAttribStack.glPopAttrib();
+        assertPackDisableUntilRelease(true);
+    }
+
+    @Test
+    void bufferBlendDisabledByThePackStaysOffAfterAStateSetPop() {
+        installVanillaBlend(false);
+        final int depth = GLSMAttribStack.pushState(StateSet.BATCH);
+        GLSMBlend.enableBlend();
+        BlendModeStorage.overrideBufferBlend(1, null);
+        GLSMAttribStack.popStateTo(depth);
+        assertPackDisableUntilRelease(false);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("bufferBlendPushes")
+    void bufferEquationAndColorMaskAreRestoredUnderABlendOverride(String name, Runnable push) {
+        installVanillaBlend(false);
+        push.run();
+        BlendModeStorage.overrideBufferBlend(1, blendState(PACK));
+        GLSMBlend.glBlendEquationi(1, GL14.GL_MAX);
+        GLSMBlend.glColorMaski(1, false, false, false, false);
+        GLSMAttribStack.popState();
+        final ByteBuffer mask = BufferUtils.createByteBuffer(16);
+        GL30.glGetBoolean(GL11.GL_COLOR_WRITEMASK, 1, mask);
+        assertAll(() -> assertEquals(GL14.GL_FUNC_ADD, GL30.glGetInteger(GL14.GL_BLEND_EQUATION, 1), "driver equation"),
+            () -> assertEquals(GL14.GL_FUNC_ADD, GLSMQueries.glGetIntegeri(GL14.GL_BLEND_EQUATION, 1), "GLSM equation"),
+            () -> assertEquals(GL11.GL_TRUE, mask.get(0), "driver color mask"),
+            () -> assertTrue(GLSMQueries.glGetBooleani(GL11.GL_COLOR_WRITEMASK, 1), "GLSM color mask"));
+    }
+
+    @Test
+    void outerPopRestoresTheBufferFuncAnInnerPopLeftOverridden() {
+        installVanillaBlend(false);
+        setBufferBlendFunc(MOD);
+        GLSMAttribStack.pushState(StateSet.BATCH);
+        GLSMAttribStack.pushState(StateSet.BATCH);
+        BlendModeStorage.overrideBufferBlend(1, blendState(PACK));
+        GLSMAttribStack.popState();
+        assertPackFuncUntilRelease();
+        GLSMAttribStack.popState();
+        assertBufferBlend(MOD, "outer pop");
+    }
+
+    @Test
+    void retainedBufferFuncAndEnableAreNotAppliedWhileTheOverrideIsHeld() {
+        installVanillaBlend(true);
+        final RetainedState retained = new RetainedState();
+        final int depth = GLSMAttribStack.pushState(StateSet.BATCH);
+        setBufferBlendFunc(MOD);
+        GLSMEnable.glDisablei(GL11.GL_BLEND, 1);
+        GLSMAttribStack.retainModifiedState(depth, retained);
+        GLSMAttribStack.popStateTo(depth);
+        BlendModeStorage.overrideBufferBlend(1, blendState(PACK));
+        GLSMAttribStack.applyRetainedState(retained);
+        assertAll(() -> assertBlendEnables("held", true, true), StateSetOverrideGLTest::assertPackFuncUntilRelease);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("bufferBlendPushes")
+    void popWithoutOverrideRestoresTheBufferFuncAndEnable(String name, Runnable push) {
+        installVanillaBlend(false);
+        push.run();
+        setBufferBlendFunc(MOD);
+        GLSMEnable.glEnablei(GL11.GL_BLEND, 1);
+        final long calls = GLSMAttribStack.attribBackendCalls;
+        GLSMAttribStack.popState();
+        assertEquals(4, GLSMAttribStack.attribBackendCalls - calls, "func, equation, mask and enable");
+        assertBufferBlend(VANILLA, "popped");
+        assertBlendEnables("popped", false, false);
+    }
+
+    private static void installVanillaBlend(boolean enabled) {
+        VanillaLayerRig.installBlend();
+        if (enabled) GLSMBlend.enableBlend();
+        GLSMBlend.tryBlendFuncSeparate(VANILLA[0], VANILLA[1], VANILLA[2], VANILLA[3]);
+    }
+
+    private static void assertPackFuncUntilRelease() {
+        assertAll(() -> assertBufferBlend(PACK, "held"), () -> {
+            BlendModeStorage.restoreBlend();
+            assertBufferBlend(VANILLA, "released");
+        });
+    }
+
+    private static void assertPackDisableUntilRelease(boolean vanillaEnabled) {
+        assertAll(() -> assertBlendEnables("held", true, false), () -> {
+            BlendModeStorage.flushDeferredBlend();
+            assertBlendEnables("next draw", vanillaEnabled, false);
+        }, () -> {
+            BlendModeStorage.restoreBlend();
+            assertBlendEnables("released", vanillaEnabled, vanillaEnabled);
+        });
+    }
+
+    private static BlendState blendState(int[] func) {
+        return new BlendState(func[0], func[1], func[2], func[3]);
+    }
+
+    private static void setBufferBlendFunc(int[] func) {
+        GLSMBlend.glBlendFuncSeparatei(1, func[0], func[1], func[2], func[3]);
+    }
+
+    private static int[] bufferBlendFunc(IntUnaryOperator query) {
+        return IntStream.of(GL14.GL_BLEND_SRC_RGB, GL14.GL_BLEND_DST_RGB, GL14.GL_BLEND_SRC_ALPHA, GL14.GL_BLEND_DST_ALPHA).map(query).toArray();
+    }
+
+    private static void assertBufferBlend(int[] expected, String when) {
+        final int[] driver = bufferBlendFunc(name -> GL30.glGetInteger(name, 1));
+        final int[] cached = bufferBlendFunc(name -> GLSMQueries.glGetIntegeri(name, 1));
+        assertAll(() -> assertArrayEquals(expected, driver, when + ": driver"), () -> assertArrayEquals(driver, cached, when + ": GLSM against the driver"));
+    }
+
+    private static void assertBlendEnables(String when, boolean... expected) {
+        final boolean[] driver = {GL30.glIsEnabledi(GL11.GL_BLEND, 0), GL30.glIsEnabledi(GL11.GL_BLEND, 1)};
+        final boolean[] cached = {GLSMEnable.glIsEnabledi(GL11.GL_BLEND, 0), GLSMEnable.glIsEnabledi(GL11.GL_BLEND, 1)};
+        assertAll(() -> assertArrayEquals(expected, driver, when + ": driver"), () -> assertArrayEquals(driver, cached, when + ": GLSM against the driver"));
     }
 
     @Test
