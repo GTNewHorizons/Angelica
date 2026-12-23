@@ -7,6 +7,7 @@ import com.gtnewhorizons.angelica.glsm.shader.ShaderCacheIO;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderDiskCache;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.glsm.shader.SpirvCompiler;
+import com.gtnewhorizons.angelica.glsm.shader.UniformDefaults;
 import com.gtnewhorizons.angelica.glsm.texture.StorageImageReads;
 import com.gtnewhorizons.angelica.sdlgpu.SDLGPUGate;
 import com.gtnewhorizons.angelica.sdlgpu.compute.VertexWriteReplayer;
@@ -253,9 +254,9 @@ public final class ShaderManager {
 
         final Map<String, int[]> defaults = new HashMap<>();
         for (PrewarmCache.Stage<GraphicsBindingMap> input : inputs) {
-            final String conflict = input == null ? null : ProgramLinker.mergeUniformDefaultsOrConflict(defaults, input.uniformDefaults());
+            final String conflict = input == null ? null : UniformDefaults.mergeOrConflict(defaults, input.uniformDefaults());
             if (conflict == null) continue;
-            rejectLink(program, prog, "Initializers for uniform '" + GlslVulkanPreprocess.sourceName(conflict) + "' have differing values");
+            rejectLink(program, prog, conflict);
             return;
         }
 

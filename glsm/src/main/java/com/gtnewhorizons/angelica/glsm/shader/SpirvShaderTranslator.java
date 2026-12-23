@@ -49,14 +49,17 @@ public final class SpirvShaderTranslator {
 
     private SpirvShaderTranslator() {}
 
-    public static @Nullable String glslToGlslEs(String source, int glShaderType, String debugName) {
+    public record Translated(String source, Map<String, int[]> uniformDefaults) {}
+
+    public static @Nullable Translated glslToGlslEs(String source, int glShaderType, String debugName) {
         final int shaderKind = shaderKindForGlType(glShaderType);
         if (shaderKind < 0) {
             LOGGER.warn("Unknown GL shader type 0x{} for '{}' - skipping SPIR-V translation", Integer.toHexString(glShaderType), debugName);
             return null;
         }
 
-        final GlslVulkanPreprocess.Result pre = GlslVulkanPreprocess.run(source, glShaderType, debugName, false);
+        final String resolved = SpirvCompiler.preprocess(source, shaderKind, debugName, SpirvCompiler.Options.vulkanRelaxed());
+        final GlslVulkanPreprocess.Result pre = GlslVulkanPreprocess.run(resolved != null ? resolved : source, glShaderType, debugName, false);
         if (pre == null) return null;
 
         final SpirvCompiler.Result cr = SpirvCompiler.compile(pre.rewrittenSource(), shaderKind, debugName, SpirvCompiler.Options.vulkanRelaxed());
@@ -68,7 +71,8 @@ public final class SpirvShaderTranslator {
         try {
             final String emitted = emitGlslEs(cr.spirv(), debugName, glShaderType, pre.explicitVsInputs());
             if (emitted == null) return null;
-            return postProcessEsOutput(emitted, pre.boolUniforms(), pre.uniformBlocks());
+            final String es = postProcessEsOutput(emitted, pre.boolUniforms(), pre.uniformBlocks());
+            return es == null ? null : new Translated(es, pre.uniformDefaults());
         } finally {
             memFree(cr.spirv());
         }

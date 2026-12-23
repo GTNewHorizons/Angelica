@@ -116,7 +116,7 @@ final class GLSMOwners {
             "glUniform1f", "glUniform1i", "glUniform2", "glUniform2f", "glUniform2i", "glUniform3", "glUniform3f",
             "glUniform3i", "glUniform4", "glUniform4f", "glUniform4i", "glUniformBlockBinding", "glUniformMatrix2",
             "glUniformMatrix3", "glUniformMatrix4", "glUseProgram", "glValidateProgram", "isProgramPendingDeletion",
-            "nglShaderSource", "setFfpInstancing"},
+            "nglShaderSource", "rebindActiveProgram", "setFfpInstancing"},
         {"com/gtnewhorizons/angelica/glsm/GLSMQueries",
             "checkGLError", "glBeginQuery", "glDeleteQueries", "glEndQuery", "glGenQueries", "glGetBoolean",
             "glGetBooleani", "glGetBooleani_v", "glGetDouble", "glGetDoublei", "glGetDoublei_v", "glGetError",
