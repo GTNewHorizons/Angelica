@@ -1,6 +1,8 @@
 package net.coderbot.iris.gl.program;
 
 import com.google.common.collect.ImmutableList;
+import com.gtnewhorizons.angelica.glsm.GLSMTextures;
+import com.gtnewhorizons.angelica.glsm.GLStateManager;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
 import net.coderbot.iris.gl.image.ImageBinding;
 import net.coderbot.iris.gl.image.ImageHolder;
@@ -79,6 +81,10 @@ public class ProgramImages {
 					throw new IllegalStateException("No more available texture units while activating image " + name + "." +
 							" Only " + maxImageUnits + " image units are available.");
 				}
+			}
+
+			if (!GLSMTextures.isImageFormat(internalFormat.getGlFormat())) {
+				GLStateManager.warnOnce("imageFormat:" + name + ":" + internalFormat, "Shader pack image {} will not be bound: OpenGL does not allow images with format {}", name, internalFormat);
 			}
 
 			images.add(new ImageBinding(nextImageUnit, internalFormat.getGlFormat(), textureID));

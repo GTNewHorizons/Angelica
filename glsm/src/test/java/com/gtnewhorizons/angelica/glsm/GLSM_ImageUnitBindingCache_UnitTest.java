@@ -2,21 +2,26 @@ package com.gtnewhorizons.angelica.glsm;
 
 import com.gtnewhorizons.angelica.glsm.states.ImageUnitBinding;
 import org.junit.jupiter.api.Test;
-import org.lwjgl.opengl.ContextCapabilities;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL42;
 
+import java.util.stream.Stream;
+
 import static com.gtnewhorizons.angelica.glsm.GlTestSupport.drainErrors;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 @GLCoreTest
 public class GLSM_ImageUnitBindingCache_UnitTest {
+
+    private static final int UNIT_AT_COUNT = Integer.MIN_VALUE;
 
     private static void unbind(int unit) {
         GLSMTextures.glBindImageTexture(unit, 0, 0, false, 0, GL15.GL_READ_ONLY, GL30.GL_R8);
@@ -126,23 +131,37 @@ public class GLSM_ImageUnitBindingCache_UnitTest {
         }
     }
 
-    @Test
-    void outOfRangeUnitDoesNotCorruptNeighbours() {
-        final int tex = GL11.glGenTextures();
-        try {
-            GLSMTextures.glBindImageTexture(0, tex, 0, true, 0, GL15.GL_READ_ONLY, GL30.GL_R32UI);
-            final int beyond = GLSMTextures.getImageUnitBinding(0) == null ? 0 : Integer.MAX_VALUE - 1;
-            assertFalse(beyond == 0, "unit 0 must resolve for this test to mean anything");
+    static Stream<Arguments> invalidBinds() {
+        return Stream.of(
+            Arguments.of("unit past the last", UNIT_AT_COUNT, 0, 0, GL15.GL_READ_WRITE, GL30.GL_R32UI),
+            Arguments.of("negative unit", -1, 0, 0, GL15.GL_READ_WRITE, GL30.GL_R32UI),
+            Arguments.of("negative level", 0, -1, 0, GL15.GL_READ_WRITE, GL30.GL_R32UI),
+            Arguments.of("negative layer", 0, 0, -1, GL15.GL_READ_WRITE, GL30.GL_R32UI),
+            Arguments.of("bad access", 0, 0, 0, GL15.GL_STATIC_DRAW, GL30.GL_R32UI),
+            Arguments.of("format without image support", 0, 0, 0, GL15.GL_READ_WRITE, GL11.GL_RGB8)
+        );
+    }
 
-            GLSMTextures.glBindImageTexture(beyond, tex, 0, true, 0, GL15.GL_READ_ONLY, GL30.GL_R32UI);
-            // Without image load/store the backend drops the call, so the driver never sees the unit.
-            final ContextCapabilities caps = GLStateManager.capabilities;
-            final boolean reachesDriver = caps.OpenGL42 || caps.GL_ARB_shader_image_load_store || caps.GL_EXT_shader_image_load_store;
-            assertEquals(reachesDriver ? GL11.GL_INVALID_VALUE : GL11.GL_NO_ERROR, GL11.glGetError(), "driver must reject the out-of-range unit");
-            assertEquals(tex, GLSMQueries.glGetInteger(GL42.GL_IMAGE_BINDING_NAME, 0));
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("invalidBinds")
+    void invalidArgumentsChangeNothing(String label, int unit, int level, int layer, int access, int format) {
+        final int a = GL11.glGenTextures();
+        final int b = GL11.glGenTextures();
+        try {
+            GLSMTextures.glBindImageTexture(0, a, 2, true, 1, GL15.GL_READ_ONLY, GL30.GL_RGBA32UI);
+            final ImageUnitBinding before = GLSMTextures.getImageUnitBinding(0).copy();
+            GlTestSupport.drainGlsmErrors();
+
+            final int target = unit == UNIT_AT_COUNT ? GLStateManager.ctx().imageUnits.size() : unit;
+            GLSMTextures.glBindImageTexture(target, b, level, true, layer, access, format);
+
+            assertEquals(GL11.GL_INVALID_VALUE, GLSMQueries.glGetError(), label);
+            assertEquals(GL11.GL_NO_ERROR, GLSMQueries.glGetError(), "the rejected bind must not reach the driver");
+            assertTrue(before.sameAs(GLSMTextures.getImageUnitBinding(0)), label + " must change nothing");
         } finally {
             unbind(0);
-            GLSMTextures.glDeleteTextures(tex);
+            GLSMTextures.glDeleteTextures(a);
+            GLSMTextures.glDeleteTextures(b);
         }
     }
 

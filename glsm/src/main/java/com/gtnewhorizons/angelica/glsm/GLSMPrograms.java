@@ -25,6 +25,7 @@ import static com.gtnewhorizons.angelica.glsm.GLStateManager.LOGGER;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.ctx;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.initConfig;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.isCachingEnabled;
+import static com.gtnewhorizons.angelica.glsm.GLStateManager.recordError;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.rejectExitCapture;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.requireContext;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.warnOnce;
@@ -54,6 +55,10 @@ public final class GLSMPrograms {
         }
 
         final ShaderManager ffp = glCtx.ffp;
+        if (program != glCtx.activeProgram && isUnlinked(program)) {
+            recordError(GL11.GL_INVALID_OPERATION);
+            return;
+        }
         if (program == 0 && ffp.isEnabled()) {
             final int prev = glCtx.activeProgram;
             final boolean changed = prev != 0;
@@ -182,11 +187,7 @@ public final class GLSMPrograms {
             if (generatedVertexShader != 0) RENDER_BACKEND.detachShader(program, generatedVertexShader);
         }
         ProvokingVertexEmulation.onProgramLinked();
-        if (RENDER_BACKEND.getProgrami(program, GL20.GL_LINK_STATUS) == GL11.GL_TRUE) {
-            CompatUniformManager.onLinkProgram(program);
-        } else if (ShaderManager.isEnabled()) {
-            LOGGER.warn("Program {} failed to link: {}", program, RENDER_BACKEND.getProgramInfoLog(program));
-        }
+        if (!recordLinkStatus(program) && ShaderManager.isEnabled()) LOGGER.warn("Program {} failed to link: {}", program, RENDER_BACKEND.getProgramInfoLog(program));
     }
 
     public static void glProgramParameteri(int program, int pname, int value) {
@@ -203,9 +204,14 @@ public final class GLSMPrograms {
         rejectExitCapture();
         RENDER_BACKEND.programBinary(program, binaryFormat, binary);
         ProvokingVertexEmulation.onProgramLinked();
-        if (RENDER_BACKEND.getProgrami(program, GL20.GL_LINK_STATUS) == GL11.GL_TRUE) {
-            CompatUniformManager.onLinkProgram(program);
-        }
+        recordLinkStatus(program);
+    }
+
+    private static boolean recordLinkStatus(int program) {
+        final boolean linked = RENDER_BACKEND.getProgrami(program, GL20.GL_LINK_STATUS) == GL11.GL_TRUE;
+        setUnlinked(program, !linked);
+        if (linked) CompatUniformManager.onLinkProgram(program);
+        return linked;
     }
 
     /**
@@ -267,6 +273,23 @@ public final class GLSMPrograms {
     @Getter
     static long programLifetimeGeneration;
     private static final IntOpenHashSet programsPendingDeletion = new IntOpenHashSet();
+    private static final IntOpenHashSet unlinkedPrograms = new IntOpenHashSet();
+    private static volatile int unlinkedProgramCount;
+
+    private static void setUnlinked(int program, boolean unlinked) {
+        synchronized (unlinkedPrograms) {
+            if (unlinked) unlinkedPrograms.add(program);
+            else unlinkedPrograms.remove(program);
+            unlinkedProgramCount = unlinkedPrograms.size();
+        }
+    }
+
+    private static boolean isUnlinked(int program) {
+        if (unlinkedProgramCount == 0) return false;
+        synchronized (unlinkedPrograms) {
+            return unlinkedPrograms.contains(program);
+        }
+    }
 
     public static boolean isProgramPendingDeletion(int program) {
         return programsPendingDeletion.contains(program);
@@ -284,6 +307,7 @@ public final class GLSMPrograms {
             GLSMHooks.PROGRAM_DELETE.post(GLSMHooks.programDeleteEvent);
         }
         RENDER_BACKEND.deleteProgram(program);
+        setUnlinked(program, false);
         programsPendingDeletion.add(program);
         programsPendingDeletion.removeIf((int id) -> !RENDER_BACKEND.isProgram(id));
         programLifetimeGeneration++;
@@ -303,6 +327,7 @@ public final class GLSMPrograms {
         requireContext("glCreateProgram");
         final int program = RENDER_BACKEND.createProgram();
         programsPendingDeletion.remove(program);
+        if (program != 0) setUnlinked(program, true);
         programLifetimeGeneration++;
         return program;
     }

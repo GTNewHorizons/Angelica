@@ -19,6 +19,7 @@ import com.gtnewhorizons.angelica.glsm.texture.TextureStaging;
 import com.gtnewhorizons.angelica.glsm.texture.TextureTargets;
 import com.gtnewhorizons.angelica.glsm.stacks.TextureUnitBooleanStateStack;
 import org.lwjgl.opengl.EXTTextureFilterAnisotropic;
+import org.lwjgl.opengl.EXTTextureMirrorClamp;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
@@ -29,6 +30,8 @@ import org.lwjgl.opengl.GL31;
 import org.lwjgl.opengl.GL32;
 import org.lwjgl.opengl.GL33;
 import org.lwjgl.opengl.GL40;
+import org.lwjgl.opengl.GL44;
+import org.lwjgl.opengl.GL43;
 import java.nio.Buffer;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -711,31 +714,18 @@ public final class GLSMTextures {
     public static boolean updateTexParameteriCache(int target, int texture, int pname, int param) {
         rejectExitCapture();
         if (target != GL11.GL_TEXTURE_2D) {
-            return true;
+            return acceptTexParameter(target, pname, param);
         }
         return updateTexParameteriCache(TextureInfoCache.INSTANCE.getInfo(texture), pname, param);
     }
 
     static boolean updateTexParameteriCache(TextureInfo info, int pname, int param) {
         if (info == null) {
-            return true;
+            return acceptTexParameter(GL11.GL_TEXTURE_2D, pname, param);
         }
         switch (pname) {
-            case GL11.GL_TEXTURE_MIN_FILTER -> {
-                if (info.getMinFilter() == param && isCachingEnabled()) return false;
-                info.setMinFilter(param);
-            }
-            case GL11.GL_TEXTURE_MAG_FILTER -> {
-                if (info.getMagFilter() == param && isCachingEnabled()) return false;
-                info.setMagFilter(param);
-            }
-            case GL11.GL_TEXTURE_WRAP_S -> {
-                if (info.getWrapS() == param && isCachingEnabled()) return false;
-                info.setWrapS(param);
-            }
-            case GL11.GL_TEXTURE_WRAP_T -> {
-                if (info.getWrapT() == param && isCachingEnabled()) return false;
-                info.setWrapT(param);
+            case GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_TEXTURE_WRAP_S, GL11.GL_TEXTURE_WRAP_T -> {
+                return updateFilterOrWrap(info, pname, param);
             }
             case GL12.GL_TEXTURE_BASE_LEVEL -> {
                 if (info.getBaseLevel() == param && isCachingEnabled()) return false;
@@ -753,8 +743,79 @@ public final class GLSMTextures {
                 if (info.getMaxLod() == param && isCachingEnabled()) return false;
                 info.setMaxLod(param);
             }
+            default -> {
+                return acceptTexParameter(GL11.GL_TEXTURE_2D, pname, param);
+            }
         }
         return true;
+    }
+
+    private static boolean updateFilterOrWrap(TextureInfo info, int pname, int param) {
+        final int current = switch (pname) {
+            case GL11.GL_TEXTURE_MIN_FILTER -> info.getMinFilter();
+            case GL11.GL_TEXTURE_MAG_FILTER -> info.getMagFilter();
+            case GL11.GL_TEXTURE_WRAP_S -> info.getWrapS();
+            default -> info.getWrapT();
+        };
+        if (current == param && isCachingEnabled()) return false;
+        if (!acceptTexParameter(GL11.GL_TEXTURE_2D, pname, param)) return false;
+        switch (pname) {
+            case GL11.GL_TEXTURE_MIN_FILTER -> info.setMinFilter(param);
+            case GL11.GL_TEXTURE_MAG_FILTER -> info.setMagFilter(param);
+            case GL11.GL_TEXTURE_WRAP_S -> info.setWrapS(param);
+            default -> info.setWrapT(param);
+        }
+        return true;
+    }
+
+    public static boolean acceptTexParameters(int target, int pname, IntBuffer params) {
+        final boolean rgba = pname == GL33.GL_TEXTURE_SWIZZLE_RGBA;
+        final int end = Math.min(params.limit(), params.position() + (rgba ? 4 : 1));
+        for (int i = params.position(); i < end; i++) {
+            if (!acceptTexParameter(target, rgba ? GL33.GL_TEXTURE_SWIZZLE_R : pname, params.get(i))) return false;
+        }
+        return true;
+    }
+
+    private static boolean acceptTexParameters(int target, int pname, FloatBuffer params) {
+        final boolean rgba = pname == GL33.GL_TEXTURE_SWIZZLE_RGBA;
+        final int end = Math.min(params.limit(), params.position() + (rgba ? 4 : 1));
+        for (int i = params.position(); i < end; i++) {
+            if (!acceptTexParameter(target, rgba ? GL33.GL_TEXTURE_SWIZZLE_R : pname, (int) params.get(i))) return false;
+        }
+        return true;
+    }
+
+    private static boolean acceptTexParameter(int target, int pname, int param) {
+        if (isValidTexParameter(target, pname, param)) return true;
+        recordError(GL11.GL_INVALID_ENUM);
+        return false;
+    }
+
+    private static boolean isValidTexParameter(int target, int pname, int param) {
+        final boolean multisample = target == GL32.GL_TEXTURE_2D_MULTISAMPLE || target == GL32.GL_TEXTURE_2D_MULTISAMPLE_ARRAY;
+        final boolean rectangle = target == GL31.GL_TEXTURE_RECTANGLE;
+        return switch (pname) {
+            case GL11.GL_TEXTURE_MIN_FILTER -> !multisample && switch (param) {
+                case GL11.GL_NEAREST, GL11.GL_LINEAR -> true;
+                case GL11.GL_NEAREST_MIPMAP_NEAREST, GL11.GL_LINEAR_MIPMAP_NEAREST, GL11.GL_NEAREST_MIPMAP_LINEAR, GL11.GL_LINEAR_MIPMAP_LINEAR -> !rectangle;
+                default -> false;
+            };
+            case GL11.GL_TEXTURE_MAG_FILTER -> !multisample && (param == GL11.GL_NEAREST || param == GL11.GL_LINEAR);
+            case GL11.GL_TEXTURE_WRAP_S, GL11.GL_TEXTURE_WRAP_T, GL12.GL_TEXTURE_WRAP_R -> !multisample && switch (param) {
+                case GL12.GL_CLAMP_TO_EDGE, GL13.GL_CLAMP_TO_BORDER -> true;
+                case GL11.GL_REPEAT, GL14.GL_MIRRORED_REPEAT, GL44.GL_MIRROR_CLAMP_TO_EDGE,
+                     EXTTextureMirrorClamp.GL_MIRROR_CLAMP_EXT, EXTTextureMirrorClamp.GL_MIRROR_CLAMP_TO_BORDER_EXT -> !rectangle;
+                default -> false;
+            };
+            case GL14.GL_TEXTURE_COMPARE_MODE -> !multisample && (param == GL11.GL_NONE || param == GL30.GL_COMPARE_REF_TO_TEXTURE);
+            case GL14.GL_TEXTURE_COMPARE_FUNC -> !multisample && GLSMDepthStencilAlpha.isCompareFunc(param);
+            case GL33.GL_TEXTURE_SWIZZLE_R, GL33.GL_TEXTURE_SWIZZLE_G, GL33.GL_TEXTURE_SWIZZLE_B, GL33.GL_TEXTURE_SWIZZLE_A ->
+                param == GL11.GL_RED || param == GL11.GL_GREEN || param == GL11.GL_BLUE || param == GL11.GL_ALPHA || param == GL11.GL_ZERO || param == GL11.GL_ONE;
+            case GL33.GL_TEXTURE_SWIZZLE_RGBA -> false;
+            case GL43.GL_DEPTH_STENCIL_TEXTURE_MODE -> param == GL11.GL_DEPTH_COMPONENT || param == GL11.GL_STENCIL_INDEX;
+            default -> true;
+        };
     }
 
     public static void glTexParameter(int target, int pname, IntBuffer params) {
@@ -764,7 +825,8 @@ public final class GLSMTextures {
             final int val = params.get(params.position());
             final int remapped = remapTexClamp(pname, val);
             if (remapped != val) params.put(params.position(), remapped);
-            if (target == GL11.GL_TEXTURE_2D) {
+            if (!acceptTexParameters(target, pname, params)) return;
+            if (target == GL11.GL_TEXTURE_2D && pname != GL33.GL_TEXTURE_SWIZZLE_RGBA) {
                 updateTexParameteriCache(getBoundTextureInfo(), pname, remapped);
             }
         }
@@ -778,7 +840,8 @@ public final class GLSMTextures {
             final float val = params.get(params.position());
             final float remapped = remapTexClamp(pname, val);
             if (remapped != val) params.put(params.position(), remapped);
-            if (target == GL11.GL_TEXTURE_2D) {
+            if (!acceptTexParameters(target, pname, params)) return;
+            if (target == GL11.GL_TEXTURE_2D && pname != GL33.GL_TEXTURE_SWIZZLE_RGBA) {
                 updateTexParameterfCache(getBoundTextureInfo(), pname, remapped);
             }
         }
@@ -798,6 +861,7 @@ public final class GLSMTextures {
         }
         if (getActiveTextureUnit() != 0) beforeUncapturedStateChange();
         if (target != GL11.GL_TEXTURE_2D) {
+            if (!acceptTexParameter(target, pname, param)) return;
             RENDER_BACKEND.texParameteri(target, pname, param);
             return;
         }
@@ -809,14 +873,14 @@ public final class GLSMTextures {
     public static boolean updateTexParameterfCache(int target, int texture, int pname, float param) {
         rejectExitCapture();
         if (target != GL11.GL_TEXTURE_2D) {
-            return true;
+            return acceptTexParameter(target, pname, (int) param);
         }
         return updateTexParameterfCache(TextureInfoCache.INSTANCE.getInfo(texture), pname, param);
     }
 
     static boolean updateTexParameterfCache(TextureInfo info, int pname, float param) {
         if (info == null) {
-            return true;
+            return acceptTexParameter(GL11.GL_TEXTURE_2D, pname, (int) param);
         }
         switch (pname) {
             case GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_TEXTURE_WRAP_S, GL11.GL_TEXTURE_WRAP_T -> {
@@ -829,6 +893,9 @@ public final class GLSMTextures {
             case GL14.GL_TEXTURE_LOD_BIAS -> {
                 if (info.getLodBias() == param && isCachingEnabled()) return false;
                 info.setLodBias(param);
+            }
+            default -> {
+                return acceptTexParameter(GL11.GL_TEXTURE_2D, pname, (int) param);
             }
         }
         return true;
@@ -847,6 +914,7 @@ public final class GLSMTextures {
         }
         if (getActiveTextureUnit() != 0) beforeUncapturedStateChange();
         if (target != GL11.GL_TEXTURE_2D) {
+            if (!acceptTexParameter(target, pname, (int) param)) return;
             RENDER_BACKEND.texParameterf(target, pname, param);
             return;
         }
@@ -1530,15 +1598,15 @@ public final class GLSMTextures {
 
     public static void glBindImageTexture(int unit, int texture, int level, boolean layered, int layer, int access, int format) {
         rejectExitCapture();
-        if (GLSMTextureLifetime.isDeferredDelete(texture)) return;
         final GLContextState glCtx = ctx();
         final ImageUnitBinding binding = glCtx.imageUnits.get(unit);
-        if (binding == null) {
-            warnOnce("imageUnitRange", "glBindImageTexture unit {} exceeds GL_MAX_IMAGE_UNITS {}", unit, glCtx.imageUnits.size());
-        } else {
-            if (binding.setBinding(texture, level, texture != 0 && layered, texture != 0 ? layer : 0, access, format)) glCtx.generations[GEN_TEXTURE]++;
-            if (texture != 0 && unit > glCtx.maxBoundImageUnit) glCtx.maxBoundImageUnit = unit;
+        if (binding == null || level < 0 || layer < 0 || access != GL15.GL_READ_ONLY && access != GL15.GL_WRITE_ONLY && access != GL15.GL_READ_WRITE || !isImageFormat(format)) {
+            recordError(GL11.GL_INVALID_VALUE);
+            return;
         }
+        if (GLSMTextureLifetime.isDeferredDelete(texture)) return;
+        if (binding.setBinding(texture, level, texture != 0 && layered, texture != 0 ? layer : 0, access, format)) glCtx.generations[GEN_TEXTURE]++;
+        if (texture != 0 && unit > glCtx.maxBoundImageUnit) glCtx.maxBoundImageUnit = unit;
         if (access != GL15.GL_READ_ONLY) TextureInfoCache.INSTANCE.onWrittenOutsideUploads(texture);
         RENDER_BACKEND.bindImageTexture(unit, texture, level, layered, layer, access, format);
     }
@@ -1576,7 +1644,7 @@ public final class GLSMTextures {
         glBindImageTexture(unit, texture, 0, layered, 0, GL15.GL_READ_WRITE, format);
     }
 
-    private static boolean isImageFormat(int format) {
+    public static boolean isImageFormat(int format) {
         return switch (format) {
             case GL30.GL_RGBA32F, GL30.GL_RGBA16F, GL30.GL_RG32F, GL30.GL_RG16F, GL30.GL_R11F_G11F_B10F, GL30.GL_R32F, GL30.GL_R16F,
                  GL30.GL_RGBA32UI, GL30.GL_RGBA16UI, GL33.GL_RGB10_A2UI, GL30.GL_RGBA8UI, GL30.GL_RG32UI, GL30.GL_RG16UI, GL30.GL_RG8UI, GL30.GL_R32UI, GL30.GL_R16UI, GL30.GL_R8UI,

@@ -7,8 +7,10 @@ import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL21;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL31;
+import org.lwjgl.opengl.GL42;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /** Deleting a bound buffer must not strand an id in LWJGL2's StateTracker */
 @GLCompatTest
@@ -72,6 +74,20 @@ public class GLSM_DeletedBufferBinding_GLTest {
         GLSMBuffers.glDeleteBuffers(ubo);
         assertEquals(0, GL30.glGetInteger(GL31.GL_UNIFORM_BUFFER_BINDING, index));
         assertEquals(0, GLSMBuffers.getIndexedBufferBinding(GL31.GL_UNIFORM_BUFFER, index));
+    }
+
+    @Test
+    void deletedBufferLeavesTheAtomicCounterBinding() {
+        assumeTrue(GLStateManager.capabilities.OpenGL42, "atomic counters need GL 4.2");
+        final int index = 1;
+        final int buffer = makeBoundBuffer(GL42.GL_ATOMIC_COUNTER_BUFFER);
+        GLSMBuffers.glBindBufferRange(GL42.GL_ATOMIC_COUNTER_BUFFER, index, buffer, 16L, 32L);
+        assertEquals(16L, GLSMQueries.glGetInteger64i(GL42.GL_ATOMIC_COUNTER_BUFFER_START, index));
+
+        GLSMBuffers.glDeleteBuffers(buffer);
+        assertEquals(0, GLSMQueries.glGetIntegeri(GL42.GL_ATOMIC_COUNTER_BUFFER_BINDING, index));
+        assertEquals(0L, GLSMQueries.glGetInteger64i(GL42.GL_ATOMIC_COUNTER_BUFFER_START, index));
+        assertEquals(0L, GLSMQueries.glGetInteger64i(GL42.GL_ATOMIC_COUNTER_BUFFER_SIZE, index));
     }
 
     @Test

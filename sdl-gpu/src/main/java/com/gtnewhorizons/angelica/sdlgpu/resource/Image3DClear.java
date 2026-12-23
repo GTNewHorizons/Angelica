@@ -10,6 +10,7 @@ import org.embeddedt.embeddium.impl.render.shader.ShaderLoader;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL20;
+import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL43;
 
 public final class Image3DClear {
@@ -63,12 +64,12 @@ public final class Image3DClear {
         final ImageUnitBinding savedImage = previousImage == null ? null : previousImage.copy();
         GLSMPrograms.glUseProgram(program);
         try {
-            GLSMTextures.glBindImageTexture(0, glTexture, level, true, 0, GL15.GL_WRITE_ONLY, 0);
+            GLSMTextures.glBindImageTexture(0, glTexture, level, true, 0, GL15.GL_WRITE_ONLY, GL30.GL_R32UI);
             if (extentLocation >= 0) GLSMPrograms.glUniform3i(extentLocation, width, height, depth);
             GLSMPrograms.glDispatchCompute(groups(width), groups(height), groups(depth));
         } finally {
             if (savedImage == null) {
-                GLSMTextures.glBindImageTexture(0, 0, 0, true, 0, GL15.GL_WRITE_ONLY, 0);
+                GLSMTextures.glBindImageTexture(0, 0, 0, true, 0, GL15.GL_WRITE_ONLY, GL30.GL_R32UI);
             } else {
                 GLSMTextures.glBindImageTexture(0, savedImage.getTexture(), savedImage.getLevel(), savedImage.isLayered(), savedImage.getLayer(), savedImage.getAccess(), savedImage.getFormat());
             }

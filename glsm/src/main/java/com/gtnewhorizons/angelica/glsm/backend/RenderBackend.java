@@ -762,6 +762,8 @@ public abstract class RenderBackend {
     public abstract int getUniformBlockIndex(int program, CharSequence name);
     public abstract void uniformBlockBinding(int program, int blockIndex, int binding);
     public abstract int getIndexedBufferBinding(int target, int index);
+    /** Number of storage buffer bindings the backend accepts; GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS, which shader packs see, is lower when some are reserved for internal use. */
+    public abstract int getShaderStorageBindingLimit();
     public abstract int getIntegerIndexed(int pname, int index);
     public abstract float getFloatIndexed(int pname, int index);
     public abstract double getDoubleIndexed(int pname, int index);
