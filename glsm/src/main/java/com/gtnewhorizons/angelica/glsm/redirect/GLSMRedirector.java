@@ -150,6 +150,7 @@ public class GLSMRedirector {
     private static final String EXTFogCoord = "org/lwjgl/opengl/EXTFogCoord";
     private static final String ARBMultiTexture = "org/lwjgl/opengl/ARBMultitexture";
     private static final String ARBShaderObjects = "org/lwjgl/opengl/ARBShaderObjects";
+    private static final String ARBGetProgramBinary = "org/lwjgl/opengl/ARBGetProgramBinary";
     private static final String ARBInstancedArrays = "org/lwjgl/opengl/ARBInstancedArrays";
     private static final String ARBDrawInstanced = "org/lwjgl/opengl/ARBDrawInstanced";
     private static final String EXTDrawInstanced = "org/lwjgl/opengl/EXTDrawInstanced";
@@ -687,6 +688,7 @@ public class GLSMRedirector {
             .add("glPatchParameterfv")
             .add("glPatchParameter");
         final var gl41 = RedirectMap.newMap()
+            .add("glProgramBinary")
             .add("glViewportIndexedf")
             .add("glViewportIndexedfv")
             .add("glViewportIndexed")
@@ -941,6 +943,7 @@ public class GLSMRedirector {
             .add("glPatchParameterfv")
             .add("glPatchParameter")
         );
+        methodRedirects.put(ARBGetProgramBinary, RedirectMap.newMap().add("glProgramBinary"));
         methodRedirects.put(ARBColorBufferFloat, RedirectMap.newMap().add("glClampColorARB", "glClampColor"));
         methodRedirects.put(ARBCopyImage, RedirectMap.newMap().add("glCopyImageSubData"));
         methodRedirects.put(ARBProvokingVertex, RedirectMap.newMap().add("glProvokingVertex"));

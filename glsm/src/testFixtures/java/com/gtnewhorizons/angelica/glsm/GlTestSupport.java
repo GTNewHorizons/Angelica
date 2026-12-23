@@ -23,6 +23,10 @@ public final class GlTestSupport {
         while (GL11.glGetError() != GL11.GL_NO_ERROR) {}
     }
 
+    public static void drainGlsmErrors() {
+        while (GLSMQueries.glGetError() != GL11.GL_NO_ERROR) {}
+    }
+
     public static void fillQuadrants(int width, int height) {
         GLSMRasterizer.glViewport(0, 0, width, height);
         GLSMEnable.glEnable(GL11.GL_SCISSOR_TEST);

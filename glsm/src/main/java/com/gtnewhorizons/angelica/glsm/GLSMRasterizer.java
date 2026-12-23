@@ -169,19 +169,25 @@ public final class GLSMRasterizer {
         final PointStateStack point = glCtx.pointState;
         switch (pname) {
             case GL14.GL_POINT_SIZE_MIN -> {
-                if (!(v0 < 0.0f) && point.getMinSize() != v0) {
+                if (v0 < 0.0f) {
+                    recordError(GL11.GL_INVALID_VALUE);
+                } else if (point.getMinSize() != v0) {
                     mod(point).setMinSize(v0);
                     glCtx.generations[GEN_RASTER]++;
                 }
             }
             case GL14.GL_POINT_SIZE_MAX -> {
-                if (!(v0 < 0.0f) && point.getMaxSize() != v0) {
+                if (v0 < 0.0f) {
+                    recordError(GL11.GL_INVALID_VALUE);
+                } else if (point.getMaxSize() != v0) {
                     mod(point).setMaxSize(v0);
                     glCtx.generations[GEN_RASTER]++;
                 }
             }
             case GL14.GL_POINT_FADE_THRESHOLD_SIZE -> {
-                if (!(v0 < 0.0f) && point.getFadeThreshold() != v0) {
+                if (v0 < 0.0f) {
+                    recordError(GL11.GL_INVALID_VALUE);
+                } else if (point.getFadeThreshold() != v0) {
                     mod(point).setFadeThreshold(v0);
                     glCtx.generations[GEN_RASTER]++;
                     RENDER_BACKEND.pointParameterf(pname, v0);
@@ -197,13 +203,15 @@ public final class GLSMRasterizer {
             }
             case GL20.GL_POINT_SPRITE_COORD_ORIGIN -> {
                 final int origin = (int) v0;
-                if ((origin == GL20.GL_LOWER_LEFT || origin == GL20.GL_UPPER_LEFT) && point.getSpriteCoordOrigin() != origin) {
+                if (origin != GL20.GL_LOWER_LEFT && origin != GL20.GL_UPPER_LEFT) {
+                    recordError(GL11.GL_INVALID_VALUE);
+                } else if (point.getSpriteCoordOrigin() != origin) {
                     mod(point).setSpriteCoordOrigin(origin);
                     glCtx.generations[GEN_RASTER]++;
                     RENDER_BACKEND.pointParameteri(pname, origin);
                 }
             }
-            default -> RENDER_BACKEND.pointParameterf(pname, v0);
+            default -> recordError(GL11.GL_INVALID_ENUM);
         }
     }
 
@@ -212,6 +220,10 @@ public final class GLSMRasterizer {
         RENDER_BACKEND.pointSize(point.getSize());
         RENDER_BACKEND.pointParameterf(GL14.GL_POINT_FADE_THRESHOLD_SIZE, point.getFadeThreshold());
         RENDER_BACKEND.pointParameteri(GL20.GL_POINT_SPRITE_COORD_ORIGIN, point.getSpriteCoordOrigin());
+    }
+
+    static boolean isFace(int face) {
+        return face == GL11.GL_FRONT || face == GL11.GL_BACK || face == GL11.GL_FRONT_AND_BACK;
     }
 
     private static boolean isLegacyHint(int target) {
@@ -310,6 +322,10 @@ public final class GLSMRasterizer {
             if (mode == RecordMode.COMPILE) {
                 return;
             }
+        }
+        if (width < 0 || height < 0) {
+            recordError(GL11.GL_INVALID_VALUE);
+            return;
         }
         beforeUncapturedStateChange();
         RENDER_BACKEND.viewport(x, y, width, height);
@@ -688,6 +704,10 @@ public final class GLSMRasterizer {
         }
         final boolean caching = isCachingEnabled();
         if (!caching || glCtx.lineState.getWidth() != width) {
+            if (width <= 0.0f) {
+                recordError(GL11.GL_INVALID_VALUE);
+                return;
+            }
             mod(glCtx.lineState).setWidth(width);
             glCtx.generations[GEN_RASTER]++;
             RENDER_BACKEND.lineWidth(Math.clamp(width, lineWidthMin, lineWidthMax));
@@ -706,6 +726,10 @@ public final class GLSMRasterizer {
         }
         final boolean caching = isCachingEnabled();
         if (!caching || glCtx.polygonState.getCullFaceMode() != mode) {
+            if (!isFace(mode)) {
+                recordError(GL11.GL_INVALID_ENUM);
+                return;
+            }
             mod(glCtx.polygonState).setCullFaceMode(mode);
             glCtx.generations[GEN_RASTER]++;
             RENDER_BACKEND.cullFace(mode);
@@ -724,6 +748,10 @@ public final class GLSMRasterizer {
         }
         final boolean caching = isCachingEnabled();
         if (!caching || glCtx.polygonState.getFrontFace() != mode) {
+            if (mode != GL11.GL_CW && mode != GL11.GL_CCW) {
+                recordError(GL11.GL_INVALID_ENUM);
+                return;
+            }
             mod(glCtx.polygonState).setFrontFace(mode);
             glCtx.generations[GEN_RASTER]++;
             RENDER_BACKEND.frontFace(mode);
@@ -732,9 +760,6 @@ public final class GLSMRasterizer {
 
     public static void glHint(int target, int hint) {
         rejectExitCapture();
-        if (hint != GL11.GL_NICEST && hint != GL11.GL_FASTEST && hint != GL11.GL_DONT_CARE) {
-            return;
-        }
         final RecordMode mode = DisplayListManager.getRecordMode();
         if (mode != RecordMode.NONE) {
             DisplayListManager.recordHint(target, hint);
@@ -743,12 +768,14 @@ public final class GLSMRasterizer {
             }
         }
         final int shift = hintShift(target);
-        if (shift >= 0) {
-            final IntegerStateStack hints = ctx().hintState;
-            final int code = hint == GL11.GL_FASTEST ? 1 : hint == GL11.GL_NICEST ? 2 : 0;
-            final int packed = hints.getValue() & ~(3 << shift) | code << shift;
-            if (packed != hints.getValue()) mod(hints).setValue(packed);
+        if (shift < 0 || (hint != GL11.GL_NICEST && hint != GL11.GL_FASTEST && hint != GL11.GL_DONT_CARE)) {
+            recordError(GL11.GL_INVALID_ENUM);
+            return;
         }
+        final IntegerStateStack hints = ctx().hintState;
+        final int code = hint == GL11.GL_FASTEST ? 1 : hint == GL11.GL_NICEST ? 2 : 0;
+        final int packed = hints.getValue() & ~(3 << shift) | code << shift;
+        if (packed != hints.getValue()) mod(hints).setValue(packed);
         if (!isLegacyHint(target)) {
             RENDER_BACKEND.hint(target, hint);
         }
@@ -781,6 +808,10 @@ public final class GLSMRasterizer {
         }
         final boolean caching = isCachingEnabled();
         if (!caching || glCtx.pointState.getSize() != size) {
+            if (size <= 0.0f) {
+                recordError(GL11.GL_INVALID_VALUE);
+                return;
+            }
             mod(glCtx.pointState).setSize(size);
             glCtx.generations[GEN_RASTER]++;
             RENDER_BACKEND.pointSize(size);
@@ -797,6 +828,10 @@ public final class GLSMRasterizer {
                 return;
             }
         }
+        if (!isFace(face)) {
+            recordError(GL11.GL_INVALID_ENUM);
+            return;
+        }
         // Track front/back separately in cache (Mesa compat semantics), but always issue GL_FRONT_AND_BACK to the driver (core profile constraint).
         final boolean caching = isCachingEnabled();
         final boolean front = face != GL11.GL_BACK;
@@ -805,6 +840,10 @@ public final class GLSMRasterizer {
             || (front && glCtx.polygonState.getFrontMode() != polygonMode)
             || (back && glCtx.polygonState.getBackMode() != polygonMode);
         if (!needsUpdate) return;
+        if (polygonMode != GL11.GL_POINT && polygonMode != GL11.GL_LINE && polygonMode != GL11.GL_FILL) {
+            recordError(GL11.GL_INVALID_ENUM);
+            return;
+        }
         beforeUncapturedStateChange();
         if (caching) {
             mod(glCtx.polygonState);
@@ -866,6 +905,10 @@ public final class GLSMRasterizer {
                 return;
             }
         }
+        if (width < 0 || height < 0) {
+            recordError(GL11.GL_INVALID_VALUE);
+            return;
+        }
         beforeUncapturedStateChange();
         RENDER_BACKEND.scissor(x, y, width, height);
         if (isCachingEnabled()) {
@@ -886,7 +929,10 @@ public final class GLSMRasterizer {
             return;
         }
         final int index = plane - GL11.GL_CLIP_PLANE0;
-        if (index < 0 || index >= MAX_CLIP_PLANES) return;
+        if (index < 0 || index >= MAX_CLIP_PLANES) {
+            recordError(GL11.GL_INVALID_ENUM);
+            return;
+        }
         final int pos = equation.position();
         beforeUncapturedStateChange();
         glCtx.clipPlaneState.setPlane(index, equation.get(pos), equation.get(pos + 1), equation.get(pos + 2), equation.get(pos + 3), glCtx.modelViewMatrix);

@@ -13,6 +13,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @GLCoreTest
 class GLSM_ProgramLink_GLTest {
@@ -76,6 +77,96 @@ class GLSM_ProgramLink_GLTest {
             GLSMMatrices.glMatrixMode(GL11.GL_TEXTURE);
             GLSMMatrices.glLoadIdentity();
             GLSMMatrices.glMatrixMode(GL11.GL_MODELVIEW);
+        }
+    }
+
+    @ParameterizedTest(name = "linked and failed: {0}")
+    @ValueSource(booleans = {false, true})
+    void usingAProgramThatNeverLinkedKeepsTheCurrentOne(boolean failedLink) {
+        final int good = GlTestSupport.program(GlTestSupport.TRIVIAL_VS, GlTestSupport.TRIVIAL_FS);
+        final int bad = GLSMPrograms.glCreateProgram();
+        try {
+            if (failedLink) {
+                attachTwoMains(bad);
+                GLSMPrograms.glLinkProgram(bad);
+                assertEquals(GL11.GL_FALSE, GLSMPrograms.glGetProgrami(bad, GL20.GL_LINK_STATUS), "two mains must not link");
+            }
+            for (int current : new int[] {good, 0}) {
+                GLSMPrograms.glUseProgram(current);
+                GlTestSupport.drainGlsmErrors();
+                GLSMPrograms.glUseProgram(bad);
+                assertEquals(GL11.GL_INVALID_OPERATION, GLSMQueries.glGetError(), "binding a program that never linked");
+                assertEquals(GL11.GL_NO_ERROR, GLSMQueries.glGetError(), "the rejected program must not reach the driver");
+                assertEquals(current, GLSMQueries.glGetInteger(GL20.GL_CURRENT_PROGRAM), "the current program must stay");
+            }
+        } finally {
+            GLSMPrograms.glUseProgram(0);
+            GLSMPrograms.glDeleteProgram(bad);
+            GLSMPrograms.glDeleteProgram(good);
+        }
+    }
+
+    @Test
+    void aFailedRelinkLeavesTheCurrentProgramCurrent() {
+        final int program = currentProgramWithAFailedRelink();
+        try {
+            GLSMPrograms.glUseProgram(program);
+            assertEquals(GL11.GL_NO_ERROR, GLSMQueries.glGetError(), "rebinding the current program after its failed relink");
+            assertEquals(program, GLSMQueries.glGetInteger(GL20.GL_CURRENT_PROGRAM), "the program must stay current");
+        } finally {
+            GLSMPrograms.glUseProgram(0);
+            GLSMPrograms.glDeleteProgram(program);
+        }
+    }
+
+    @Test
+    void aFailedRelinkCannotBeMadeCurrentAgain() {
+        final int program = currentProgramWithAFailedRelink();
+        final int other = GlTestSupport.program(GlTestSupport.TRIVIAL_VS, GlTestSupport.TRIVIAL_FS);
+        try {
+            GLSMPrograms.glUseProgram(other);
+            GlTestSupport.drainGlsmErrors();
+            GLSMPrograms.glUseProgram(program);
+            assertEquals(GL11.GL_INVALID_OPERATION, GLSMQueries.glGetError(), "binding a program whose last link failed");
+            assertEquals(GL11.GL_NO_ERROR, GLSMQueries.glGetError(), "the rejected program must not reach the driver");
+            assertEquals(other, GLSMQueries.glGetInteger(GL20.GL_CURRENT_PROGRAM), "the other program must stay current");
+        } finally {
+            GLSMPrograms.glUseProgram(0);
+            GLSMPrograms.glDeleteProgram(program);
+            GLSMPrograms.glDeleteProgram(other);
+        }
+    }
+
+    @Test
+    void aRejectedProgramLeavesFixedFunctionActive() {
+        final int bad = GLSMPrograms.glCreateProgram();
+        try {
+            GLSMPrograms.glUseProgram(0);
+            GlTestSupport.drainGlsmErrors();
+            assertTrue(GLStateManager.ctx().ffp.isActive(), "glUseProgram(0) must activate fixed function");
+            GLSMPrograms.glUseProgram(bad);
+            assertEquals(GL11.GL_INVALID_OPERATION, GLSMQueries.glGetError(), "binding a program that never linked");
+            assertTrue(GLStateManager.ctx().ffp.isActive(), "a rejected program must leave fixed function active");
+        } finally {
+            GLSMPrograms.glDeleteProgram(bad);
+        }
+    }
+
+    private static int currentProgramWithAFailedRelink() {
+        final int program = GlTestSupport.link(GlTestSupport.compile(GL20.GL_FRAGMENT_SHADER, "#version 330 core\nout vec4 color;\nvoid main() { color = vec4(0.2, 0.4, 0.6, 1.0); }\n"));
+        GLSMPrograms.glUseProgram(program);
+        attachTwoMains(program);
+        GLSMPrograms.glLinkProgram(program);
+        assertEquals(GL11.GL_FALSE, GLSMPrograms.glGetProgrami(program, GL20.GL_LINK_STATUS), "the relink must fail");
+        GlTestSupport.drainGlsmErrors();
+        return program;
+    }
+
+    private static void attachTwoMains(int program) {
+        for (int i = 0; i < 2; i++) {
+            final int fragment = GlTestSupport.compile(GL20.GL_FRAGMENT_SHADER, GlTestSupport.TRIVIAL_FS);
+            GLSMPrograms.glAttachShader(program, fragment);
+            GLSMPrograms.glDeleteShader(fragment);
         }
     }
 

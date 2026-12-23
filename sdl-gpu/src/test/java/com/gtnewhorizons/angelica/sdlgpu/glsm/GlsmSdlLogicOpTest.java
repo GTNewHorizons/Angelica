@@ -15,6 +15,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.GL31;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -56,10 +57,23 @@ class GlsmSdlLogicOpTest {
         }
         """;
 
+    private static final String FRAG_SIGNED_MRT = """
+        #version 330 core
+        layout(location = 0) out vec4 color0;
+        layout(location = 1) out vec4 color1;
+        layout(location = 2) out uvec4 color2;
+        void main() {
+            color0 = vec4(51.0, 153.0, 230.0, 128.0) / 255.0;
+            color1 = vec4(0.2, 0.4, 0.8, 1.0);
+            color2 = uvec4(7u, 11u, 13u, 17u);
+        }
+        """;
+
     private static final int[] PROGRAM_SRC = LogicOpFixture.SOURCES[1];
 
     private static int singleProgram;
     private static int mrtProgram;
+    private static int signedProgram;
 
     @AfterEach
     void cleanup() {
@@ -170,12 +184,66 @@ class GlsmSdlLogicOpTest {
         GLSMTextures.glDeleteTextures(half);
     }
 
+    @Test
+    void snormAndIntegerAttachmentsDrawWithoutTheOpWhileUnormAttachmentIsLowered() {
+        signedProgram = buildProgram(signedProgram, FRAG_SIGNED_MRT);
+        final int unorm = colorTexture(GL11.GL_RGBA8, GL11.GL_UNSIGNED_BYTE);
+        final int snorm = colorTexture(GL31.GL_RGBA8_SNORM, GL11.GL_BYTE);
+        final int uint = colorTexture(GL30.GL_RGBA8UI, GL30.GL_RGBA_INTEGER, GL11.GL_UNSIGNED_BYTE);
+        final int fbo = GLSMFramebuffer.glGenFramebuffers();
+        try {
+            GLSMFramebuffer.glBindFramebuffer(GL30.GL_FRAMEBUFFER, fbo);
+            GLSMFramebuffer.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, unorm, 0);
+            GLSMFramebuffer.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT1, GL11.GL_TEXTURE_2D, snorm, 0);
+            GLSMFramebuffer.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT2, GL11.GL_TEXTURE_2D, uint, 0);
+            final IntBuffer bufs = BufferUtils.createIntBuffer(3);
+            bufs.put(GL30.GL_COLOR_ATTACHMENT0).put(GL30.GL_COLOR_ATTACHMENT1).put(GL30.GL_COLOR_ATTACHMENT2).flip();
+            GLSMFramebuffer.glDrawBuffers(bufs);
+            GLSMRasterizer.glViewport(0, 0, SIZE, SIZE);
+
+            LogicOpFixture.clearToDst();
+            GLSMPrograms.glUseProgram(signedProgram);
+            LogicOpFixture.drawQuad(GL11.GL_OR_REVERSE, PROGRAM_SRC);
+            GLSMPrograms.glUseProgram(0);
+            GlsmSdlHeadlessRig.endFrame();
+
+            GLSMFramebuffer.glReadBuffer(GL30.GL_COLOR_ATTACHMENT0);
+            final ByteBuffer px = BufferUtils.createByteBuffer(4);
+            GLSMFramebuffer.glReadPixels(SIZE / 2, SIZE / 2, 1, 1, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, px);
+            assertEquals(LogicOpFixture.expected(GL11.GL_OR_REVERSE, PROGRAM_SRC[0], LogicOpFixture.DST_R), px.get(0) & 0xFF, "unorm red");
+            assertEquals(LogicOpFixture.expected(GL11.GL_OR_REVERSE, PROGRAM_SRC[3], LogicOpFixture.DST_A), px.get(3) & 0xFF, "unorm alpha");
+
+            GLSMFramebuffer.glReadBuffer(GL30.GL_COLOR_ATTACHMENT1);
+            final ByteBuffer spx = BufferUtils.createByteBuffer(16).order(ByteOrder.nativeOrder());
+            GLSMFramebuffer.glReadPixels(SIZE / 2, SIZE / 2, 1, 1, GL11.GL_RGBA, GL11.GL_FLOAT, spx);
+            assertEquals(0.2f, spx.getFloat(0), 1e-2f, "snorm red keeps the source");
+            assertEquals(0.8f, spx.getFloat(8), 1e-2f, "snorm blue keeps the source");
+
+            GLSMFramebuffer.glReadBuffer(GL30.GL_COLOR_ATTACHMENT2);
+            final ByteBuffer upx = BufferUtils.createByteBuffer(4);
+            GLSMFramebuffer.glReadPixels(SIZE / 2, SIZE / 2, 1, 1, GL30.GL_RGBA_INTEGER, GL11.GL_UNSIGNED_BYTE, upx);
+            assertEquals(7, upx.get(0) & 0xFF, "integer red keeps the source");
+            assertEquals(17, upx.get(3) & 0xFF, "integer alpha keeps the source");
+        } finally {
+            GLSMFramebuffer.glReadBuffer(GL30.GL_COLOR_ATTACHMENT0);
+            GLSMFramebuffer.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
+            GLSMFramebuffer.glDeleteFramebuffers(fbo);
+            GLSMTextures.glDeleteTextures(unorm);
+            GLSMTextures.glDeleteTextures(snorm);
+            GLSMTextures.glDeleteTextures(uint);
+        }
+    }
+
     private static int colorTexture(int internalFormat, int type) {
+        return colorTexture(internalFormat, GL11.GL_RGBA, type);
+    }
+
+    private static int colorTexture(int internalFormat, int format, int type) {
         final int id = GLSMTextures.glGenTextures();
         GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, id);
         GLSMTextures.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
         GLSMTextures.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
-        GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, 0, internalFormat, SIZE, SIZE, 0, GL11.GL_RGBA, type, (ByteBuffer) null);
+        GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, 0, internalFormat, SIZE, SIZE, 0, format, type, (ByteBuffer) null);
         GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, 0);
         return id;
     }

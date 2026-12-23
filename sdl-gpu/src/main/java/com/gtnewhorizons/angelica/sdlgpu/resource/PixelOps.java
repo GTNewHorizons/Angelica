@@ -77,6 +77,11 @@ public final class PixelOps {
         return layout != null && layout.isInteger();
     }
 
+    public static boolean isSdlFormatSignedOrInteger(int sdlFormat) {
+        final TexelLayout layout = PixelPack.layout(sdlFormat);
+        return layout != null && (layout.isInteger() || layout.kind() == PixelCodec.K_SNORM);
+    }
+
     public static ByteBuffer prepareUploadBuffer(int format, int type, int dstSdlFormat, ByteBuffer src, int width, int height) {
         if (src == null) return null;
         if (type != GL11.GL_UNSIGNED_BYTE || !PixelCodec.expandsToRgba(format)) return PixelPack.convertForUpload(format, type, dstSdlFormat, src, width, height);

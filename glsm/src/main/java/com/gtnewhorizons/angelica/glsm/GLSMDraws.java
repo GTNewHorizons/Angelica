@@ -11,6 +11,7 @@ import com.gtnewhorizons.angelica.glsm.recording.CommandRecorder;
 import com.gtnewhorizons.angelica.glsm.recording.CompiledDisplayList;
 import com.gtnewhorizons.angelica.glsm.recording.ImmediateModeRecorder;
 import com.gtnewhorizons.angelica.glsm.recording.commands.IndexedDrawCapture;
+import com.gtnewhorizons.angelica.glsm.shader.ConstantInts;
 import com.gtnewhorizons.angelica.glsm.streaming.LineQuads;
 import com.gtnewhorizons.angelica.glsm.streaming.TessellatorStreamingDrawer;
 import org.lwjgl.opengl.GL11;
@@ -550,6 +551,10 @@ public final class GLSMDraws {
         final boolean caching = isCachingEnabled();
         final GLContextState glCtx = ctx();
         if (caching && glCtx.patchVertices == value) return;
+        if (value > ConstantInts.MAX_PATCH_VERTICES) {
+            recordError(GL11.GL_INVALID_VALUE);
+            return;
+        }
         beforeUncapturedStateChange();
         RENDER_BACKEND.patchParameteri(pname, value);
         if (caching) {

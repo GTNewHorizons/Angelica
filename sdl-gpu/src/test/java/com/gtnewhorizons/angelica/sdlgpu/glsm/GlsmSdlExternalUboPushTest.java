@@ -2,6 +2,7 @@ package com.gtnewhorizons.angelica.sdlgpu.glsm;
 
 import com.gtnewhorizons.angelica.glsm.GLSMBuffers;
 import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
+import com.gtnewhorizons.angelica.glsm.GLSMQueries;
 import com.gtnewhorizons.angelica.glsm.GlTestSupport;
 import com.gtnewhorizons.angelica.glsm.ffp.LogicOpFixture;
 import org.junit.jupiter.api.AfterEach;
@@ -9,8 +10,11 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.lwjgl.BufferUtils;
+import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL31;
+import org.lwjgl.opengl.GL42;
+import org.lwjgl.opengl.GL43;
 
 import java.nio.FloatBuffer;
 
@@ -18,6 +22,7 @@ import static com.gtnewhorizons.angelica.sdlgpu.glsm.GlsmSdlHeadlessRig.SIZE;
 import static com.gtnewhorizons.angelica.sdlgpu.glsm.GlsmSdlHeadlessRig.describe;
 import static com.gtnewhorizons.angelica.sdlgpu.glsm.GlsmSdlHeadlessRig.pixelAt;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Tag("glsm-sdl")
 @ExtendWith(GlsmSdlFrameExtension.class)
@@ -76,6 +81,51 @@ class GlsmSdlExternalUboPushTest {
 
         final int got = pixelAt(GlsmSdlHeadlessRig.readTarget(), SIZE, SIZE / 2, SIZE / 2);
         assertEquals(0xFF00FF00, got, () -> "second draw must see the sub-data written after the first: " + describe(got));
+    }
+
+    @Test
+    void anAlignedUniformRangeBindsAndDraws() {
+        for (int limit : new int[] {GL31.GL_MAX_UNIFORM_BUFFER_BINDINGS, GL31.GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT,
+            GL43.GL_SHADER_STORAGE_BUFFER_OFFSET_ALIGNMENT, GL42.GL_MAX_ATOMIC_COUNTER_BUFFER_BINDINGS}) {
+            assertTrue(GLSMQueries.glGetInteger(limit) > 0, () -> "no limit reported for 0x" + Integer.toHexString(limit));
+        }
+        program = GlTestSupport.program(VERT, FRAG);
+        GLSMPrograms.glUniformBlockBinding(program, GLSMPrograms.glGetUniformBlockIndex(program, "Tint"), BINDING);
+
+        final int offset = GLSMQueries.glGetInteger(GL31.GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT);
+        final FloatBuffer data = BufferUtils.createFloatBuffer(offset / Float.BYTES + 4);
+        data.put(color(1f, 0f, 0f));
+        data.position(offset / Float.BYTES);
+        data.put(color(0f, 1f, 0f)).flip();
+
+        ubo = GLSMBuffers.glGenBuffers();
+        GLSMBuffers.glBindBuffer(GL31.GL_UNIFORM_BUFFER, ubo);
+        GLSMBuffers.glBufferData(GL31.GL_UNIFORM_BUFFER, data, GL15.GL_STATIC_DRAW);
+        GLSMBuffers.glBindBufferRange(GL31.GL_UNIFORM_BUFFER, BINDING, ubo, offset, 4L * Float.BYTES);
+        assertEquals(GL11.GL_NO_ERROR, GLSMQueries.glGetError());
+        assertEquals(ubo, GLSMQueries.glGetIntegeri(GL31.GL_UNIFORM_BUFFER_BINDING, BINDING));
+
+        GLSMPrograms.glUseProgram(program);
+        LogicOpFixture.quad(UNUSED_COLOR);
+
+        final int got = pixelAt(GlsmSdlHeadlessRig.readTarget(), SIZE, SIZE / 2, SIZE / 2);
+        assertEquals(0xFF00FF00, got, () -> "the draw must read the bound range: " + describe(got));
+    }
+
+    @Test
+    void aStorageBindingPastSixteenIsAccepted() {
+        ubo = GLSMBuffers.glGenBuffers();
+        GLSMBuffers.glBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, ubo);
+        GLSMBuffers.glBufferData(GL43.GL_SHADER_STORAGE_BUFFER, 64L, GL15.GL_STATIC_DRAW);
+        GlTestSupport.drainGlsmErrors();
+        try {
+            GLSMBuffers.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 17, ubo);
+            assertEquals(GL11.GL_NO_ERROR, GLSMQueries.glGetError(), "storage binding 17 must be in range");
+            assertEquals(ubo, GLSMQueries.glGetIntegeri(GL43.GL_SHADER_STORAGE_BUFFER_BINDING, 17));
+        } finally {
+            GLSMBuffers.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 17, 0);
+            GLSMBuffers.glBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, 0);
+        }
     }
 
     private static FloatBuffer color(float r, float g, float b) {

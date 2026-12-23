@@ -6,13 +6,22 @@ import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
 import com.gtnewhorizons.angelica.sdlgpu.frame.FrameManager;
 import com.gtnewhorizons.angelica.sdlgpu.frame.FrameManager.FrameState;
 import com.gtnewhorizons.angelica.sdlgpu.resource.FboState;
+import com.gtnewhorizons.angelica.sdlgpu.resource.PixelOps;
 import com.gtnewhorizons.angelica.sdlgpu.resource.ResourceManager;
 import com.gtnewhorizons.angelica.sdlgpu.resource.TextureOps;
 import com.gtnewhorizons.angelica.sdlgpu.shader.LogicOpFormats;
 import com.gtnewhorizons.angelica.sdlgpu.shader.LogicOpVariant;
 import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+import java.util.BitSet;
 
 public final class LogicOpEmulator {
+    private static final Logger LOG = LogManager.getLogger("Angelica-SDLGPU");
+    private static final BitSet formatsWithoutLog = new BitSet();
+    private static boolean loggedSignedOrInteger;
+
     private final FrameManager frameManager;
     private final ResourceManager resourceManager;
     private final ShaderManager shaderManager;
@@ -44,12 +53,25 @@ public final class LogicOpEmulator {
         boolean any = false;
         for (int loc = 0; loc < limit; loc++) {
             if (targetTexture(fbo, loc) == 0L) continue;
-            final int cls = LogicOpFormats.classOf(targetFormat(fbo, loc));
-            if (cls == 0) continue;
+            final int format = targetFormat(fbo, loc);
+            final int cls = LogicOpFormats.classOf(format);
+            if (cls == 0) {
+                if (!loggedSignedOrInteger && !formatsWithoutLog.get(format)) logIfSignedOrInteger(format);
+                continue;
+            }
             key = LogicOpFormats.withClass(key, loc, cls);
             any = true;
         }
         return any ? key : 0L;
+    }
+
+    private static void logIfSignedOrInteger(int format) {
+        if (PixelOps.isSdlFormatSignedOrInteger(format)) {
+            loggedSignedOrInteger = true;
+            LOG.info("glLogicOp is not emulated on signed or integer color attachments; they are drawn without it");
+        } else {
+            formatsWithoutLog.set(format);
+        }
     }
 
     private void copyDestinations(ContextState st, FrameState f, FboState fbo, long key) {

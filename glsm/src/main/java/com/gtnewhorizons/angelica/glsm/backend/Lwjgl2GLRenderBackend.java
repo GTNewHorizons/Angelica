@@ -1131,6 +1131,11 @@ public final class Lwjgl2GLRenderBackend extends RenderBackend {
     }
 
     @Override
+    public int getShaderStorageBindingLimit() {
+        return getInteger(GL43.GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS);
+    }
+
+    @Override
     public int getIntegerIndexed(int pname, int index) {
         return GL30.glGetInteger(pname, index);
     }

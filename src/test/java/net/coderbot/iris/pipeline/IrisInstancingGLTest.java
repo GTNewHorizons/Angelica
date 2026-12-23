@@ -288,10 +288,8 @@ class IrisInstancingGLTest {
     void rebindCurrentPassResolvesBeforeItsOwnNullPassFallback() {
         final DeferredWorldRenderingPipeline pipeline = newPipeline(WorldRenderingPhase.ENTITIES, true);
 
-        final int program = GLSMPrograms.glCreateProgram();
+        final int program = GlTestSupport.program("#version 150\nvoid main() { gl_Position = vec4(0.0); }", "#version 150\nvoid main() {}");
         GLSMPrograms.glUseProgram(program);
-        // Never linked, so the driver rejects the bind; GLSM still tracks it as the active program.
-        assertEquals(GL11.GL_INVALID_OPERATION, GL11.glGetError());
         try {
             final long dc = GLSMDraws.drawCalls;
             BatchEligibility.begin(BatchEligibility.SAFE, dc);

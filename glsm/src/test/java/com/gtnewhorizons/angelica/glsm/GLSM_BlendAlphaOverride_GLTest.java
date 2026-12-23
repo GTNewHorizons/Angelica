@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.glsm;
 
+import com.gtnewhorizons.angelica.glsm.hooks.DeferredAlphaHandler;
 import com.gtnewhorizons.angelica.glsm.hooks.DeferredBlendHandler;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMHooks;
 import org.junit.jupiter.api.AfterEach;
@@ -107,6 +108,51 @@ public class GLSM_BlendAlphaOverride_GLTest {
         GLSMHooks.blendHandler = null;
         GLSMBlend.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
         assertDriverFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
+    }
+
+    @Test
+    void anInvalidFactorIsRejectedWhileTheBlendFuncIsLocked() {
+        final LockedBlend locked = new LockedBlend();
+        GLSMHooks.blendHandler = locked;
+        GlTestSupport.drainGlsmErrors();
+        GLSMBlend.tryBlendFuncSeparate(0xFFFF, GL11.GL_ZERO, GL11.GL_ONE, GL11.GL_ZERO);
+        assertEquals(GL11.GL_INVALID_ENUM, GLSMQueries.glGetError(), "a locked blend func must still check its factors");
+        assertEquals(0, locked.deferred, "a rejected factor must not be deferred");
+    }
+
+    @Test
+    void anInvalidAlphaFuncIsRejectedWhileTheAlphaTestIsLocked() {
+        final DeferredAlphaHandler previous = GLSMHooks.alphaHandler;
+        final LockedAlpha locked = new LockedAlpha();
+        GLSMHooks.alphaHandler = locked;
+        try {
+            GlTestSupport.drainGlsmErrors();
+            GLSMDepthStencilAlpha.glAlphaFunc(0xFFFF, 0.5f);
+            assertEquals(GL11.GL_INVALID_ENUM, GLSMQueries.glGetError(), "a locked alpha func must still check its function");
+            assertEquals(0, locked.deferred, "a rejected function must not be deferred");
+        } finally {
+            GLSMHooks.alphaHandler = previous;
+        }
+    }
+
+    private static final class LockedBlend implements DeferredBlendHandler {
+        private int deferred;
+        @Override public boolean isBlendLocked() { return true; }
+        @Override public boolean isOverrideHeld() { return true; }
+        @Override public void deferBlendModeToggle(boolean enabled) {}
+        @Override public void deferBlendFunc(int srcRgb, int dstRgb, int srcAlpha, int dstAlpha) { deferred++; }
+        @Override public void flushDeferredBlend() {}
+    }
+
+    private static final class LockedAlpha implements DeferredAlphaHandler {
+        private int deferred;
+        @Override public boolean isAlphaTestLocked() { return true; }
+        @Override public boolean isOverrideHeld() { return true; }
+        @Override public boolean deferAlphaTestToggle(boolean enabled) { return true; }
+        @Override public boolean deferAlphaFunc(int function, float reference) {
+            deferred++;
+            return true;
+        }
     }
 
     private static final class HeldOverride implements DeferredBlendHandler {
