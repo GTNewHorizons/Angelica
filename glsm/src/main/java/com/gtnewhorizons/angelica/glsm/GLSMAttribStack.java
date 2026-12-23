@@ -270,7 +270,7 @@ public final class GLSMAttribStack {
                 final int id = ids[i];
                 final CowStateStack<?> cow = stackById[id];
                 final byte kind = kindById[id];
-                if (set.contains(id)) {
+                if (set.contains(id) && !(kind == CowDispatch.ARRAY && isHeldByOverride(glCtx, cow))) {
                     final int bit = restoreBitById[id];
                     if (bit != 0 && CowDispatch.topSlotChanged(kind, cow)) {
                         changed |= bit;
@@ -369,6 +369,7 @@ public final class GLSMAttribStack {
                 final CowStateStack<?> cow = stackById[id];
                 final byte kind = kindById[id];
                 if (!CowDispatch.slotChanged(kind, cow, RETAINED_SLOT)) continue;
+                if (kind == CowDispatch.ARRAY && isHeldByOverride(glCtx, cow)) continue;
                 cow.beforeModify();
                 final int bit = restoreBitById[id];
                 if (bit != 0) {
@@ -539,6 +540,10 @@ public final class GLSMAttribStack {
     private static boolean isBlendOverridden() {
         final DeferredBlendHandler bh = GLSMHooks.blendHandler;
         return bh != null && bh.isOverrideHeld();
+    }
+
+    private static boolean isHeldByOverride(GLContextState glCtx, CowStateStack<?> stack) {
+        return (stack == glCtx.bufferBlendFuncs || stack == glCtx.bufferBlendEnables) && isBlendOverridden();
     }
 
     private static void issueBufferBlendState(GLContextState glCtx, int issued) {
