@@ -92,7 +92,7 @@ dependencies {
     // GL.<clinit> loads liblwjgl_opengl.so. Test scope only: a root-level runtimeOnly collides with lwjgl3Bindings.
     testRuntimeOnly(libs.lwjgl3.opengl) { artifact { classifier = lwjglNatives } }
     testRuntimeOnly(libs.junit.platform.launcher)
-    testRuntimeOnly(libs.log4j.core)
+    testImplementation(libs.log4j.core)
     testRuntimeOnly(libs.fastutil)
     testRuntimeOnly(libs.joml)
     testRuntimeOnly(libs.commons.lang3)

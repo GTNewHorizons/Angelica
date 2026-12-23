@@ -13,7 +13,10 @@ import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 
 @Lwjgl3Aware
@@ -97,6 +100,22 @@ public final class ShaderCacheIO {
         final String[] out = new String[readCount(in)];
         for (int i = 0; i < out.length; i++) out[i] = readStr(in);
         return Set.copyOf(Arrays.asList(out));
+    }
+
+    public static void writeIntsByName(DataOutputStream out, Map<String, int[]> values) throws IOException {
+        final Map<String, int[]> sorted = values == null ? Map.of() : new TreeMap<>(values);
+        out.writeInt(sorted.size());
+        for (Map.Entry<String, int[]> e : sorted.entrySet()) {
+            writeStr(out, e.getKey());
+            writeInts(out, e.getValue());
+        }
+    }
+
+    public static Map<String, int[]> readIntsByName(ByteBuffer in) {
+        final int n = readCount(in);
+        final Map<String, int[]> out = new HashMap<>();
+        for (int i = 0; i < n; i++) out.put(readStr(in), readInts(in));
+        return out;
     }
 
     public static String libraryId(SharedLibrary lib) {

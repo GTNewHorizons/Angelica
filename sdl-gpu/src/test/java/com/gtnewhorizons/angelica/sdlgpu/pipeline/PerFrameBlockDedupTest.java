@@ -9,8 +9,11 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.util.spvc.Spvc;
 
+import java.util.Map;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PerFrameBlockDedupTest {
@@ -60,6 +63,18 @@ class PerFrameBlockDedupTest {
         applier.putUniform(st, 0, new float[]{0.25f});
         assertTrue(st.uniformBlocks[0].dirty, "a genuinely new value must still reach the buffer");
         assertEquals(0.25f, st.uniformBlocks[0].staging(BLOCK_SIZE).get(16 >> 2), "the new value must be in the staging buffer");
+    }
+
+    @Test
+    void shaderDefaultOfABlockMemberIsIgnored() {
+        final ProgramObject prog = programWithBlockMemberAt(16, PerFrameBlockInjector.BLOCK_PER_FRAME);
+        prog.nameToLocation.put("member", 0);
+        prog.uniformDefaults = Map.of("member", new int[] {Float.floatToRawIntBits(0.75f)});
+        st.boundProgramObj = prog;
+        assertNull(st.uniformStaging(prog).uniformDataBySlot[0]);
+
+        applier.putUniform(st, 0, new float[]{0.75f});
+        assertEquals(0.75f, st.uniformBlocks[0].staging(BLOCK_SIZE).get(16 >> 2), "setting the default value must reach the block");
     }
 
     @Test

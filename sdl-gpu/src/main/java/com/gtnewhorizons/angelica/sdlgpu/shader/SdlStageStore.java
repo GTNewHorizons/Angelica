@@ -13,6 +13,7 @@ import com.gtnewhorizons.angelica.spirv.reflect.StageReflection;
 import com.gtnewhorizons.angelica.spirv.transform.ShaderTransform;
 import org.lwjgl.opengl.GL20;
 
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
 
@@ -74,8 +75,8 @@ final class SdlStageStore implements PrewarmCache.Store<GraphicsBindingMap> {
     }
 
     @Override
-    public void save(ShaderDiskCache.Key key, int glShaderType, byte[] spirv, StageReflection reflection, GraphicsBindingMap bindingMap, Set<String> boolUniforms, String source) {
-        ShaderDiskCache.put(key, ShaderStageSerializer.encode(spirv, reflection, bindingMap, boolUniforms, source));
+    public void save(ShaderDiskCache.Key key, int glShaderType, byte[] spirv, StageReflection reflection, GraphicsBindingMap bindingMap, Set<String> boolUniforms, Map<String, int[]> uniformDefaults, String source) {
+        ShaderDiskCache.put(key, ShaderStageSerializer.encode(spirv, reflection, bindingMap, boolUniforms, uniformDefaults, source));
     }
 
     @Override
@@ -86,6 +87,6 @@ final class SdlStageStore implements PrewarmCache.Store<GraphicsBindingMap> {
 
     @Override
     public void saveTransform(ShaderDiskCache.Key key, ShaderTransform.Transformed transformed) {
-        ShaderDiskCache.put(key, ShaderStageSerializer.encodeTransform(transformed.source(), transformed.boolUniforms()));
+        ShaderDiskCache.put(key, ShaderStageSerializer.encodeTransform(transformed.source(), transformed.boolUniforms(), transformed.uniformDefaults()));
     }
 }

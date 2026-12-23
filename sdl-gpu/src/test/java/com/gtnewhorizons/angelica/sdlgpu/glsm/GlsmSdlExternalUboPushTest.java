@@ -12,6 +12,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL31;
 import org.lwjgl.opengl.GL42;
 import org.lwjgl.opengl.GL43;
@@ -81,6 +82,33 @@ class GlsmSdlExternalUboPushTest {
 
         final int got = pixelAt(GlsmSdlHeadlessRig.readTarget(), SIZE, SIZE / 2, SIZE / 2);
         assertEquals(0xFF00FF00, got, () -> "second draw must see the sub-data written after the first: " + describe(got));
+    }
+
+    @Test
+    void relinkWithALargerBlockPushesItAgain() {
+        final int vertex = GlTestSupport.compile(GL20.GL_VERTEX_SHADER, VERT);
+        final int fragment = GlTestSupport.compile(GL20.GL_FRAGMENT_SHADER, FRAG);
+        program = GlTestSupport.linkKeeping(vertex, fragment);
+        GLSMPrograms.glUniformBlockBinding(program, GLSMPrograms.glGetUniformBlockIndex(program, "Tint"), BINDING);
+
+        ubo = GLSMBuffers.glGenBuffers();
+        GLSMBuffers.glBindBuffer(GL31.GL_UNIFORM_BUFFER, ubo);
+        GLSMBuffers.glBufferData(GL31.GL_UNIFORM_BUFFER, BufferUtils.createFloatBuffer(8).put(color(1f, 0f, 0f)).put(color(0.2f, 0.4f, 0.6f)).flip(), GL15.GL_STATIC_DRAW);
+        GLSMBuffers.glBindBufferBase(GL31.GL_UNIFORM_BUFFER, BINDING, ubo);
+
+        GLSMPrograms.glUseProgram(program);
+        LogicOpFixture.quad(UNUSED_COLOR);
+
+        GLSMPrograms.glShaderSource(fragment, FRAG.replace("vec4 color;", "vec4 first; vec4 color;"));
+        GLSMPrograms.glCompileShader(fragment);
+        GLSMPrograms.glLinkProgram(program);
+        GLSMPrograms.glDeleteShader(vertex);
+        GLSMPrograms.glDeleteShader(fragment);
+        GLSMPrograms.glUniformBlockBinding(program, GLSMPrograms.glGetUniformBlockIndex(program, "Tint"), BINDING);
+        LogicOpFixture.quad(UNUSED_COLOR);
+
+        final int got = pixelAt(GlsmSdlHeadlessRig.readTarget(), SIZE, SIZE / 2, SIZE / 2);
+        assertEquals(0xFF336699, got, () -> "the second draw must read the second member: " + describe(got));
     }
 
     @Test

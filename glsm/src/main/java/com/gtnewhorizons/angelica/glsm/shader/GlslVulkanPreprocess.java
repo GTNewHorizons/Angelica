@@ -131,11 +131,14 @@ public final class GlslVulkanPreprocess {
         return out;
     }
 
-    public record Metadata(Set<String> boolUniforms, Set<String> explicitVsInputs, boolean needsSamplerless, Map<String, UniformBlock> uniformBlocks) {}
+    /** An empty array in {@code uniformDefaults} is an initializer that could not be evaluated. */
+    public record Metadata(Set<String> boolUniforms, Map<String, int[]> uniformDefaults, Set<String> explicitVsInputs, boolean needsSamplerless, Map<String, UniformBlock> uniformBlocks) {}
 
     public static Metadata collectEdits(ShaderIndex index, int glShaderType, String debugName, boolean sdlGpuTarget, List<Edit> edits) {
         final boolean isVertex = glShaderType == GL20.GL_VERTEX_SHADER;
         final Set<String> bools = new HashSet<>();
+        final Map<String, int[]> defaults = new HashMap<>();
+        ConstantValues constants = null;
         Map<String, UniformBlock> uniformBlocks = Map.of();
         final Set<String> explicitInputs = new HashSet<>();
         final Set<String> readOnlyImages = new HashSet<>();
@@ -212,6 +215,10 @@ public final class GlslVulkanPreprocess {
             for (GLSLParser.Typeless_declarationContext td : declarators) {
                 handleDeclarator(td, hasUniform, explicitInputDecl, explicitInputs, edits);
                 if (hasUniform && td.IDENTIFIER() != null) addBools(td.IDENTIFIER().getText(), fst.type_specifier(), index, bools);
+                if (hasUniform && td.initializer() != null) {
+                    if (constants == null) constants = new ConstantValues(index);
+                    collectDefault(td, fst.type_specifier(), declarators.size() == 1, constants, defaults, edits);
+                }
             }
 
             if (!uniformType.isEmpty()) {
@@ -268,7 +275,7 @@ public final class GlslVulkanPreprocess {
             }
         }
 
-        return new Metadata(bools, explicitInputs, needsSamplerless, uniformBlocks);
+        return new Metadata(bools, defaults, explicitInputs, needsSamplerless, uniformBlocks);
     }
 
     private static void appendBufferTexture(StringBuilder out, int k, String name) {
@@ -317,6 +324,11 @@ public final class GlslVulkanPreprocess {
             }
         }
         return false;
+    }
+
+    public static String sourceName(String name) {
+        if (SAMPLER_RENAMED.equals(name)) return "sampler";
+        return name.startsWith(RESERVED_RENAMED_PREFIX) ? name.substring(RESERVED_RENAMED_PREFIX.length()) : name;
     }
 
     public static boolean renamesIdentifier(String name) {
@@ -408,6 +420,17 @@ public final class GlslVulkanPreprocess {
         if (hasUniform && td.EQUAL() != null && td.initializer() != null) {
             edits.add(new Edit(td.EQUAL().getSymbol().getStartIndex(), td.initializer().getStop().getStopIndex(), ""));
         }
+    }
+
+    private static void collectDefault(GLSLParser.Typeless_declarationContext td, GLSLParser.Type_specifierContext type, boolean soleDeclarator, ConstantValues constants, Map<String, int[]> defaults, List<Edit> edits) {
+        final String name = td.IDENTIFIER().getText();
+        final ConstantValues.Value value = constants.initialValue(type, td);
+        defaults.put(IDENTIFIER_RENAMES.getOrDefault(name, name), value == null ? new int[0] : value.words());
+        if (value == null) return;
+        final GLSLParser.Array_specifierContext array = td.array_specifier() != null ? td.array_specifier() : soleDeclarator ? type.array_specifier() : null;
+        if (array == null || array.dimension(0).constant_expression() != null) return;
+        final int bracket = array.dimension(0).RIGHT_BRACKET().getSymbol().getStartIndex();
+        edits.add(new Edit(bracket, bracket - 1, Integer.toString(value.type().length())));
     }
 
     private static void addBools(String name, @Nullable GLSLParser.Type_specifierContext type, ShaderIndex index, Set<String> bools) {

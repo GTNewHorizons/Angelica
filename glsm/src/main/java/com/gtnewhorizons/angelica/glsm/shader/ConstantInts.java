@@ -4,25 +4,16 @@ import org.antlr.v4.runtime.ParserRuleContext;
 import org.jetbrains.annotations.Nullable;
 import org.taumc.glsl.grammar.GLSLParser;
 
-import java.util.HashMap;
-import java.util.Map;
-
 public final class ConstantInts {
 
     public static final int MAX_PATCH_VERTICES = 32;
 
     private static final String MAX_PATCH_VERTICES_NAME = "gl_MaxPatchVertices";
 
-    private final Map<String, GLSLParser.InitializerContext> initializers = new HashMap<>();
+    private final ShaderIndex index;
 
     public ConstantInts(ShaderIndex index) {
-        for (GLSLParser.DeclarationContext declaration : index.globalDeclarations()) {
-            final GLSLParser.Init_declarator_listContext list = declaration.init_declarator_list();
-            if (list == null || !ShaderIndex.hasStorageQualifier(list.single_declaration().fully_specified_type().type_qualifier(), "const")) continue;
-            for (GLSLParser.Typeless_declarationContext declarator : ShaderIndex.declarators(list)) {
-                if (declarator.initializer() != null) initializers.putIfAbsent(declarator.IDENTIFIER().getText(), declarator.initializer());
-            }
-        }
+        this.index = index;
     }
 
     public @Nullable Integer value(@Nullable ParserRuleContext expression) {
@@ -87,17 +78,18 @@ public final class ConstantInts {
 
     private @Nullable Integer primary(GLSLParser.Primary_expressionContext p) {
         if (p.INTCONSTANT() != null) return literal(p.INTCONSTANT().getText());
-        if (p.UINTCONSTANT() != null) return literal(p.UINTCONSTANT().getText().substring(0, p.UINTCONSTANT().getText().length() - 1));
+        if (p.UINTCONSTANT() != null) return literal(p.UINTCONSTANT().getText());
         if (p.expression() != null) return value(p.expression());
         if (p.variable_identifier() == null) return null;
         final String name = p.variable_identifier().getText();
         if (MAX_PATCH_VERTICES_NAME.equals(name)) return MAX_PATCH_VERTICES;
-        return value(initializers.get(name));
+        final ShaderIndex.Constant constant = index.constant(name, p);
+        return constant == null ? null : value(constant.declarator().initializer());
     }
 
-    private static @Nullable Integer literal(String text) {
+    static @Nullable Integer literal(String text) {
         try {
-            return Long.decode(text).intValue();
+            return Long.decode(text.endsWith("u") || text.endsWith("U") ? text.substring(0, text.length() - 1) : text).intValue();
         } catch (NumberFormatException e) {
             return null;
         }

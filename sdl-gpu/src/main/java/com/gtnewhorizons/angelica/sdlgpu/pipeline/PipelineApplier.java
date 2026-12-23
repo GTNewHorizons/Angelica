@@ -880,14 +880,7 @@ public final class PipelineApplier {
         if (data.length > limit) return;
         final UniformStaging us = st.uniformStaging(prog);
         final int len = data.length;
-        final long valueKey;
-        if (len == 1) {
-            valueKey = Float.floatToRawIntBits(data[0]) & 0xFFFFFFFFL;
-        } else if (len == 2) {
-            valueKey = Hashing.packHiLo(Float.floatToRawIntBits(data[1]), Float.floatToRawIntBits(data[0]));
-        } else {
-            valueKey = Hashing.hashFloats(data);
-        }
+        final long valueKey = UniformStaging.valueHash(data);
         if (Tracy.ENABLED) st.slotWrites++;
         if (us.uniformValueHashBySlot[location] == valueKey) {
             final float[] existing = us.uniformDataBySlot[location];

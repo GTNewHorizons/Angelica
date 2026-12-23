@@ -18,15 +18,16 @@ import org.jetbrains.annotations.Nullable;
 import org.taumc.glsl.grammar.GLSLParser;
 
 import java.nio.ByteBuffer;
+import java.util.Map;
 import java.util.Set;
 
 import static org.lwjgl.system.MemoryUtil.memFree;
 
 public final class PrewarmCache<M> {
 
-    public record Stage<M>(byte @Nullable [] spirv, StageReflection reflection, M bindingMap, Set<String> boolUniforms, String source) {}
+    public record Stage<M>(byte @Nullable [] spirv, StageReflection reflection, M bindingMap, Set<String> boolUniforms, Map<String, int[]> uniformDefaults, String source) {}
 
-    public record Hit<M>(ByteBuffer spirv, StageReflection reflection, M bindingMap, Set<String> boolUniforms, String transformedSource) {}
+    public record Hit<M>(ByteBuffer spirv, StageReflection reflection, M bindingMap, Set<String> boolUniforms, Map<String, int[]> uniformDefaults, String transformedSource) {}
 
     public record Compiled<M>(SpirvCompiler.Result result, M bindingMap, StageReflection reflection) {}
 
@@ -41,7 +42,7 @@ public final class PrewarmCache<M> {
 
         Stage<M> load(ShaderDiskCache.Key key, int glShaderType);
 
-        void save(ShaderDiskCache.Key key, int glShaderType, byte[] spirv, StageReflection reflection, M bindingMap, Set<String> boolUniforms, String source);
+        void save(ShaderDiskCache.Key key, int glShaderType, byte[] spirv, StageReflection reflection, M bindingMap, Set<String> boolUniforms, Map<String, int[]> uniformDefaults, String source);
 
         ShaderTransform.Transformed loadTransform(ShaderDiskCache.Key key);
 
@@ -80,7 +81,7 @@ public final class PrewarmCache<M> {
         }
         if (e == null) return null;
         // per-hit copy: linkProgram patches the returned SPIR-V in place (applyVaryingMatch / applyAttribLocationsAndInputMask)
-        return new Hit<>(ShaderCacheIO.toNative(e.spirv()), e.reflection(), e.bindingMap(), e.boolUniforms(), e.source());
+        return new Hit<>(ShaderCacheIO.toNative(e.spirv()), e.reflection(), e.bindingMap(), e.boolUniforms(), e.uniformDefaults(), e.source());
     }
 
     public void prewarm(String transformedSource, GLSLParser.Translation_unitContext bodyTree, int headerLen, int glShaderType) {
@@ -100,7 +101,7 @@ public final class PrewarmCache<M> {
         if (diskKey != null) {
             final Stage<M> d = store.load(diskKey, glShaderType);
             if (d != null) {
-                ShaderCacheIO.lruPut(cache, key, graphics ? d : new Stage<>(d.spirv(), StageReflection.EMPTY, policy.emptyMap(), d.boolUniforms(), d.source()), PREWARM_CACHE_MAX);
+                ShaderCacheIO.lruPut(cache, key, graphics ? d : new Stage<>(d.spirv(), StageReflection.EMPTY, policy.emptyMap(), d.boolUniforms(), d.uniformDefaults(), d.source()), PREWARM_CACHE_MAX);
                 return;
             }
         }
@@ -115,9 +116,9 @@ public final class PrewarmCache<M> {
 
         try {
             final byte[] heap = ShaderCacheIO.toHeap(spirv);
-            ShaderCacheIO.lruPut(cache, key, new Stage<>(heap, compiled.reflection(), compiled.bindingMap(), pre.boolUniforms(), pre.source()), PREWARM_CACHE_MAX);
+            ShaderCacheIO.lruPut(cache, key, new Stage<>(heap, compiled.reflection(), compiled.bindingMap(), pre.boolUniforms(), pre.uniformDefaults(), pre.source()), PREWARM_CACHE_MAX);
             if (diskKey != null && (!graphics || compiled.reflection() != StageReflection.EMPTY)) {
-                store.save(diskKey, glShaderType, heap, compiled.reflection(), compiled.bindingMap(), pre.boolUniforms(), pre.source());
+                store.save(diskKey, glShaderType, heap, compiled.reflection(), compiled.bindingMap(), pre.boolUniforms(), pre.uniformDefaults(), pre.source());
             }
         } finally {
             memFree(spirv);

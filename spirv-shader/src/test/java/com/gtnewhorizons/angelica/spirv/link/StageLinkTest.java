@@ -232,7 +232,7 @@ class StageLinkTest {
         final ByteBuffer spirv = compileOrFail(SpirvTestShaders.HIZ_INIT_GLSL, Shaderc.shaderc_compute_shader);
         try {
             final LinkedProgram prog = new LinkedProgram(16);
-            ProgramLinker.linkCompute(prog, SpirvReflector.reflectStage(spirv, ShaderType.COMPUTE, 0), Set.of());
+            ProgramLinker.linkCompute(prog, SpirvReflector.reflectStage(spirv, ShaderType.COMPUTE, 0), Set.of(), Map.of());
             final int loc = prog.nameToLocation.getInt("dstSize");
             assertEquals(List.of("u_DepthSrc"), prog.compute.samplerNames);
             assertEquals(List.of("u_HizMip0"), prog.compute.imageNames);

@@ -200,6 +200,7 @@ public final class ContextState extends ThreadRegistry.Owned {
     public void releaseUniformStaging(ShaderManager.ProgramObject prog) {
         final UniformStaging us = uniformStagingByProgram.remove(prog);
         if (us != null) us.free();
+        Arrays.fill(lastPushedCb, 0L);
         if (stagingProg == prog) { stagingProg = null; currentUniformStaging = null; }
     }
 
