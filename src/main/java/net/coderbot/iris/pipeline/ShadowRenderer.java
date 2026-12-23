@@ -581,6 +581,12 @@ public class ShadowRenderer {
 		final boolean playerIsSpectator = GameModeUtil.isSpectator();
 		final EntityPlayer player = Minecraft.getMinecraft().thePlayer;
 
+		final List<Entity> weatherEffects = getLevel().weatherEffects;
+		for (int i = 0; i < weatherEffects.size(); i++) {
+			final Entity entity = weatherEffects.get(i);
+			if (!hiddenInBothPasses(entity) && entity.isInRangeToRender3d(cameraX, cameraY, cameraZ)) renderedEntitiesList.add(entity);
+		}
+
 		for (Entity entity : getLevel().loadedEntityList) {
 			if (playerIsSpectator && entity == player) continue;
 

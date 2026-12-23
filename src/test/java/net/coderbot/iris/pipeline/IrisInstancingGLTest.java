@@ -11,6 +11,7 @@ import com.gtnewhorizons.angelica.glsm.GLSMDraws;
 import com.gtnewhorizons.angelica.glsm.GLSMFramebuffer;
 import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
 import com.gtnewhorizons.angelica.glsm.GLSMRasterizer;
+import com.gtnewhorizons.angelica.glsm.GLSMTextures;
 import com.gtnewhorizons.angelica.glsm.GLSMVertexInput;
 import com.gtnewhorizons.angelica.glsm.GLStateManager;
 import com.gtnewhorizons.angelica.glsm.GlTestSupport;
@@ -19,6 +20,7 @@ import com.gtnewhorizons.angelica.glsm.ffp.InstancedAttribs;
 import com.gtnewhorizons.angelica.glsm.ffp.FfpFixture;
 import com.gtnewhorizons.angelica.glsm.ffp.ParticleInstancedAttribs;
 import com.gtnewhorizons.angelica.glsm.ffp.ParticleQuadMesh;
+import com.gtnewhorizons.angelica.glsm.hooks.BatchStateGuard;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMHooks;
 import com.gtnewhorizons.angelica.glsm.hooks.ImmediateExtendedAttribHandler;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
@@ -27,6 +29,7 @@ import com.gtnewhorizons.angelica.rendering.tesr.BatchEligibility;
 import net.coderbot.iris.gbuffer_overrides.matching.InputAvailability;
 import net.coderbot.iris.gbuffer_overrides.matching.ProgramTable;
 import net.coderbot.iris.gbuffer_overrides.matching.RenderCondition;
+import net.coderbot.iris.gbuffer_overrides.matching.SpecialCondition;
 import net.coderbot.iris.gl.shader.GlShader;
 import net.coderbot.iris.gl.shader.ProgramCreator;
 import net.coderbot.iris.gl.program.ProgramUniforms;
@@ -37,12 +40,14 @@ import net.coderbot.iris.pipeline.DeferredWorldRenderingPipeline.Pass;
 import net.coderbot.iris.pipeline.transform.PatchShaderType;
 import net.coderbot.iris.pipeline.transform.TransformPatcher;
 import net.coderbot.iris.pipeline.transform.TransformTestSupport;
+import net.minecraft.client.renderer.texture.AbstractTexture;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL20;
@@ -63,6 +68,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 @GLCoreTest
 class IrisInstancingGLTest {
@@ -299,6 +306,57 @@ class IrisInstancingGLTest {
         } finally {
             GLSMPrograms.glUseProgram(0);
             GLSMPrograms.glDeleteProgram(program);
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "ENTITIES,,SHADOW_ENTITIES",
+        "ENTITIES,LIGHTNING,SHADOW_LIGHTNING",
+        "BLOCK_ENTITIES,,SHADOW_BLOCK",
+        "BLOCK_ENTITIES,BEACON_BEAM,SHADOW_ENTITIES",
+        "TERRAIN_TRANSLUCENT,,SHADOW_TRANSLUCENT",
+    })
+    void shadowConditionsPickTheirPrograms(WorldRenderingPhase phase, SpecialCondition special, RenderCondition expected) {
+        final DeferredWorldRenderingPipeline pipeline = newPipeline(phase, true);
+        Reflect.set(pipeline, "isRenderingShadow", true);
+        Reflect.set(pipeline, "special", special);
+
+        pipeline.setInputs(InputAvailability.of(true, false));
+
+        assertEquals(expected, currentCondition(pipeline));
+    }
+
+    @Test
+    void lightningInTheShadowPassSamplesWhite() {
+        final DeferredWorldRenderingPipeline pipeline = newPipeline(WorldRenderingPhase.ENTITIES, true);
+        final int white = GLSMTextures.glGenTextures();
+        final int entity = GLSMTextures.glGenTextures();
+        final int batched = GLSMTextures.glGenTextures();
+        final AbstractTexture whitePixel = mock(AbstractTexture.class);
+        when(whitePixel.getGlTextureId()).thenReturn(white);
+        Reflect.set(pipeline, "whitePixel", whitePixel);
+        GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, entity);
+        try {
+            pipeline.setSpecialCondition(SpecialCondition.LIGHTNING);
+            assertEquals(entity, GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D), "the main pass keeps its texture");
+            pipeline.setSpecialCondition(null);
+
+            Reflect.set(pipeline, "isRenderingShadow", true);
+            pipeline.setSpecialCondition(SpecialCondition.LIGHTNING);
+            assertEquals(white, GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D));
+            BatchStateGuard.suspend();
+            pipeline.setSpecialCondition(null);
+            GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, batched);
+            pipeline.setSpecialCondition(SpecialCondition.LIGHTNING);
+            BatchStateGuard.resume();
+            pipeline.setSpecialCondition(null);
+            assertEquals(entity, GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D), "a batch flushed inside lightning must not replace the saved texture");
+        } finally {
+            GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, 0);
+            GLSMTextures.glDeleteTextures(white);
+            GLSMTextures.glDeleteTextures(entity);
+            GLSMTextures.glDeleteTextures(batched);
         }
     }
 

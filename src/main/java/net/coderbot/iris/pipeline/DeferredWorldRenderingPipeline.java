@@ -549,6 +549,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 					ProgramId.Lightning, ProgramId.Lightning, ProgramId.Lightning,
 					ProgramId.Line, ProgramId.Line, ProgramId.Line,
 					ProgramId.ShadowEntities, ProgramId.ShadowEntities, ProgramId.ShadowEntities,
+					ProgramId.ShadowLightning, ProgramId.ShadowLightning, ProgramId.ShadowLightning,
 					ProgramId.ShadowBlock, ProgramId.ShadowBlock, ProgramId.ShadowBlock,
 					ProgramId.ShadowWater, ProgramId.ShadowWater, ProgramId.ShadowWater,
 					ProgramId.Shadow, ProgramId.Shadow, ProgramId.Shadow
@@ -912,6 +913,8 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 		if (isRenderingShadow) {
 			if (special == SpecialCondition.BEACON_BEAM) {
 				return RenderCondition.SHADOW_ENTITIES;
+			} else if (special == SpecialCondition.LIGHTNING) {
+				return RenderCondition.SHADOW_LIGHTNING;
 			}
 			return switch (phase) {
 				case TERRAIN_TRANSLUCENT, TRIPWIRE -> RenderCondition.SHADOW_TRANSLUCENT;
@@ -2632,8 +2635,16 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 		requestMatch();
 	}
 
+	private int textureBeforeShadowLightning;
+
 	@Override
 	public void setSpecialCondition(SpecialCondition special) {
+		final boolean lightning = special == SpecialCondition.LIGHTNING;
+		// Shadow programs always sample a texture and lightning has none; a batch flushed in between must not replace the saved one
+		if (isRenderingShadow && !BatchStateGuard.isSuspended() && lightning != (this.special == SpecialCondition.LIGHTNING)) {
+			if (lightning) textureBeforeShadowLightning = GLSMTextures.getBoundTextureForServerState(IrisSamplers.ALBEDO_TEXTURE_UNIT);
+			RenderSystem.bindTextureToUnit(IrisSamplers.ALBEDO_TEXTURE_UNIT, lightning ? whitePixel.getGlTextureId() : textureBeforeShadowLightning);
+		}
 		this.special = special;
 		requestMatch();
 	}
