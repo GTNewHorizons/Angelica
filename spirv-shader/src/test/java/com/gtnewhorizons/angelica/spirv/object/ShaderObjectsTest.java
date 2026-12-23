@@ -21,6 +21,7 @@ import org.lwjgl.system.MemoryStack;
 import java.nio.IntBuffer;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
@@ -97,7 +98,7 @@ class ShaderObjectsTest {
         }
 
         @Override
-        public void save(ShaderDiskCache.Key key, int glShaderType, byte[] spirv, StageReflection reflection, String bindingMap, Set<String> boolUniforms, String source) {
+        public void save(ShaderDiskCache.Key key, int glShaderType, byte[] spirv, StageReflection reflection, String bindingMap, Set<String> boolUniforms, Map<String, int[]> uniformDefaults, String source) {
             throw new UnsupportedOperationException();
         }
 

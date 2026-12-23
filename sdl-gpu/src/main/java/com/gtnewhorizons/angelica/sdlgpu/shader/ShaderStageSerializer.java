@@ -17,21 +17,24 @@ import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static com.gtnewhorizons.angelica.glsm.shader.ShaderCacheIO.readBytes;
 import static com.gtnewhorizons.angelica.glsm.shader.ShaderCacheIO.readCount;
 import static com.gtnewhorizons.angelica.glsm.shader.ShaderCacheIO.readInts;
+import static com.gtnewhorizons.angelica.glsm.shader.ShaderCacheIO.readIntsByName;
 import static com.gtnewhorizons.angelica.glsm.shader.ShaderCacheIO.readStr;
 import static com.gtnewhorizons.angelica.glsm.shader.ShaderCacheIO.readStrSet;
 import static com.gtnewhorizons.angelica.glsm.shader.ShaderCacheIO.writeBytes;
 import static com.gtnewhorizons.angelica.glsm.shader.ShaderCacheIO.writeInts;
+import static com.gtnewhorizons.angelica.glsm.shader.ShaderCacheIO.writeIntsByName;
 import static com.gtnewhorizons.angelica.glsm.shader.ShaderCacheIO.writeSortedStrs;
 import static com.gtnewhorizons.angelica.glsm.shader.ShaderCacheIO.writeStr;
 
 final class ShaderStageSerializer {
 
-    static final int FORMAT_VERSION = 2;
+    static final int FORMAT_VERSION = 3;
 
     private interface Reader<T> {
         T read(ByteBuffer in);
@@ -43,7 +46,7 @@ final class ShaderStageSerializer {
 
     private ShaderStageSerializer() {}
 
-    static byte[] encode(byte[] spirv, StageReflection reflection, GraphicsBindingMap bindingMap, Set<String> boolUniforms, String source) {
+    static byte[] encode(byte[] spirv, StageReflection reflection, GraphicsBindingMap bindingMap, Set<String> boolUniforms, Map<String, int[]> uniformDefaults, String source) {
         final ByteArrayOutputStream bytes = new ByteArrayOutputStream(spirv.length + (source == null ? 0 : source.length()) + 4096);
         try (DataOutputStream out = new DataOutputStream(bytes)) {
             out.writeInt(FORMAT_VERSION);
@@ -53,6 +56,7 @@ final class ShaderStageSerializer {
             writeInts(out, bindingMap.rwStorageTextureGlSlots());
             writeInts(out, bindingMap.roSsboGlSlots());
             writeSortedStrs(out, boolUniforms);
+            writeIntsByName(out, uniformDefaults);
             writeStr(out, source);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -68,18 +72,21 @@ final class ShaderStageSerializer {
             final StageReflection reflection = readReflection(in);
             final GraphicsBindingMap bindingMap = new GraphicsBindingMap(readInts(in), readInts(in), readInts(in));
             final Set<String> bools = readStrSet(in);
+            final Map<String, int[]> defaults = readIntsByName(in);
             final String source = readStr(in);
-            return new PrewarmCache.Stage<>(spirv, reflection, bindingMap, bools, source);
+            return new PrewarmCache.Stage<>(spirv, reflection, bindingMap, bools, defaults, source);
         } catch (RuntimeException e) {
             return null;
         }
     }
 
-    static byte[] encodeTransform(String source, Set<String> boolUniforms) {
+    static byte[] encodeTransform(String source, Set<String> boolUniforms, Map<String, int[]> uniformDefaults) {
         final ByteArrayOutputStream bytes = new ByteArrayOutputStream(source.length() + 256);
         try (DataOutputStream out = new DataOutputStream(bytes)) {
+            out.writeInt(FORMAT_VERSION);
             writeStr(out, source);
             writeSortedStrs(out, boolUniforms);
+            writeIntsByName(out, uniformDefaults);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -89,9 +96,11 @@ final class ShaderStageSerializer {
     static ShaderTransform.Transformed decodeTransform(byte[] data) {
         try {
             final ByteBuffer in = ByteBuffer.wrap(data);
+            if (in.getInt() != FORMAT_VERSION) return null;
             final String source = readStr(in);
             final Set<String> bools = readStrSet(in);
-            return new ShaderTransform.Transformed(source, bools);
+            final Map<String, int[]> defaults = readIntsByName(in);
+            return new ShaderTransform.Transformed(source, bools, defaults);
         } catch (RuntimeException e) {
             return null;
         }

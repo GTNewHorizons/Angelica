@@ -65,6 +65,7 @@ import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -207,7 +208,7 @@ public final class ShaderManager {
     }
 
     private static PrewarmCache.Stage<GraphicsBindingMap> linkInput(ShaderObject<GraphicsBindingMap> shader) {
-        return new PrewarmCache.Stage<>(shader.compiled ? ShaderCacheIO.toHeap(shader.spirv) : null, shader.reflection, shader.bindingMap, shader.compiledBoolUniforms, shader.compiledSource);
+        return new PrewarmCache.Stage<>(shader.compiled ? ShaderCacheIO.toHeap(shader.spirv) : null, shader.reflection, shader.bindingMap, shader.compiledBoolUniforms, shader.compiledUniformDefaults, shader.compiledSource);
     }
 
     private PrewarmCache.Stage<GraphicsBindingMap> @Nullable [] linkInputsOrFailLink(ProgramObject prog) {
@@ -250,6 +251,14 @@ public final class ShaderManager {
             return;
         }
 
+        final Map<String, int[]> defaults = new HashMap<>();
+        for (PrewarmCache.Stage<GraphicsBindingMap> input : inputs) {
+            final String conflict = input == null ? null : ProgramLinker.mergeUniformDefaultsOrConflict(defaults, input.uniformDefaults());
+            if (conflict == null) continue;
+            rejectLink(program, prog, "Initializers for uniform '" + GlslVulkanPreprocess.sourceName(conflict) + "' have differing values");
+            return;
+        }
+
         final boolean vertexFeedsFragment = gs == null && inputs[ShaderType.TESSELATION_CONTROL.ordinal()] == null && inputs[ShaderType.TESSELATION_EVAL.ordinal()] == null;
         if (vertexFeedsFragment && !UnwrittenInputs.everyNameMatches(vs.reflection(), fs.reflection())) {
             fs = withoutUnwrittenInputsOrFailLink(program, prog, vs, fs);
@@ -263,6 +272,7 @@ public final class ShaderManager {
         prog.hasReadMovedSamplers = false;
         prog.imageTextureUnits.clear();
         prog.boolUniforms.clear();
+        prog.uniformDefaults = defaults;
         linkStage(prog, ShaderType.VERTEX, vs);
         linkStage(prog, ShaderType.FRAGMENT, fs);
         for (ShaderType type : GRAPHICS_STAGES) prog.allSamplerNames.addAll(prog.stages[type.ordinal()].samplerNames);
@@ -432,7 +442,7 @@ public final class ShaderManager {
         prog.compute.resources = counts;
 
         prog.samplerUnitsDirty = true;
-        ProgramLinker.linkCompute(prog, refl, cs.boolUniforms());
+        ProgramLinker.linkCompute(prog, refl, cs.boolUniforms(), cs.uniformDefaults());
         prog.resolveBufferTextureComponentSlots();
 
         final long handle = createComputePipeline(program, prog.compute.spirv, refl);
@@ -668,9 +678,9 @@ public final class ShaderManager {
             final StageReflection refl = reflectStage(r.spirv(), ShaderType.VERTEX);
             final byte[] heap = ShaderCacheIO.toHeap(r.spirv());
             if (diskKey != null && refl != StageReflection.EMPTY) {
-                ShaderDiskCache.put(diskKey, ShaderStageSerializer.encode(heap, refl, GraphicsBindingMap.EMPTY, null, src));
+                ShaderDiskCache.put(diskKey, ShaderStageSerializer.encode(heap, refl, GraphicsBindingMap.EMPTY, null, null, src));
             }
-            return new PrewarmCache.Stage<>(heap, refl, GraphicsBindingMap.EMPTY, Set.of(), src);
+            return new PrewarmCache.Stage<>(heap, refl, GraphicsBindingMap.EMPTY, Set.of(), Map.of(), src);
         } finally {
             memFree(r.spirv());
         }

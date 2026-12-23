@@ -18,6 +18,7 @@ import org.taumc.glsl.grammar.GLSLParser;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 public final class ShaderTransform {
@@ -49,11 +50,11 @@ public final class ShaderTransform {
         };
     }
 
-    public record Transformed(String source, Set<String> boolUniforms) {}
+    public record Transformed(String source, Set<String> boolUniforms, Map<String, int[]> uniformDefaults) {}
 
     public static Transformed applyPrewarmTransformsFull(TransformOptions options, String transformedSource, int glShaderType, PerFrameUniformBlock perFrame, PerFrameUniformBlock perPass) {
         final Transformed r = transformOrNull(options, transformedSource, glShaderType, "prewarm", perFrame, perPass);
-        return r != null ? r : new Transformed(transformedSource, Set.of());
+        return r != null ? r : new Transformed(transformedSource, Set.of(), Map.of());
     }
 
     public static Transformed transformOrNull(TransformOptions options, String transformedSource, int glShaderType, String debugName, PerFrameUniformBlock perFrame, PerFrameUniformBlock perPass) {
@@ -104,16 +105,16 @@ public final class ShaderTransform {
         final boolean needsSamplerless = meta.needsSamplerless() || movedSamplers;
         if (headerLen == 0) {
             if (movedSamplers && !meta.needsSamplerless()) GlslVulkanPreprocess.addSamplerlessExtension(index, edits);
-            return new Transformed(GlslVulkanPreprocess.applyEdits(source, edits), meta.boolUniforms());
+            return new Transformed(GlslVulkanPreprocess.applyEdits(source, edits), meta.boolUniforms(), meta.uniformDefaults());
         }
         if (edits.isEmpty() && !needsSamplerless) {
-            return new Transformed(source, meta.boolUniforms());
+            return new Transformed(source, meta.boolUniforms(), meta.uniformDefaults());
         }
         String header = source.substring(0, headerLen);
         if (needsSamplerless) {
             final int nl = header.indexOf('\n');
             header = header.substring(0, nl) + "\n" + GlslVulkanPreprocess.SAMPLERLESS_EXTENSION + header.substring(nl);
         }
-        return new Transformed(header + GlslVulkanPreprocess.applyEdits(body, edits), meta.boolUniforms());
+        return new Transformed(header + GlslVulkanPreprocess.applyEdits(body, edits), meta.boolUniforms(), meta.uniformDefaults());
     }
 }

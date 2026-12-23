@@ -12,11 +12,13 @@ import org.junit.jupiter.api.Test;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.IntBuffer;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -126,6 +128,20 @@ class UniformStoreTest {
             assertEquals(i + 1, Float.floatToRawIntBits(stagedValues[i]));
         }
         assertTrue(st.uniformStaging(prog).uniformDirty[VS]);
+    }
+
+    @Test
+    void shaderDefaultHashesLikeTheSameValueWritten() {
+        prog.nameToLocation.put("tint", VEC4);
+        final int[] words = new int[VALUES.length];
+        for (int i = 0; i < words.length; i++) words[i] = Float.floatToRawIntBits(VALUES[i]);
+        prog.uniformDefaults = Map.of("tint", words);
+        final UniformStaging us = st.uniformStaging(prog);
+        final long ofDefault = us.uniformValueHashBySlot[VEC4];
+        backend.uniform4f(VEC4, 1f, 2f, 3f, 4f);
+        assertNotEquals(ofDefault, us.uniformValueHashBySlot[VEC4]);
+        backend.uniform4fv(VEC4, VALUES);
+        assertEquals(ofDefault, us.uniformValueHashBySlot[VEC4]);
     }
 
     @Test

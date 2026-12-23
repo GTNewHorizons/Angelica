@@ -15,6 +15,11 @@ import com.gtnewhorizons.angelica.spirv.transform.ShaderTransform;
 import com.gtnewhorizons.angelica.spirv.reflect.BlockReflection;
 import com.gtnewhorizons.angelica.spirv.reflect.ResourceCounts;
 import com.gtnewhorizons.angelica.spirv.reflect.StageReflection;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.Logger;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -24,7 +29,9 @@ import org.lwjgl.opengl.GL43;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -98,7 +105,7 @@ class StageDiskCacheTest {
         final StageReflection reflection = new StageReflection(
             ResourceCounts.EMPTY, List.of(marker), List.of(), List.of(), List.of(), 0, List.of(), List.of(), List.of(),
             -1, 0, 0, 0, 0, BlockReflection.emptyBlocks(), List.of(), false);
-        return ShaderStageSerializer.encode(POISON_SPIRV, reflection, ShaderManager.GraphicsBindingMap.EMPTY, Set.of("poison_bool"), "poison_source");
+        return ShaderStageSerializer.encode(POISON_SPIRV, reflection, ShaderManager.GraphicsBindingMap.EMPTY, Set.of("poison_bool"), Map.of("poison_default", new int[] {7}), "poison_source");
     }
 
     @Test
@@ -122,6 +129,7 @@ class StageDiskCacheTest {
         assertTrue(obj.compiled);
         assertEquals(List.of("poison_sampler"), obj.reflection.samplerNames());
         assertEquals(Set.of("poison_bool"), obj.boolUniforms);
+        assertArrayEquals(new int[] {7}, obj.compiledUniformDefaults.get("poison_default"));
         assertArrayEquals(POISON_SPIRV, ShaderCacheIO.toHeap(obj.spirv));
         sm.deleteShader(shader);
     }
@@ -284,7 +292,7 @@ class StageDiskCacheTest {
     }
 
     private static byte[] poisonTransform() {
-        return ShaderStageSerializer.encodeTransform("poison_transform", Set.of("poison_bool"));
+        return ShaderStageSerializer.encodeTransform("poison_transform", Set.of("poison_bool"), Map.of("poison_default", new int[] {7}));
     }
 
     @Test
@@ -309,6 +317,7 @@ class StageDiskCacheTest {
         sm.shaderSource(b, RAW);
         assertEquals("poison_transform", sm.getShader(b).source);
         assertEquals(Set.of("poison_bool"), sm.getShader(b).boolUniforms);
+        assertArrayEquals(new int[] {7}, sm.getShader(b).uniformDefaults.get("poison_default"));
         sm.compileShader(b);
         sm.deleteShader(b);
     }
@@ -326,6 +335,54 @@ class StageDiskCacheTest {
         assertNotNull(ShaderStageSerializer.decodeTransform(ShaderDiskCache.get(key)));
         sm.compileShader(shader);
         sm.deleteShader(shader);
+    }
+
+    private static final String NOT_CONSTANT = """
+        #version 460 core
+        uniform float signed = sqrt(4.0);
+        void main() { gl_Position = vec4(signed); }
+        """;
+
+    private static List<String> warningsWhileSourcing() {
+        final List<String> messages = new ArrayList<>();
+        final AbstractAppender appender = new AbstractAppender("captured", null, null) {
+            @Override
+            public void append(LogEvent event) {
+                messages.add(event.getMessage().getFormattedMessage());
+            }
+        };
+        appender.start();
+        final Logger logger = (Logger) LogManager.getLogger("Angelica-SPIRV");
+        final Level level = logger.getLevel();
+        logger.addAppender(appender);
+        logger.setLevel(Level.WARN);
+        final ShaderManager sm = new ShaderManager(new Device());
+        final int shader = sm.createShader(GL20.GL_VERTEX_SHADER);
+        try {
+            sm.shaderSource(shader, NOT_CONSTANT);
+            sm.compileShader(shader);
+            assertTrue(sm.getShader(shader).compiled);
+        } finally {
+            logger.removeAppender(appender);
+            logger.setLevel(level);
+            sm.deleteShader(shader);
+        }
+        return messages;
+    }
+
+    @Test
+    void initializerThatIsNotEvaluatedWarnsOnEveryLaunch(@TempDir Path dir) {
+        ShaderDiskCache.configure(dir, "t");
+        final List<String> expected = List.of("Shader 1: uniform 'signed' starts at 0, its initializer cannot be evaluated");
+        assertEquals(expected, warningsWhileSourcing(), "first launch");
+        assertNotNull(ShaderDiskCache.get(STORE.transformKey(NOT_CONSTANT, GL20.GL_VERTEX_SHADER, null, null)), "setup: transform entry stored");
+        assertEquals(expected, warningsWhileSourcing(), "transform from the disk cache");
+
+        ShaderManager.prewarmSpirv(NOT_CONSTANT, GL20.GL_VERTEX_SHADER);
+        assertEquals(expected, warningsWhileSourcing(), "prewarmed");
+        ShaderManager.clearPrewarmCache();
+        ShaderManager.prewarmSpirv(NOT_CONSTANT, GL20.GL_VERTEX_SHADER);
+        assertEquals(expected, warningsWhileSourcing(), "prewarmed from the disk cache");
     }
 
     @Test

@@ -25,6 +25,8 @@ public final class ShaderIndex {
         private static final Directives NONE = new Directives(Set.of(), Set.of(), false, -1);
     }
 
+    record Constant(GLSLParser.Type_specifierContext type, GLSLParser.Typeless_declarationContext declarator) {}
+
     private final GLSLParser.Translation_unitContext root;
     private final String source;
     private final Map<String, List<Token>> identifiers = new HashMap<>();
@@ -32,6 +34,7 @@ public final class ShaderIndex {
     private final List<GLSLParser.DeclarationContext> globalDeclarations = new ArrayList<>();
     private @Nullable Directives directives;
     private @Nullable Map<String, GLSLParser.Struct_specifierContext> structs;
+    private @Nullable Map<String, Constant> constants;
 
     public ShaderIndex(GLSLParser.Translation_unitContext root, String source) {
         this.root = root;
@@ -91,6 +94,22 @@ public final class ShaderIndex {
             }
         }
         return structs;
+    }
+
+    @Nullable Constant constant(String name, ParserRuleContext use) {
+        if (constants == null) {
+            constants = new HashMap<>();
+            for (GLSLParser.DeclarationContext declaration : globalDeclarations) {
+                final GLSLParser.Init_declarator_listContext list = declaration.init_declarator_list();
+                final GLSLParser.Fully_specified_typeContext type = list == null ? null : list.single_declaration().fully_specified_type();
+                if (type == null || !hasStorageQualifier(type.type_qualifier(), "const")) continue;
+                for (GLSLParser.Typeless_declarationContext declarator : declarators(list)) {
+                    if (declarator.initializer() != null) constants.putIfAbsent(declarator.IDENTIFIER().getText(), new Constant(type.type_specifier(), declarator));
+                }
+            }
+        }
+        final Constant constant = constants.get(name);
+        return constant != null && constant.declarator.getStop().getStopIndex() < use.getStart().getStartIndex() ? constant : null;
     }
 
     /** Lexes the source on first use. */

@@ -5,6 +5,7 @@ import com.gtnewhorizons.angelica.spirv.reflect.StageReflection;
 import com.gtnewhorizons.angelica.spirv.transform.ShaderTransform;
 
 import java.nio.ByteBuffer;
+import java.util.Map;
 import java.util.Set;
 
 public final class ShaderObject<M> {
@@ -14,10 +15,12 @@ public final class ShaderObject<M> {
     public String rawSource = "";
     public String source = "";
     public Set<String> boolUniforms = Set.of();
+    public Map<String, int[]> uniformDefaults = Map.of();
     public boolean compiled;
     public String compiledSource = "";
     public int compiledVersion;
     public Set<String> compiledBoolUniforms = Set.of();
+    public Map<String, int[]> compiledUniformDefaults = Map.of();
     public String infoLog = "";
     public ByteBuffer spirv;
     public StageReflection reflection = StageReflection.EMPTY;

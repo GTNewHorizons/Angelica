@@ -47,7 +47,8 @@ public class Vector3Uniform extends Uniform {
 	public void update() {
 		Vector3fc newValue = value.get();
 
-		if (!newValue.equals(cachedValue)) {
+		if (dirty || !newValue.equals(cachedValue)) {
+			dirty = false;
 			cachedValue.set(newValue.x(), newValue.y(), newValue.z());
 			RenderSystem.uniform3f(location, cachedValue.x(), cachedValue.y(), cachedValue.z());
 		}

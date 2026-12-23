@@ -15,6 +15,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 
 import static com.gtnewhorizons.angelica.spirv.transform.PerFrameBlockInjector.BLOCK_COUNT;
 import static com.gtnewhorizons.angelica.spirv.transform.PerFrameBlockInjector.BLOCK_PER_FRAME;
@@ -120,6 +121,7 @@ public class LinkedProgram {
     }
     public final HashSet<String> allSamplerNames = new HashSet<>();
     public final HashSet<String> boolUniforms = new HashSet<>();
+    public Map<String, int[]> uniformDefaults = Map.of();
     public List<String> activeUniformNames;
     public List<String> activeAttribNames;
 
