@@ -8,6 +8,8 @@ import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
 import com.gtnewhorizons.angelica.glsm.ffp.ShaderManager;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMHooks;
 import com.gtnewhorizons.angelica.glsm.shader.ProgramBinaryCache;
+import com.gtnewhorizons.angelica.glsm.shader.SpirvShaderTranslator;
+import com.gtnewhorizons.angelica.glsm.shader.UniformDefaults;
 import com.gtnewhorizons.angelica.glsm.stacks.BooleanStateStack;
 import com.gtnewhorizons.angelica.glsm.stacks.IntegerStateStack;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
@@ -20,6 +22,8 @@ import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
 
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.LOGGER;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.ctx;
@@ -123,7 +127,9 @@ public final class GLSMPrograms {
         src = GlslTransformUtils.renameReservedWords(src, RENDER_BACKEND.getMinGLSLVersion());
         if (ShaderManager.isEnabled()) {
             final int shaderType = RENDER_BACKEND.getShaderi(shader, GL20.GL_SHADER_TYPE);
-            src = CompatShaderTransformer.transform(src, shaderType, shaderType == GL20.GL_FRAGMENT_SHADER);
+            final SpirvShaderTranslator.Translated translated = CompatShaderTransformer.transform(src, shaderType, shaderType == GL20.GL_FRAGMENT_SHADER);
+            if (RenderSystem.isGLES()) GlesUniformDefaults.sourced(shader, translated.uniformDefaults());
+            src = translated.source();
         }
         RENDER_BACKEND.shaderSource(shader, src);
     }
@@ -177,6 +183,22 @@ public final class GLSMPrograms {
 
     public static void glLinkProgram(int program) {
         rejectExitCapture();
+        Map<String, int[]> defaults = Map.of();
+        if (RenderSystem.isGLES()) {
+            defaults = new HashMap<>();
+            final IntBuffer shaders = ctx().shaderBuf;
+            final int shaderCount = loadAttachedShaders(program);
+            for (int i = 0; i < shaderCount; i++) {
+                final String conflict = UniformDefaults.mergeOrConflict(defaults, GlesUniformDefaults.of(shaders.get(i)));
+                if (conflict == null) continue;
+                LOGGER.error("Program {}: {}", program, conflict);
+                for (int s = 0; s < shaderCount; s++) RENDER_BACKEND.detachShader(program, shaders.get(s));
+                RENDER_BACKEND.linkProgram(program);
+                for (int s = 0; s < shaderCount; s++) RENDER_BACKEND.attachShader(program, shaders.get(s));
+                recordLinkStatus(program);
+                return;
+            }
+        }
         final int generatedVertexShader = ShaderManager.isEnabled() ? generateVertexShaderIfNeeded(program) : 0;
         if (ProgramBinaryCache.isEnabled()) {
             ProgramBinaryCache.markRetrievable(program);
@@ -187,7 +209,9 @@ public final class GLSMPrograms {
             if (generatedVertexShader != 0) RENDER_BACKEND.detachShader(program, generatedVertexShader);
         }
         ProvokingVertexEmulation.onProgramLinked();
-        if (!recordLinkStatus(program) && ShaderManager.isEnabled()) LOGGER.warn("Program {} failed to link: {}", program, RENDER_BACKEND.getProgramInfoLog(program));
+        final boolean linked = recordLinkStatus(program);
+        if (!linked && ShaderManager.isEnabled()) LOGGER.warn("Program {} failed to link: {}", program, RENDER_BACKEND.getProgramInfoLog(program));
+        if (linked && !defaults.isEmpty()) GlesUniformDefaults.write(program, defaults);
     }
 
     public static void glProgramParameteri(int program, int pname, int value) {
@@ -214,16 +238,28 @@ public final class GLSMPrograms {
         return linked;
     }
 
+    private static int loadAttachedShaders(int program) {
+        final IntBuffer shaders = ctx().shaderBuf;
+        final int count = RENDER_BACKEND.getProgrami(program, GL20.GL_ATTACHED_SHADERS);
+        if (count == 0 || count > shaders.capacity()) return 0;
+        shaders.clear().limit(count);
+        RENDER_BACKEND.getAttachedShaders(program, null, shaders);
+        return count;
+    }
+
+    public static void rebindActiveProgram() {
+        final int active = getActiveProgram();
+        if (active != 0) RENDER_BACKEND.useProgram(active);
+        else ShaderManager.getInstance().invalidateProgram();
+    }
+
     /**
      * If a program has a fragment shader but no vertex shader, generate a passthrough vertex shader from the fragment's in declarations and attach it.
      */
     private static int generateVertexShaderIfNeeded(int program) {
         final GLContextState glCtx = ctx();
-        final int shaderCount = RENDER_BACKEND.getProgrami(program, GL20.GL_ATTACHED_SHADERS);
-        if (shaderCount == 0 || shaderCount > glCtx.shaderBuf.capacity()) return 0;
-
-        glCtx.shaderBuf.clear().limit(shaderCount);
-        RENDER_BACKEND.getAttachedShaders(program, null, glCtx.shaderBuf);
+        final int shaderCount = loadAttachedShaders(program);
+        if (shaderCount == 0) return 0;
 
         int fragmentShader = 0;
         boolean hasVertex = false;
@@ -310,6 +346,7 @@ public final class GLSMPrograms {
         setUnlinked(program, false);
         programsPendingDeletion.add(program);
         programsPendingDeletion.removeIf((int id) -> !RENDER_BACKEND.isProgram(id));
+        if (RenderSystem.isGLES()) GlesUniformDefaults.forgetDeletedShaders();
         programLifetimeGeneration++;
     }
 

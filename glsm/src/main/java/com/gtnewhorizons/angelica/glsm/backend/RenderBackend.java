@@ -744,6 +744,7 @@ public abstract class RenderBackend {
     public abstract void uniformMatrix3(int location, boolean transpose, FloatBuffer value);
     public abstract void uniformMatrix4(int location, boolean transpose, FloatBuffer value);
     public void uniformMatrix2(int location, boolean transpose, FloatBuffer matrices) {}
+    public void uniformWords(int location, int glType, IntBuffer words) { throw new UnsupportedOperationException(getName() + " does not implement uniformWords"); }
     public void getUniformfv(int program, int location, FloatBuffer params) {}
     public void getUniformiv(int program, int location, IntBuffer params) {}
 

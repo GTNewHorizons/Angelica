@@ -29,6 +29,7 @@ import org.lwjgl.opengl.GL13C;
 import org.lwjgl.opengl.GL14C;
 import org.lwjgl.opengl.GL15C;
 import org.lwjgl.opengl.GL20C;
+import org.lwjgl.opengl.GL21C;
 import org.lwjgl.opengl.GL30C;
 import org.lwjgl.opengl.GL31C;
 import org.lwjgl.opengl.GL32C;
@@ -1206,6 +1207,35 @@ public final class Lwjgl3GLRenderBackend extends RenderBackend {
     @Override
     public void uniformMatrix2(int location, boolean transpose, FloatBuffer matrices) {
         GL20C.glUniformMatrix2fv(location, transpose, matrices);
+    }
+
+    @Override
+    public void uniformWords(int location, int glType, IntBuffer words) {
+        final FloatBuffer floats = MemoryUtil.memFloatBuffer(MemoryUtil.memAddress(words), words.remaining());
+        switch (glType) {
+            case GL11C.GL_FLOAT -> GL20C.glUniform1fv(location, floats);
+            case GL20C.GL_FLOAT_VEC2 -> GL20C.glUniform2fv(location, floats);
+            case GL20C.GL_FLOAT_VEC3 -> GL20C.glUniform3fv(location, floats);
+            case GL20C.GL_FLOAT_VEC4 -> GL20C.glUniform4fv(location, floats);
+            case GL11C.GL_INT, GL20C.GL_BOOL -> GL20C.glUniform1iv(location, words);
+            case GL20C.GL_INT_VEC2 -> GL20C.glUniform2iv(location, words);
+            case GL20C.GL_INT_VEC3 -> GL20C.glUniform3iv(location, words);
+            case GL20C.GL_INT_VEC4 -> GL20C.glUniform4iv(location, words);
+            case GL11C.GL_UNSIGNED_INT -> GL30C.glUniform1uiv(location, words);
+            case GL30C.GL_UNSIGNED_INT_VEC2 -> GL30C.glUniform2uiv(location, words);
+            case GL30C.GL_UNSIGNED_INT_VEC3 -> GL30C.glUniform3uiv(location, words);
+            case GL30C.GL_UNSIGNED_INT_VEC4 -> GL30C.glUniform4uiv(location, words);
+            case GL20C.GL_FLOAT_MAT2 -> GL20C.glUniformMatrix2fv(location, false, floats);
+            case GL20C.GL_FLOAT_MAT3 -> GL20C.glUniformMatrix3fv(location, false, floats);
+            case GL20C.GL_FLOAT_MAT4 -> GL20C.glUniformMatrix4fv(location, false, floats);
+            case GL21C.GL_FLOAT_MAT2x3 -> GL21C.glUniformMatrix2x3fv(location, false, floats);
+            case GL21C.GL_FLOAT_MAT2x4 -> GL21C.glUniformMatrix2x4fv(location, false, floats);
+            case GL21C.GL_FLOAT_MAT3x2 -> GL21C.glUniformMatrix3x2fv(location, false, floats);
+            case GL21C.GL_FLOAT_MAT3x4 -> GL21C.glUniformMatrix3x4fv(location, false, floats);
+            case GL21C.GL_FLOAT_MAT4x2 -> GL21C.glUniformMatrix4x2fv(location, false, floats);
+            case GL21C.GL_FLOAT_MAT4x3 -> GL21C.glUniformMatrix4x3fv(location, false, floats);
+            default -> throw new UnsupportedOperationException("uniformWords: type 0x" + Integer.toHexString(glType));
+        }
     }
 
     @Override

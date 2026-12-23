@@ -121,18 +121,13 @@ public class Program {
                 backend.uniformBlockBinding(program, blockIndex, FFPUniformBlock.BINDING_POINT);
             }
 
-            final int previousProgram = GLSMPrograms.getActiveProgram();
             backend.useProgram(program);
             for (int i = 0; i < 4; i++) {
                 if (ffpProgram.locSampler[i] != -1) backend.uniform1i(ffpProgram.locSampler[i], i);
             }
             if (ffpProgram.locPeelDepth != -1) backend.uniform1i(ffpProgram.locPeelDepth, DepthPeel.TEXTURE_UNIT);
             if (ffpProgram.locPeelScene != -1) backend.uniform1i(ffpProgram.locPeelScene, DepthPeel.SCENE_TEXTURE_UNIT);
-            if (previousProgram != 0) {
-                backend.useProgram(previousProgram);
-            } else {
-                ShaderManager.getInstance().invalidateProgram();
-            }
+            GLSMPrograms.rebindActiveProgram();
 
             return ffpProgram;
         } catch (RuntimeException e) {

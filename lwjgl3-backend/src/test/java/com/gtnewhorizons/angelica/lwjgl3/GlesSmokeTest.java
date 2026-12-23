@@ -5,10 +5,12 @@ import com.gtnewhorizons.angelica.glsm.GLSMBlend;
 import com.gtnewhorizons.angelica.glsm.GLSMDraws;
 import com.gtnewhorizons.angelica.glsm.GLSMEnable;
 import com.gtnewhorizons.angelica.glsm.GLSMFramebuffer;
+import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
 import com.gtnewhorizons.angelica.glsm.GLSMRasterizer;
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
 import com.gtnewhorizons.angelica.glsm.GLSMVertexInput;
 import com.gtnewhorizons.angelica.glsm.GLStateManager;
+import com.gtnewhorizons.angelica.glsm.GlTestSupport;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
 import com.gtnewhorizons.angelica.glsm.backend.BackendManager;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMInitConfig;
@@ -33,8 +35,10 @@ import org.lwjgl.system.Configuration;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
+import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -192,6 +196,111 @@ class GlesSmokeTest {
         }
         assertEquals(maxSize, found);
         assertEquals(GL11C.GL_NO_ERROR, GL11C.glGetError());
+    }
+
+    @Test
+    void unsetUniformsHaveTheirDefaults() {
+        final int bound = GlTestSupport.program(GlTestSupport.TRIVIAL_VS, GlTestSupport.TRIVIAL_FS);
+        GLSMPrograms.glUseProgram(bound);
+        try {
+            final int program = GlTestSupport.program(GlTestSupport.TRIVIAL_VS, """
+                #version 330 core
+                uniform float scale = 0.5;
+                uniform vec4 tint = vec4(0.1, 0.2, 0.3, 0.4);
+                uniform int count = -3;
+                uniform uint mask = 7u;
+                uniform bool lit = true;
+                uniform bvec2 sides = bvec2(false, true);
+                uniform mat2x3 basis = mat2x3(1.0, 2.0, 3.0, 4.0, 5.0, 6.0);
+                uniform float weights[3] = float[3](0.25, 0.5, 0.75);
+                out vec4 color;
+                void main() {
+                    color = tint * scale + vec4(basis * vec2(weights[0], weights[1]), weights[2]) + vec4(float(count), float(mask), 0.0, 0.0);
+                    if (lit && sides.y || sides.x) color.a = 1.0;
+                }
+                """);
+            assertEquals(bound, BackendManager.RENDER_BACKEND.getInteger(GL20C.GL_CURRENT_PROGRAM));
+            assertArrayEquals(new float[] {0.5f}, readFloats(program, "scale", 1));
+            assertArrayEquals(new float[] {0.1f, 0.2f, 0.3f, 0.4f}, readFloats(program, "tint", 4));
+            assertArrayEquals(new int[] {-3}, readInts(program, "count", 1));
+            assertArrayEquals(new int[] {7}, readInts(program, "mask", 1));
+            assertArrayEquals(new int[] {1}, readInts(program, "lit", 1));
+            assertArrayEquals(new int[] {0, 1}, readInts(program, "sides", 2));
+            assertArrayEquals(new float[] {1f, 2f, 3f, 4f, 5f, 6f}, readFloats(program, "basis", 6));
+            assertArrayEquals(new float[] {0.25f}, readFloats(program, "weights[0]", 1));
+            assertArrayEquals(new float[] {0.5f}, readFloats(program, "weights[1]", 1));
+            assertArrayEquals(new float[] {0.75f}, readFloats(program, "weights[2]", 1));
+            assertEquals(GL11C.GL_NO_ERROR, GL11C.glGetError());
+        } finally {
+            GLSMPrograms.glUseProgram(0);
+        }
+    }
+
+    @Test
+    void relinkRestoresTheDefaults() {
+        final int program = GlTestSupport.linkKeeping(GlTestSupport.compile(GL20C.GL_VERTEX_SHADER, GlTestSupport.TRIVIAL_VS), GlTestSupport.compile(GL20C.GL_FRAGMENT_SHADER, scaledFragment("0.5")));
+        GLSMPrograms.glUseProgram(program);
+        try {
+            GLSMPrograms.glUniform1f(GLSMPrograms.glGetUniformLocation(program, "scale"), 2.0f);
+            assertArrayEquals(new float[] {2.0f}, readFloats(program, "scale", 1));
+            GLSMPrograms.glLinkProgram(program);
+            assertArrayEquals(new float[] {0.5f}, readFloats(program, "scale", 1));
+            assertEquals(GL11C.GL_NO_ERROR, GL11C.glGetError());
+        } finally {
+            GLSMPrograms.glUseProgram(0);
+        }
+    }
+
+    @Test
+    void differentDefaultsInTwoStagesFailTheLink() {
+        final int vertex = GlTestSupport.compile(GL20C.GL_VERTEX_SHADER, "#version 330 core\nuniform float scale = 1.0;\nvoid main() { gl_Position = vec4(scale); }\n");
+        final int fragment = GlTestSupport.compile(GL20C.GL_FRAGMENT_SHADER, scaledFragment("2.0"));
+        final int program = GLSMPrograms.glCreateProgram();
+        GLSMPrograms.glAttachShader(program, vertex);
+        GLSMPrograms.glAttachShader(program, fragment);
+        GLSMPrograms.glLinkProgram(program);
+        assertEquals(0, GLSMPrograms.glGetProgrami(program, GL20C.GL_LINK_STATUS));
+
+        GLSMPrograms.glShaderSource(fragment, scaledFragment("1.0"));
+        GLSMPrograms.glCompileShader(fragment);
+        GLSMPrograms.glLinkProgram(program);
+        assertEquals(1, GLSMPrograms.glGetProgrami(program, GL20C.GL_LINK_STATUS), () -> GLSMPrograms.glGetProgramInfoLog(program, 4096));
+        assertArrayEquals(new float[] {1.0f}, readFloats(program, "scale", 1));
+        assertEquals(GL11C.GL_NO_ERROR, GL11C.glGetError());
+    }
+
+    private static String scaledFragment(String scale) {
+        return "#version 330 core\nuniform float scale = " + scale + ";\nout vec4 color;\nvoid main() { color = vec4(scale); }\n";
+    }
+
+    private static float[] readFloats(int program, String name, int count) {
+        final FloatBuffer buffer = MemoryUtil.memCallocFloat(16);
+        try {
+            GLSMPrograms.glGetUniform(program, location(program, name), buffer);
+            final float[] values = new float[count];
+            buffer.get(0, values);
+            return values;
+        } finally {
+            MemoryUtil.memFree(buffer);
+        }
+    }
+
+    private static int[] readInts(int program, String name, int count) {
+        final IntBuffer buffer = MemoryUtil.memCallocInt(16);
+        try {
+            GLSMPrograms.glGetUniform(program, location(program, name), buffer);
+            final int[] values = new int[count];
+            buffer.get(0, values);
+            return values;
+        } finally {
+            MemoryUtil.memFree(buffer);
+        }
+    }
+
+    private static int location(int program, String name) {
+        final int location = GLSMPrograms.glGetUniformLocation(program, name);
+        assertNotEquals(-1, location, name);
+        return location;
     }
 
     private static void bindClearedTarget() {

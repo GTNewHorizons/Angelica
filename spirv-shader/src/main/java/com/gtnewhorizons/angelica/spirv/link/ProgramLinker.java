@@ -6,10 +6,8 @@ import com.gtnewhorizons.angelica.spirv.patch.SpirvPatcher;
 import com.gtnewhorizons.angelica.spirv.reflect.BlockReflection;
 import com.gtnewhorizons.angelica.spirv.reflect.StageReflection;
 import com.gtnewhorizons.angelica.spirv.reflect.UboMember;
-import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -73,15 +71,6 @@ public final class ProgramLinker {
         for (int i = 0; i < read.length; i++) {
             if (read[i]) ensureLocation(prog, imageNames.get(i));
         }
-    }
-
-    public static @Nullable String mergeUniformDefaultsOrConflict(Map<String, int[]> merged, Map<String, int[]> stage) {
-        for (Map.Entry<String, int[]> e : stage.entrySet()) {
-            if (e.getValue().length == 0) continue;
-            final int[] other = merged.putIfAbsent(e.getKey(), e.getValue());
-            if (other != null && !Arrays.equals(other, e.getValue())) return e.getKey();
-        }
-        return null;
     }
 
     public static void applyUboMembers(LinkedProgram prog, StageReflection refl, ShaderType type) {

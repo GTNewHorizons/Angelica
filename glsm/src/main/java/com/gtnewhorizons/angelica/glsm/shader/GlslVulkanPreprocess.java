@@ -68,7 +68,7 @@ public final class GlslVulkanPreprocess {
     private GlslVulkanPreprocess() {}
 
     private record CacheKey(String source, int glShaderType, boolean sdlGpuTarget) {}
-    public record Result(String rewrittenSource, Set<String> boolUniforms, Set<String> explicitVsInputs, Map<String, UniformBlock> uniformBlocks) {}
+    public record Result(String rewrittenSource, Set<String> boolUniforms, Map<String, int[]> uniformDefaults, Set<String> explicitVsInputs, Map<String, UniformBlock> uniformBlocks) {}
 
     public record UniformBlock(String qualifierText, @Nullable String instanceName) {}
 
@@ -123,7 +123,7 @@ public final class GlslVulkanPreprocess {
         final List<Edit> edits = new ArrayList<>();
         final Metadata meta = collectEdits(new ShaderIndex(root, source), glShaderType, debugName, sdlGpuTarget, edits);
 
-        final Result out = new Result(applyEdits(source, edits), meta.boolUniforms(), meta.explicitVsInputs(), meta.uniformBlocks());
+        final Result out = new Result(applyEdits(source, edits), meta.boolUniforms(), meta.uniformDefaults(), meta.explicitVsInputs(), meta.uniformBlocks());
         synchronized (CACHE) {
             CACHE.putAndMoveToFirst(key, out);
             while (CACHE.size() > CACHE_MAX) CACHE.removeLast();

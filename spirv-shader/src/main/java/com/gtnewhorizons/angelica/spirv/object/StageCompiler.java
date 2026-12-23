@@ -2,10 +2,10 @@ package com.gtnewhorizons.angelica.spirv.object;
 
 import com.gtnewhorizons.angelica.glsm.GlslTransformUtils;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMHooks;
-import com.gtnewhorizons.angelica.glsm.shader.GlslVulkanPreprocess;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderCacheIO;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderDiskCache;
 import com.gtnewhorizons.angelica.glsm.shader.SpirvCompiler;
+import com.gtnewhorizons.angelica.glsm.shader.UniformDefaults;
 import com.gtnewhorizons.angelica.glsm.threading.AngelicaWorkers;
 import com.gtnewhorizons.angelica.spirv.object.PendingCompile.CompiledStage;
 import com.gtnewhorizons.angelica.spirv.prewarm.PrewarmCache;
@@ -57,7 +57,7 @@ public final class StageCompiler<M> {
             shader.source = hit.transformedSource();
             shader.boolUniforms = hit.boolUniforms();
             shader.uniformDefaults = hit.uniformDefaults();
-            warnNotEvaluated(shader);
+            UniformDefaults.warnNotEvaluated(LOG, shader.id, shader.uniformDefaults);
             final SpirvCompiler.Result result = new SpirvCompiler.Result(hit.spirv(), null, null);
             shader.pending = PendingCompile.done(new CompiledStage<>(new PrewarmCache.Compiled<>(result, hit.bindingMap(), hit.reflection()), hit.transformedSource(), hit.boolUniforms(), hit.uniformDefaults()));
             return;
@@ -67,19 +67,13 @@ public final class StageCompiler<M> {
         shader.source = transformed.source();
         shader.boolUniforms = transformed.boolUniforms();
         shader.uniformDefaults = transformed.uniformDefaults();
-        warnNotEvaluated(shader);
+        UniformDefaults.warnNotEvaluated(LOG, shader.id, shader.uniformDefaults);
 
         final int type = shader.type;
         final int id = shader.id;
         final PendingCompile<M> pending = new PendingCompile<>(() -> compileStage(transformed.source(), transformed.boolUniforms(), transformed.uniformDefaults(), type, id));
         AngelicaWorkers.run(pending);
         shader.pending = pending;
-    }
-
-    private static void warnNotEvaluated(ShaderObject<?> shader) {
-        for (Map.Entry<String, int[]> e : shader.uniformDefaults.entrySet()) {
-            if (e.getValue().length == 0) LOG.warn("Shader {}: uniform '{}' starts at 0, its initializer cannot be evaluated", shader.id, GlslVulkanPreprocess.sourceName(e.getKey()));
-        }
     }
 
     private ShaderTransform.Transformed transform(PrewarmCache.SourceKey key, int id) {

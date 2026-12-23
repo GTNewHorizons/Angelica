@@ -7,6 +7,7 @@ import com.gtnewhorizons.angelica.glsm.shader.ConstantInts;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderDiskCache;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderIndex;
 import com.gtnewhorizons.angelica.glsm.shader.SpirvShaderTranslator;
+import com.gtnewhorizons.angelica.glsm.shader.SpirvShaderTranslator.Translated;
 import com.gtnewhorizons.angelica.glsm.shader.ZeroValues;
 import org.antlr.v4.runtime.tree.ParseTree;
 import org.antlr.v4.runtime.tree.TerminalNode;
@@ -105,9 +106,9 @@ public class CompatShaderTransformer {
     });
 
     private record EsCacheKey(String source, int glShaderType, boolean isFragment) {}
-    private static final Map<EsCacheKey, String> esCache = Collections.synchronizedMap(
+    private static final Map<EsCacheKey, Translated> esCache = Collections.synchronizedMap(
         new LinkedHashMap<>(CACHE_SIZE, 0.75f, true) {
-            @Override protected boolean removeEldestEntry(Map.Entry<EsCacheKey, String> eldest) {
+            @Override protected boolean removeEldestEntry(Map.Entry<EsCacheKey, Translated> eldest) {
                 return size() > CACHE_SIZE;
             }
     });
@@ -126,11 +127,11 @@ public class CompatShaderTransformer {
 
     /** Transform a mod shader for core profile; under GLES, also rewrites to ES 320. */
     public static String transform(String source, boolean isFragment) {
-        return transform(source, isFragment ? GL20.GL_FRAGMENT_SHADER : GL20.GL_VERTEX_SHADER, isFragment);
+        return transform(source, isFragment ? GL20.GL_FRAGMENT_SHADER : GL20.GL_VERTEX_SHADER, isFragment).source();
     }
 
     /** Variant carrying the exact GL shader type so the GLES re-emit dispatches to the right shaderc kind (geometry/tess/compute). */
-    public static String transform(String source, int glShaderType, boolean isFragment) {
+    public static Translated transform(String source, int glShaderType, boolean isFragment) {
         if (!source.isEmpty() && source.charAt(source.length() - 1) == '\0') {
             source = source.substring(0, source.length() - 1);
         }
@@ -138,9 +139,9 @@ public class CompatShaderTransformer {
 
         if (gles) {
             final EsCacheKey esKey = new EsCacheKey(source, glShaderType, isFragment);
-            final String esCached = esCache.get(esKey);
+            final Translated esCached = esCache.get(esKey);
             if (esCached != null) {
-                dumpShader(source, esCached, isFragment, needsTransformation(source));
+                dumpShader(source, esCached.source(), isFragment, needsTransformation(source));
                 return esCached;
             }
         }
@@ -174,18 +175,20 @@ public class CompatShaderTransformer {
         }
 
         if (gles) {
-            final String preGles = result;
+            final Translated translated;
             try {
-                result = toGLES(result, glShaderType, isFragment);
+                translated = translate(result, glShaderType);
             } catch (RuntimeException e) {
-                dumpShader(source, preGles, isFragment, needsTransform);
+                dumpShader(source, result, isFragment, needsTransform);
                 throw e;
             }
-            esCache.put(new EsCacheKey(source, glShaderType, isFragment), result);
+            esCache.put(new EsCacheKey(source, glShaderType, isFragment), translated);
+            dumpShader(source, translated.source(), isFragment, needsTransform);
+            return translated;
         }
 
         dumpShader(source, result, isFragment, needsTransform);
-        return result;
+        return new Translated(result, Map.of());
     }
 
     private static int minGlslVersion() {
@@ -773,10 +776,14 @@ public class CompatShaderTransformer {
 
     /** 330-core -> GLSL ES 320 via shaderc + SPIRV-Cross. Throws on shaderc failure. */
     public static String toGLES(String source, int glShaderType, boolean isFragment) {
+        return translate(source, glShaderType).source();
+    }
+
+    private static Translated translate(String source, int glShaderType) {
         final Matcher m = VERSION_PATTERN.matcher(source);
-        if (m.find() && "es".equalsIgnoreCase(m.group(2))) return source;
+        if (m.find() && "es".equalsIgnoreCase(m.group(2))) return new Translated(source, Map.of());
         if (glShaderType == 0) throw new IllegalArgumentException("toGLES requires a valid GL shader type");
-        final String translated = SpirvShaderTranslator.glslToGlslEs(source, glShaderType, "compat");
+        final Translated translated = SpirvShaderTranslator.glslToGlslEs(source, glShaderType, "compat");
         if (translated == null) {
             throw new IllegalStateException("SpirvShaderTranslator failed for shader kind 0x"
                 + Integer.toHexString(glShaderType) + "; see preceding shaderc error + run/client/angelica_dumps/compat/");
