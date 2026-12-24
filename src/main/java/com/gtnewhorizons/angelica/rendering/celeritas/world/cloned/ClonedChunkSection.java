@@ -45,6 +45,7 @@ public class ClonedChunkSection {
     private ExtendedBlockStorageExt data;
     private final BiomeGenBase[] biomeData = new BiomeGenBase[BIOME_DATA_LENGTH];
     private SectionLightData sectionLightData;
+    private boolean absent;
     private final Short2ObjectOpenHashMap<TileEntity> tileEntities;
 
     // Fluids stored in blocks by LiquidLogged, indexed y << 8 | z << 4 | x; null when the section holds none
@@ -78,7 +79,8 @@ public class ClonedChunkSection {
             section = getChunkSection(chunk, pos);
         }
 
-        if (section == null) {
+        this.absent = section == null;
+        if (this.absent) {
             section = EMPTY_SECTION;
         }
 
@@ -220,6 +222,10 @@ public class ClonedChunkSection {
 
     public SectionLightData getSectionLightData() {
         return this.sectionLightData;
+    }
+
+    public boolean isAbsent() {
+        return this.absent;
     }
 
     public BiomeGenBase[] getBiomeData() {

@@ -6,6 +6,8 @@ import net.minecraft.world.chunk.Chunk;
 /**
  * Provides per-block RGB light color data for the rendering pipeline. Mods that replace the lighting engine (e.g. Supernova) implement this
  * and register via {@link #register(BlockLightProvider)}.
+ * <p>
+ * A provider must call {@code World.markBlockRangeForRenderUpdate} when light changes, because that discards Angelica's copy of the section.
  *
  */
 public interface BlockLightProvider {

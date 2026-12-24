@@ -21,6 +21,7 @@ import org.embeddedt.embeddium.impl.util.position.SectionPos;
 import org.jetbrains.annotations.Nullable;
 
 import com.gtnewhorizons.angelica.api.IBlockAccessExtended;
+import com.gtnewhorizons.angelica.api.BlockLightProvider;
 import com.gtnewhorizons.angelica.api.SectionLightData;
 import com.gtnewhorizons.angelica.compat.ModStatus;
 import com.gtnewhorizons.angelica.compat.cubicchunks.CubicChunksAPI;
@@ -417,7 +418,17 @@ public class WorldSlice implements IBlockAccessExtended, FLBlockAccess, LiquidLo
         final int relY = y - this.baseY;
         final int relZ = z - this.baseZ;
 
-        final NibbleArray lightArray = this.lightArrays[getLocalSectionIndex(relX >> 4, relY >> 4, relZ >> 4)][type.ordinal()];
+        final int section = getLocalSectionIndex(relX >> 4, relY >> 4, relZ >> 4);
+        final SectionLightData data = this.sectionLightData[section];
+        if (data != null && this.sections[section].isAbsent()) {
+            final int rgb = type == EnumSkyBlock.Block ? data.getRGB(relX & 15, relY & 15, relZ & 15)
+                : this.world.provider.hasNoSky ? -1 : data.getSkyRGB(relX & 15, relY & 15, relZ & 15);
+            if (rgb != -1) {
+                return Math.max(BlockLightProvider.unpackR(rgb), Math.max(BlockLightProvider.unpackG(rgb), BlockLightProvider.unpackB(rgb)));
+            }
+        }
+
+        final NibbleArray lightArray = this.lightArrays[section][type.ordinal()];
         if (lightArray == null) {
             return this.defaultLightValues[type.ordinal()];
         }
