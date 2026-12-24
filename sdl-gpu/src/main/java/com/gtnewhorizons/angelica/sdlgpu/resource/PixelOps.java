@@ -112,7 +112,7 @@ public final class PixelOps {
     }
 
     private static int unpackRowStride(int width, int pixelBytes, ContextState.PixelStoreState ps) {
-        return PixelCodec.alignedRowStride(ps.unpackRowLength > 0 ? ps.unpackRowLength : width, pixelBytes, ps.unpackAlignment);
+        return (int) PixelCodec.alignedRowStride(ps.unpackRowLength > 0 ? ps.unpackRowLength : width, pixelBytes, ps.unpackAlignment);
     }
 
     public static int unpackedBytes(int width, int height, int format, int type, ContextState.PixelStoreState ps) {

@@ -146,6 +146,12 @@ class LogicOpLoweringTest {
     }
 
     @Test
+    void aNamedConstantInTheSourceIsALocation() {
+        final String out = lower("#version 330 core\nconst int AT = 1;\nlayout(location = AT + 1) out vec4 a;\nvoid main() { a = vec4(1.0); }\n", key(XOR, 2, LogicOpFormats.classOf(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM)));
+        assertEquals(List.of("angelica_LogicOpDst2"), compileAndReflectSamplers(out));
+    }
+
+    @Test
     void mesaOpMatchesTruthTable() {
         final IntBinaryOperator[] gl = {
             (s, d) -> 0,

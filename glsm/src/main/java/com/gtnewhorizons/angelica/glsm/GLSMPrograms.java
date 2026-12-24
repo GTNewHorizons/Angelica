@@ -7,6 +7,7 @@ import com.gtnewhorizons.angelica.glsm.ffp.Instancing;
 import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
 import com.gtnewhorizons.angelica.glsm.ffp.ShaderManager;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMHooks;
+import com.gtnewhorizons.angelica.glsm.recording.CommandRecorder;
 import com.gtnewhorizons.angelica.glsm.shader.ProgramBinaryCache;
 import com.gtnewhorizons.angelica.glsm.shader.SpirvShaderTranslator;
 import com.gtnewhorizons.angelica.glsm.shader.UniformDefaults;
@@ -364,6 +365,15 @@ public final class GLSMPrograms {
         requireContext("glCreateProgram");
         final int program = RENDER_BACKEND.createProgram();
         programsPendingDeletion.remove(program);
+        // The driver refused a bind of this name if the cache holds it already; without the unbind the next bind is skipped.
+        if (program != 0 && ctx().activeProgram == program) {
+            final CommandRecorder paused = DisplayListManager.pauseRecording();
+            try {
+                glUseProgram(0);
+            } finally {
+                if (paused != null) DisplayListManager.resumeRecording(paused);
+            }
+        }
         if (program != 0) setUnlinked(program, true);
         programLifetimeGeneration++;
         return program;

@@ -44,5 +44,7 @@ class TextureSamplerStateTest {
         final TextureSamplerState ss = new TextureSamplerState();
         assertFalse(ss.seti(GL12.GL_TEXTURE_MAX_LEVEL, 3));
         assertEquals(3, ss.maxLevel);
+        assertFalse(ss.setf(GL12.GL_TEXTURE_MAX_LEVEL, 1.5f));
+        assertEquals(2, ss.maxLevel);
     }
 }

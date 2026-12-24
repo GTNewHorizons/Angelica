@@ -382,7 +382,7 @@ public final class GLSMDepthStencilAlpha {
         }
         final int clampedMask = mask & glCtx.stencilBitMask;
         final boolean caching = isCachingEnabled();
-        if (!caching || glCtx.stencilState.getFuncFront() != func || glCtx.stencilState.getRefFront() != ref || glCtx.stencilState.getValueMaskFront() != clampedMask) {
+        if (!caching || stencilFuncDiffers(glCtx.stencilState, GL11.GL_FRONT_AND_BACK, func, ref, clampedMask)) {
             if (!isCompareFunc(func)) {
                 recordError(GL11.GL_INVALID_ENUM);
                 return;
@@ -406,7 +406,7 @@ public final class GLSMDepthStencilAlpha {
         }
         final int clampedMask = mask & glCtx.stencilBitMask;
         final boolean caching = isCachingEnabled();
-        if (!caching || glCtx.stencilState.getWriteMaskFront() != clampedMask) {
+        if (!caching || stencilMaskDiffers(glCtx.stencilState, GL11.GL_FRONT_AND_BACK, clampedMask)) {
             beforeUncapturedStateChange();
             mod(glCtx.stencilState).setWriteMask(clampedMask);
             glCtx.generations[GEN_STENCIL]++;
@@ -425,7 +425,7 @@ public final class GLSMDepthStencilAlpha {
             }
         }
         final boolean caching = isCachingEnabled();
-        if (!caching || glCtx.stencilState.getFailOpFront() != fail || glCtx.stencilState.getZFailOpFront() != zfail || glCtx.stencilState.getZPassOpFront() != zpass) {
+        if (!caching || stencilOpDiffers(glCtx.stencilState, GL11.GL_FRONT_AND_BACK, fail, zfail, zpass)) {
             if (!areStencilOps(fail, zfail, zpass)) {
                 recordError(GL11.GL_INVALID_ENUM);
                 return;

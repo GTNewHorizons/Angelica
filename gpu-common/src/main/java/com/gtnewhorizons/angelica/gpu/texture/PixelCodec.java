@@ -68,7 +68,7 @@ public final class PixelCodec {
         return glFormat == GL30.GL_DEPTH_STENCIL;
     }
 
-    public static int rowStride(int format, int type, int width, PackState ps) {
+    public static long rowStride(int format, int type, int width, PackState ps) {
         return alignedRowStride(ps.rowLength > 0 ? ps.rowLength : width, GLTypes.pixelBytes(format, type), ps.alignment);
     }
 
@@ -177,7 +177,7 @@ public final class PixelCodec {
 
         final int texelBytes = srcLayout.texelBytes();
         final int pixelBytes = GLTypes.pixelBytes(format, type);
-        final int stride = rowStride(format, type, width, ps);
+        final long stride = rowStride(format, type, width, ps);
         final long base = dst + (long) ps.skipRows * stride + (long) ps.skipPixels * pixelBytes;
         final int rowBytes = width * pixelBytes;
         final int swapSize = ps.swapBytes ? swapUnit(type) : 0;
@@ -356,7 +356,7 @@ public final class PixelCodec {
         validate(GL11.GL_DEPTH_COMPONENT, type);
         if (width <= 0 || height <= 0) return;
         final int size = GLTypes.sizeBytes(type);
-        final int stride = rowStride(GL11.GL_DEPTH_COMPONENT, type, width, ps);
+        final long stride = rowStride(GL11.GL_DEPTH_COMPONENT, type, width, ps);
         final long base = dst + (long) ps.skipRows * stride + (long) ps.skipPixels * size;
         for (int j = 0; j < height; j++) {
             final long s = srcR32f + (long) srcRow(j, height, flipRows) * srcRowBytes;
@@ -372,7 +372,7 @@ public final class PixelCodec {
         validate(GL11.GL_STENCIL_INDEX, type);
         if (width <= 0 || height <= 0) return;
         final int size = GLTypes.sizeBytes(type);
-        final int stride = rowStride(GL11.GL_STENCIL_INDEX, type, width, ps);
+        final long stride = rowStride(GL11.GL_STENCIL_INDEX, type, width, ps);
         final long base = dst + (long) ps.skipRows * stride + (long) ps.skipPixels * size;
         for (int j = 0; j < height; j++) {
             final long s = srcR8 + (long) srcRow(j, height, flipRows) * srcRowBytes;
@@ -388,7 +388,7 @@ public final class PixelCodec {
         validate(GL30.GL_DEPTH_STENCIL, type);
         if (width <= 0 || height <= 0) return;
         final int size = GLTypes.packedTexelBytes(type);
-        final int stride = rowStride(GL30.GL_DEPTH_STENCIL, type, width, ps);
+        final long stride = rowStride(GL30.GL_DEPTH_STENCIL, type, width, ps);
         final long base = dst + (long) ps.skipRows * stride + (long) ps.skipPixels * size;
         final boolean float32 = type == GL30.GL_FLOAT_32_UNSIGNED_INT_24_8_REV;
         for (int j = 0; j < height; j++) {
@@ -911,8 +911,8 @@ public final class PixelCodec {
         }
     }
 
-    public static int alignedRowStride(int rowPixels, int pixelBytes, int alignment) {
-        final int unaligned = rowPixels * pixelBytes;
+    public static long alignedRowStride(int rowPixels, int pixelBytes, int alignment) {
+        final long unaligned = (long) rowPixels * pixelBytes;
         final int align = Math.max(1, alignment);
         return ((unaligned + align - 1) / align) * align;
     }

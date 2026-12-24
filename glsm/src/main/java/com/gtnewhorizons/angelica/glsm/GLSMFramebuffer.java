@@ -329,6 +329,7 @@ public final class GLSMFramebuffer {
             }
         }
         if (ctx().rasterizerDiscard.isEnabled() || FeedbackManager.getRenderMode() != GL11.GL_RENDER) {
+            if ((mask & ~(GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT | GL11.GL_STENCIL_BUFFER_BIT)) != 0) recordError(GL11.GL_INVALID_VALUE);
             return;
         }
         if (firstClearPending && Thread.currentThread() == MainThread && getDrawFramebuffer() == 0) {
@@ -514,11 +515,14 @@ public final class GLSMFramebuffer {
         if (glCtx.readFramebuffer == framebuffer) glCtx.readFramebuffer = 0;
         if (framebuffer != 0) glCtx.framebufferStates.remove(framebuffer);
         syncBoundFramebufferStates(glCtx, true, true);
-        final int[] slots = glCtx.framebufferTextures.remove(framebuffer);
-        if (slots != null) {
-            for (int slot = 0; slot < slots.length; slot++) GLSMTextureLifetime.setFramebufferSlot(slots, slot, 0);
-        }
+        releaseAttachedTextures(glCtx, framebuffer);
         RENDER_BACKEND.deleteFramebuffers(framebuffer);
+    }
+
+    private static void releaseAttachedTextures(GLContextState glCtx, int framebuffer) {
+        final int[] slots = glCtx.framebufferTextures.remove(framebuffer);
+        if (slots == null) return;
+        for (int slot = 0; slot < slots.length; slot++) GLSMTextureLifetime.setFramebufferSlot(slots, slot, 0);
     }
 
     public static void glDeleteFramebuffers(IntBuffer framebuffers) {
@@ -531,7 +535,17 @@ public final class GLSMFramebuffer {
 
     public static int glGenFramebuffers() {
         requireContext("glGenFramebuffers");
-        return RENDER_BACKEND.genFramebuffers();
+        return resetReissuedFramebuffer(RENDER_BACKEND.genFramebuffers());
+    }
+
+    /** The driver refused the bind of a name the cache holds before it is issued; without the unbind the next bind is skipped. */
+    public static int resetReissuedFramebuffer(int framebuffer) {
+        final GLContextState glCtx = ctx();
+        if (glCtx.drawFramebuffer == framebuffer) glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, 0);
+        if (glCtx.readFramebuffer == framebuffer) glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, 0);
+        glCtx.framebufferStates.remove(framebuffer);
+        releaseAttachedTextures(glCtx, framebuffer);
+        return framebuffer;
     }
 
     public static int glCheckFramebufferStatus(int target) {

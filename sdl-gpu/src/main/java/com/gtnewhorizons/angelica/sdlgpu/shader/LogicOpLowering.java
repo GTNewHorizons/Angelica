@@ -1,8 +1,10 @@
 package com.gtnewhorizons.angelica.sdlgpu.shader;
 
 import com.gtnewhorizons.angelica.glsm.GlslTransformUtils;
+import com.gtnewhorizons.angelica.glsm.shader.ConstantInts;
 import com.gtnewhorizons.angelica.glsm.shader.GlslVulkanPreprocess.Edit;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderIndex;
+import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.Token;
 import org.embeddedt.embeddium.impl.render.shader.ShaderLoader;
 import org.taumc.glsl.grammar.GLSLParser;
@@ -26,6 +28,7 @@ public final class LogicOpLowering {
 
     public static String lower(String preprocessedFragmentSource, long key, int program) {
         final GLSLParser.Translation_unitContext root = GlslTransformUtils.parseFullQuiet(preprocessedFragmentSource);
+        final ConstantInts constants = new ConstantInts(new ShaderIndex(root, preprocessedFragmentSource));
         final List<Edit> edits = new ArrayList<>();
         final List<Output> outputs = new ArrayList<>();
         boolean renamed = false;
@@ -42,7 +45,7 @@ public final class LogicOpLowering {
                 renameMain(decl.function_prototype(), edits);
                 continue;
             }
-            collectOutputs(decl, outputs, program);
+            collectOutputs(decl, outputs, constants, program);
         }
         if (!renamed) throw new IllegalStateException("glLogicOp lowering: program " + program + " fragment shader has no main()");
 
@@ -85,7 +88,7 @@ public final class LogicOpLowering {
         return true;
     }
 
-    private static void collectOutputs(GLSLParser.DeclarationContext decl, List<Output> outputs, int program) {
+    private static void collectOutputs(GLSLParser.DeclarationContext decl, List<Output> outputs, ConstantInts constants, int program) {
         final GLSLParser.Init_declarator_listContext idl = decl.init_declarator_list();
         if (idl == null) return;
         final GLSLParser.Single_declarationContext single = idl.single_declaration();
@@ -103,19 +106,19 @@ public final class LogicOpLowering {
             for (GLSLParser.Layout_qualifier_idContext id : lq.layout_qualifier_id_list().layout_qualifier_id()) {
                 if (id.IDENTIFIER() == null || id.constant_expression() == null) continue;
                 final String qname = id.IDENTIFIER().getText();
-                if ("location".equals(qname)) location = parseInt(id.constant_expression().getText(), program);
-                else if ("index".equals(qname)) index = parseInt(id.constant_expression().getText(), program);
+                if ("location".equals(qname)) location = constant(id.constant_expression(), constants, program);
+                else if ("index".equals(qname)) index = constant(id.constant_expression(), constants, program);
             }
         }
         if (!isOut || index != 0) return;
 
         final GLSLParser.Type_specifierContext ts = fst.type_specifier();
         final int vecSize = floatVecSize(ts.type_specifier_nonarray().getText());
-        final int typeArrayLen = ts.array_specifier() != null ? arrayLen(ts.array_specifier(), program) : 0;
+        final int typeArrayLen = ts.array_specifier() != null ? arrayLen(ts.array_specifier(), constants, program) : 0;
 
         int nextLocation = location;
         for (GLSLParser.Typeless_declarationContext td : ShaderIndex.declarators(idl)) {
-            final int len = td.array_specifier() != null ? arrayLen(td.array_specifier(), program) : typeArrayLen;
+            final int len = td.array_specifier() != null ? arrayLen(td.array_specifier(), constants, program) : typeArrayLen;
             outputs.add(new Output(td.IDENTIFIER().getText(), nextLocation, len, vecSize));
             if (nextLocation >= 0) nextLocation += Math.max(len, 1);
         }
@@ -140,21 +143,20 @@ public final class LogicOpLowering {
         }
     }
 
-    private static int arrayLen(GLSLParser.Array_specifierContext spec, int program) {
+    private static int arrayLen(GLSLParser.Array_specifierContext spec, ConstantInts constants, int program) {
         final List<GLSLParser.DimensionContext> dims = spec.dimension();
         if (dims.size() != 1 || dims.get(0).constant_expression() == null) {
             throw new IllegalStateException("glLogicOp lowering: program " + program + " has an unsized or multidimensional fragment output array");
         }
-        return parseInt(dims.get(0).constant_expression().getText(), program);
+        return constant(dims.get(0).constant_expression(), constants, program);
     }
 
-    private static int parseInt(String text, int program) {
-        final String t = text.endsWith("u") || text.endsWith("U") ? text.substring(0, text.length() - 1) : text;
-        try {
-            return Integer.decode(t);
-        } catch (NumberFormatException e) {
-            throw new IllegalStateException("glLogicOp lowering: program " + program + " uses non-literal constant '" + text + "' in a fragment output declaration");
+    private static int constant(ParserRuleContext expression, ConstantInts constants, int program) {
+        final Integer value = constants.value(expression);
+        if (value == null) {
+            throw new IllegalStateException("glLogicOp lowering: program " + program + " uses '" + expression.getText() + "' in a fragment output declaration; use a constant integer expression");
         }
+        return value;
     }
 
     private static int floatVecSize(String type) {

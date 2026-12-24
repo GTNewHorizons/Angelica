@@ -29,6 +29,7 @@ import java.nio.charset.CharsetDecoder;
 
 import static com.gtnewhorizons.angelica.glsm.GLContextState.GEN_RASTER;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.LOGGER;
+import static com.gtnewhorizons.angelica.glsm.GLStateManager.MainThread;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.acquireDrawLock;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.beforeUncapturedStateChange;
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.ctx;
@@ -910,6 +911,7 @@ public final class GLSMDraws {
 
     public static void glPushDebugGroup(int source, int id, CharSequence message) {
         rejectExitCapture();
+        if (Thread.currentThread() != MainThread && !RENDER_BACKEND.hasContextOnThread()) return;
         final GLContextState glCtx = ctx();
         if (!validDebugGroupPush(glCtx, source, utf8Length(message))) return;
         glCtx.debugGroupDepth++;
@@ -918,6 +920,7 @@ public final class GLSMDraws {
 
     public static void glPushDebugGroup(int source, int id, ByteBuffer message) {
         rejectExitCapture();
+        if (Thread.currentThread() != MainThread && !RENDER_BACKEND.hasContextOnThread()) return;
         final GLContextState glCtx = ctx();
         if (!validDebugGroupPush(glCtx, source, message.remaining())) return;
         CharBuffer chars = glCtx.debugMessageChars;
@@ -934,6 +937,7 @@ public final class GLSMDraws {
 
     public static void glPopDebugGroup() {
         rejectExitCapture();
+        if (Thread.currentThread() != MainThread && !RENDER_BACKEND.hasContextOnThread()) return;
         final GLContextState glCtx = ctx();
         if (glCtx.debugGroupDepth == 0) {
             recordError(GL11.GL_STACK_UNDERFLOW);

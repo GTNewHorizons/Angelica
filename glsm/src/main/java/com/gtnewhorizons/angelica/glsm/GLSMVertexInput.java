@@ -780,7 +780,12 @@ public final class GLSMVertexInput {
 
     public static int glGenVertexArrays() {
         requireContext("glGenVertexArrays");
-        return RENDER_BACKEND.genVertexArrays();
+        final int array = RENDER_BACKEND.genVertexArrays();
+        final GLContextState glCtx = ctx();
+        // The driver refused a bind of this name if the cache holds it already; without the unbind the next bind is skipped.
+        if (glCtx.boundVAO == array) bindVertexArrayInternal(glCtx, glCtx.defaultVAO);
+        glCtx.vaos.onDeleteVertexArray(array);
+        return array;
     }
 
     public static boolean glIsVertexArray(int array) {

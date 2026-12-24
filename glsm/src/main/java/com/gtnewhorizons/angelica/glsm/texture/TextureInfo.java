@@ -39,8 +39,8 @@ public class TextureInfo {
     @Setter protected int wrapT = UNSET_INT;
     @Setter protected int maxLevel = UNSET_INT;
     @Getter @Setter protected int baseLevel = 0;
-    @Getter @Setter protected int minLod = -1000;
-    @Getter @Setter protected int maxLod = 1000;
+    @Getter @Setter protected float minLod = -1000.0f;
+    @Getter @Setter protected float maxLod = 1000.0f;
     @Getter @Setter protected float lodBias = 0.0f;
 
     @Setter protected float maxAnisotropy = UNSET_FLOAT;
