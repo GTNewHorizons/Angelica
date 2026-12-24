@@ -67,6 +67,13 @@ class PixelCodecTest {
     }
 
     @Test
+    void imageSizePastTwoGigabytesIsNotNegative() {
+        final PackState wide = ps(4);
+        wide.rowLength = 1 << 29;
+        assertEquals((1L << 31) + 4L, PixelCodec.imageSize(GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, 1, 2, wide));
+    }
+
+    @Test
     void imageSizeHonorsRowLengthAndSkips() {
         final PackState rl = ps(1);
         rl.rowLength = 5;

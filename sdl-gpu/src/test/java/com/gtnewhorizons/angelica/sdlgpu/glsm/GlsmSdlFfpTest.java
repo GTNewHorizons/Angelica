@@ -26,6 +26,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
+import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL32;
 
@@ -222,6 +223,39 @@ class GlsmSdlFfpTest {
             GLSMPrograms.glUseProgram(0);
             GLSMPrograms.glDeleteProgram(program);
             GLSMDepthStencilAlpha.glDepthFunc(GL11.GL_LESS);
+            GLSMEnable.glDisable(GL11.GL_DEPTH_TEST);
+            GLSMFramebuffer.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
+            GLSMFramebuffer.glDeleteFramebuffers(fbo);
+            GLSMTextures.glDeleteTextures(color);
+            GLSMTextures.glDeleteTextures(depth);
+        }
+    }
+
+    @Test
+    void onePolygonOffsetUnitIsTwoDepthSteps() {
+        final int color = GlsmSdlHeadlessRig.newNearestTexture();
+        GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, SIZE, SIZE, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (ByteBuffer) null);
+        final int depth = GlsmSdlHeadlessRig.newNearestTexture();
+        GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL14.GL_DEPTH_COMPONENT24, SIZE, SIZE, 0, GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, (ByteBuffer) null);
+        final int fbo = GlsmSdlHeadlessRig.fboWithColor(color, 0);
+        GLSMFramebuffer.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_DEPTH_ATTACHMENT, GL11.GL_TEXTURE_2D, depth, 0);
+        try {
+            GLSMDepthStencilAlpha.glDepthMask(true);
+            GLSMDepthStencilAlpha.glDepthFunc(GL11.GL_LESS);
+            GLSMDepthStencilAlpha.glClearDepth(1.0);
+            GlsmSdlHeadlessRig.clearTo(0.0f, 0.0f, 0.0f, 1.0f);
+            GLSMEnable.glEnable(GL11.GL_DEPTH_TEST);
+            GLSMEnable.glEnable(GL11.GL_POLYGON_OFFSET_FILL);
+            GLSMRasterizer.glPolygonOffset(0.0f, 8.0f);
+            GLSMMatrices.glTranslatef(0.0f, 0.0f, 0.5f);
+            GlsmSdlHeadlessRig.solidQuad(1.0f, 1.0f, 1.0f);
+            final FloatBuffer texel = BufferUtils.createFloatBuffer(1);
+            GLSMFramebuffer.glReadPixels(SIZE / 2, SIZE / 2, 1, 1, GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, texel);
+            assertEquals(16.0f, (texel.get(0) - 0.75f) / Math.ulp(0.75f), 2.0f);
+        } finally {
+            GLSMMatrices.glLoadIdentity();
+            GLSMRasterizer.glPolygonOffset(0.0f, 0.0f);
+            GLSMEnable.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
             GLSMEnable.glDisable(GL11.GL_DEPTH_TEST);
             GLSMFramebuffer.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
             GLSMFramebuffer.glDeleteFramebuffers(fbo);

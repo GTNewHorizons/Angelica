@@ -126,6 +126,8 @@ public class GLSM_ErrorLatch_GLTest {
             new Producer("glEnableVertexAttribArray past the attrib limit", GL11.GL_INVALID_VALUE, GLSM_ErrorLatch_GLTest::bindScratchVao, () -> GLSMVertexInput.glEnableVertexAttribArray(GLSMVertexInput.maxVertexAttribs), GLSM_ErrorLatch_GLTest::probedAttribFormat, GLSM_ErrorLatch_GLTest::deleteScratchVao),
             new Producer("glDisableVertexAttribArray past the attrib limit", GL11.GL_INVALID_VALUE, GLSM_ErrorLatch_GLTest::bindScratchVao, () -> GLSMVertexInput.glDisableVertexAttribArray(GLSMVertexInput.maxVertexAttribs), GLSM_ErrorLatch_GLTest::probedAttribFormat, GLSM_ErrorLatch_GLTest::deleteScratchVao),
             new Producer("deferred-delete rescue with another target", GL11.GL_INVALID_OPERATION, GLSM_ErrorLatch_GLTest::deferDeleteScratch2D, () -> GLSMTextures.glBindTexture(GL12.GL_TEXTURE_3D, scratchName), GLSM_ErrorLatch_GLTest::activeUnitBinding, GLSMTextureLifetime::flushDeferredTextureDeletes),
+            new Producer("glBindBuffer unknown target", GL11.GL_INVALID_ENUM, NOTHING, () -> GLSMBuffers.glBindBuffer(BAD, 1), () -> GLStateManager.ctx().boundOtherBuffers.get(BAD), NOTHING),
+            new Producer("glClear of an unknown buffer under rasterizer discard", GL11.GL_INVALID_VALUE, () -> GLSMEnable.glEnable(GL30.GL_RASTERIZER_DISCARD), () -> GLSMFramebuffer.glClear(GL11.GL_COLOR_BUFFER_BIT | GL11.GL_ACCUM_BUFFER_BIT), NO_PROBE, () -> GLSMEnable.glDisable(GL30.GL_RASTERIZER_DISCARD)),
             new Producer("glEndList outside a list", GL11.GL_INVALID_OPERATION, NOTHING, GLSMDraws::glEndList, NO_PROBE, NOTHING),
             new Producer("nested glBegin is ignored", GL11.GL_INVALID_OPERATION, GLSM_ErrorLatch_GLTest::beginTriangle, GLSM_ErrorLatch_GLTest::nestedBeginIgnored, NO_PROBE, GLSM_ErrorLatch_GLTest::endIfInsideBegin),
             new Producer("glEnd outside glBegin", GL11.GL_INVALID_OPERATION, NOTHING, GLSMDraws::glEnd, NO_PROBE, NOTHING),
@@ -323,6 +325,28 @@ public class GLSM_ErrorLatch_GLTest {
         rows.add(stencilMaskFace("back", GL11.GL_BACK, values(0x0F, 0xF0)));
         rows.add(stencilMaskFace("both faces", GL11.GL_FRONT_AND_BACK, values(0xF0, 0xF0)));
 
+        rows.add(restored("glStencilFunc over a different back face", () -> {
+            priorStencilFunc();
+            GLSMDepthStencilAlpha.glStencilFuncSeparate(GL11.GL_BACK, GL11.GL_NEVER, 2, 0x0F);
+        }, GLSM_ErrorLatch_GLTest::priorStencilFunc, GLSM_ErrorLatch_GLTest::stencilFuncs, () -> values(GL11.GL_GREATER, 1, GL11.GL_GREATER, 1)));
+        rows.add(restored("glStencilOp over a different back face", () -> {
+            GLSMDepthStencilAlpha.glStencilOp(GL11.GL_REPLACE, GL11.GL_REPLACE, GL11.GL_REPLACE);
+            GLSMDepthStencilAlpha.glStencilOpSeparate(GL11.GL_BACK, GL11.GL_KEEP, GL11.GL_ZERO, GL11.GL_INCR);
+        }, () -> GLSMDepthStencilAlpha.glStencilOp(GL11.GL_REPLACE, GL11.GL_REPLACE, GL11.GL_REPLACE), GLSM_ErrorLatch_GLTest::stencilOps,
+            () -> values(GL11.GL_REPLACE, GL11.GL_REPLACE, GL11.GL_REPLACE, GL11.GL_REPLACE, GL11.GL_REPLACE, GL11.GL_REPLACE)));
+        rows.add(restored("glStencilMask over a different back face", () -> {
+            GLSMDepthStencilAlpha.glStencilMask(0x0F);
+            GLSMDepthStencilAlpha.glStencilMaskSeparate(GL11.GL_BACK, 0xF0);
+        }, () -> GLSMDepthStencilAlpha.glStencilMask(0x0F), GLSM_ErrorLatch_GLTest::stencilMasks, () -> values(0x0F, 0x0F)));
+
+        rows.add(floatThenInitial("GL_TEXTURE_MIN_LOD", GL12.GL_TEXTURE_MIN_LOD, -1000));
+        rows.add(floatThenInitial("GL_TEXTURE_MAX_LOD", GL12.GL_TEXTURE_MAX_LOD, 1000));
+        rows.add(floatThenInitial("GL_TEXTURE_BASE_LEVEL", GL12.GL_TEXTURE_BASE_LEVEL, 0));
+        rows.add(floatThenInitial("GL_TEXTURE_MAX_LEVEL", GL12.GL_TEXTURE_MAX_LEVEL, 1000));
+        rows.add(new Accepted("glTexParameterf GL_TEXTURE_MAX_LOD fraction", GLSM_ErrorLatch_GLTest::bindScratchTexture, () -> GLSMTextures.glTexParameterf(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_MAX_LOD, 2.5f),
+            () -> values(GLSMTextures.glGetTexParameteri(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_MAX_LOD), GLSMTextures.glGetTexParameterf(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_MAX_LOD)),
+            () -> values(3, 2.5f), GLSM_ErrorLatch_GLTest::deleteBoundScratchTexture));
+
         for (int op : new int[] {GL11.GL_CLEAR, GL11.GL_SET}) {
             rows.add(restored("glLogicOp 0x" + Integer.toHexString(op), () -> GLSMBlend.glLogicOp(GL11.GL_XOR), () -> GLSMBlend.glLogicOp(op),
                 () -> GLSMQueries.glGetInteger(GL11.GL_LOGIC_OP_MODE), () -> op));
@@ -462,6 +486,16 @@ public class GLSM_ErrorLatch_GLTest {
             GLSMTextures.glTexParameteri(GL11.GL_TEXTURE_2D, pname, prior);
         }, () -> GLSMTextures.glTexParameteri(GL11.GL_TEXTURE_2D, pname, value),
             () -> GLSMTextures.glGetTexParameteri(GL11.GL_TEXTURE_2D, pname), () -> value, GLSM_ErrorLatch_GLTest::deleteBoundScratchTexture);
+    }
+
+    private static Accepted floatThenInitial(String label, int pname, int initial) {
+        return new Accepted("glTexParameteri " + label + " after glTexParameterf", () -> {
+            bindScratchTexture();
+            GLSMTextures.glTexParameteri(GL11.GL_TEXTURE_2D, pname, initial);
+            GLSMTextures.glTexParameterf(GL11.GL_TEXTURE_2D, pname, 3.0f);
+            assertEquals(3, GLSMTextures.glGetTexParameteri(GL11.GL_TEXTURE_2D, pname), label);
+        }, () -> GLSMTextures.glTexParameteri(GL11.GL_TEXTURE_2D, pname, initial),
+            () -> GL11.glGetTexParameteri(GL11.GL_TEXTURE_2D, pname), () -> initial, GLSM_ErrorLatch_GLTest::deleteBoundScratchTexture);
     }
 
     private static Accepted swizzleVectorStored(String label, Runnable call) {

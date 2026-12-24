@@ -4,6 +4,7 @@ import com.gtnewhorizon.gtnhlib.bytebuf.MemoryUtilities;
 import com.gtnewhorizons.angelica.glsm.ffp.FfpExtendedAttribs;
 import it.unimi.dsi.fastutil.ints.Int2IntMap;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
+import org.lwjgl.opengl.AMDPinnedMemory;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL21;
@@ -12,6 +13,7 @@ import org.lwjgl.opengl.GL31;
 import org.lwjgl.opengl.GL40;
 import org.lwjgl.opengl.GL42;
 import org.lwjgl.opengl.GL43;
+import org.lwjgl.opengl.GL44;
 import java.nio.ByteBuffer;
 import java.nio.DoubleBuffer;
 import java.nio.FloatBuffer;
@@ -147,12 +149,26 @@ public final class GLSMBuffers {
         RENDER_BACKEND.bindBuffer(target, buffer);
     }
 
+    private static boolean isBufferTarget(int target) {
+        return switch (target) {
+            case GL15.GL_ARRAY_BUFFER, GL15.GL_ELEMENT_ARRAY_BUFFER, GL21.GL_PIXEL_PACK_BUFFER, GL21.GL_PIXEL_UNPACK_BUFFER, GL30.GL_TRANSFORM_FEEDBACK_BUFFER,
+                 GL31.GL_COPY_READ_BUFFER, GL31.GL_COPY_WRITE_BUFFER, GL31.GL_TEXTURE_BUFFER, GL31.GL_UNIFORM_BUFFER, GL40.GL_DRAW_INDIRECT_BUFFER,
+                 GL42.GL_ATOMIC_COUNTER_BUFFER, GL43.GL_DISPATCH_INDIRECT_BUFFER, GL43.GL_SHADER_STORAGE_BUFFER, GL44.GL_QUERY_BUFFER, GLSMQueries.GL_PARAMETER_BUFFER,
+                 AMDPinnedMemory.GL_EXTERNAL_VIRTUAL_MEMORY_BUFFER_AMD -> true;
+            default -> false;
+        };
+    }
+
     public static void glBindBuffer(int target, int buffer) {
         rejectExitCapture();
+        if (!isBufferTarget(target)) {
+            recordError(GL11.GL_INVALID_ENUM);
+            return;
+        }
         final boolean locked = acquireDrawLock();
         try {
-            trackBufferBinding(ctx(), target, buffer);
             RENDER_BACKEND.bindBuffer(target, buffer);
+            trackBufferBinding(ctx(), target, buffer);
         } finally {
             if (locked) releaseDrawLock();
         }
@@ -752,10 +768,10 @@ public final class GLSMBuffers {
         final boolean locked = acquireDrawLock();
         try {
             final GLContextState glCtx = ctx();
+            RENDER_BACKEND.bindBufferBase(target, index, buffer);
             trackBufferBinding(glCtx, target, buffer);
             trackIndexedBufferBinding(glCtx, target, index, buffer, 0L, 0L);
             ProvokingVertexEmulation.onIndexedBind(target, buffer);
-            RENDER_BACKEND.bindBufferBase(target, index, buffer);
         } finally {
             if (locked) releaseDrawLock();
         }
@@ -780,10 +796,10 @@ public final class GLSMBuffers {
         final boolean locked = acquireDrawLock();
         try {
             final GLContextState glCtx = ctx();
+            RENDER_BACKEND.bindBufferRange(target, index, buffer, offset, size);
             trackBufferBinding(glCtx, target, buffer);
             trackIndexedBufferBinding(glCtx, target, index, buffer, offset, size);
             ProvokingVertexEmulation.onIndexedBind(target, buffer);
-            RENDER_BACKEND.bindBufferRange(target, index, buffer, offset, size);
         } finally {
             if (locked) releaseDrawLock();
         }

@@ -886,6 +886,17 @@ public final class GLSMTextures {
             case GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_TEXTURE_WRAP_S, GL11.GL_TEXTURE_WRAP_T -> {
                 return updateTexParameteriCache(info, pname, (int) param);
             }
+            case GL12.GL_TEXTURE_BASE_LEVEL, GL12.GL_TEXTURE_MAX_LEVEL -> {
+                return updateTexParameteriCache(info, pname, LegacyQueries.lround(param));
+            }
+            case GL12.GL_TEXTURE_MIN_LOD -> {
+                if (info.getMinLod() == param && isCachingEnabled()) return false;
+                info.setMinLod(param);
+            }
+            case GL12.GL_TEXTURE_MAX_LOD -> {
+                if (info.getMaxLod() == param && isCachingEnabled()) return false;
+                info.setMaxLod(param);
+            }
             case EXTTextureFilterAnisotropic.GL_TEXTURE_MAX_ANISOTROPY_EXT -> {
                 if (info.getMaxAnisotropy() == param && isCachingEnabled()) return false;
                 info.setMaxAnisotropy(param);
@@ -941,8 +952,8 @@ public final class GLSMTextures {
             case GL11.GL_TEXTURE_WRAP_T -> info.getWrapT();
             case GL12.GL_TEXTURE_BASE_LEVEL -> info.getBaseLevel();
             case GL12.GL_TEXTURE_MAX_LEVEL -> info.getMaxLevel();
-            case GL12.GL_TEXTURE_MIN_LOD -> info.getMinLod();
-            case GL12.GL_TEXTURE_MAX_LOD -> info.getMaxLod();
+            case GL12.GL_TEXTURE_MIN_LOD -> LegacyQueries.lround(info.getMinLod());
+            case GL12.GL_TEXTURE_MAX_LOD -> LegacyQueries.lround(info.getMaxLod());
             case GL14.GL_GENERATE_MIPMAP -> info.isGenerateMipmap() ? GL11.GL_TRUE : GL11.GL_FALSE;
             default -> {
                 if (isRecordingDisplayList()) {
@@ -1147,17 +1158,27 @@ public final class GLSMTextures {
 
     public static int glGenSamplers() {
         requireContext("glGenSamplers");
-        return RENDER_BACKEND.genSamplers();
+        return newSampler();
+    }
+
+    private static int newSampler() {
+        final int sampler = RENDER_BACKEND.genSamplers();
+        final SamplerUnitArray units = ctx().samplerUnits;
+        // The driver refused a bind of this name if the cache holds it already; without the unbind the next bind is skipped.
+        for (int unit = units.getHighestBoundUnit(); unit >= 0; unit--) {
+            if (units.get(unit) == sampler) glBindSampler(unit, 0);
+        }
+        return sampler;
     }
 
     public static void glGenSamplers(IntBuffer samplers) {
         requireContext("glGenSamplers");
-        for (int i = samplers.position(); i < samplers.limit(); i++) samplers.put(i, RENDER_BACKEND.genSamplers());
+        for (int i = samplers.position(); i < samplers.limit(); i++) samplers.put(i, newSampler());
     }
 
     public static void glGenSamplers(int[] samplers) {
         requireContext("glGenSamplers");
-        for (int i = 0; i < samplers.length; i++) samplers[i] = RENDER_BACKEND.genSamplers();
+        for (int i = 0; i < samplers.length; i++) samplers[i] = newSampler();
     }
 
     public static void glDeleteSamplers(int sampler) {

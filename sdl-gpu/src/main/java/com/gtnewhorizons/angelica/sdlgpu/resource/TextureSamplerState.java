@@ -49,6 +49,7 @@ public final class TextureSamplerState {
             case GL12.GL_TEXTURE_MAX_LOD -> { if (maxLod == param) return false; maxLod = param; }
             case GL14.GL_TEXTURE_LOD_BIAS -> { if (lodBias == param) return false; lodBias = param; }
             case EXTTextureFilterAnisotropic.GL_TEXTURE_MAX_ANISOTROPY_EXT -> { if (maxAnisotropy == param) return false; maxAnisotropy = param; }
+            case GL12.GL_TEXTURE_MAX_LEVEL -> { return seti(pname, Math.round(param)); }
             default -> { return seti(pname, (int) param); }
         }
         return true;
