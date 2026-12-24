@@ -1,6 +1,5 @@
 package net.coderbot.iris.texture.pbr.loader;
 
-import com.google.common.collect.Lists;
 import com.gtnewhorizons.angelica.compat.mojang.NativeImage;
 import com.gtnewhorizons.angelica.config.AngelicaConfig;
 import com.gtnewhorizons.angelica.glsm.texture.TextureInfo;
@@ -99,6 +98,16 @@ public class AtlasPBRLoader implements PBRTextureLoader<TextureMap> {
         }
     }
 
+    // No .mcmeta: animated like the base texture if there are enough frames
+    static AnimationMetadataSection defaultAnimation(@Nullable AnimationMetadataSection base, int frames) {
+        if (base != null) {
+            int last = 0;
+            for (int f = 0; f < base.getFrameCount(); f++) last = Math.max(last, base.getFrameIndex(f));
+            if (last < frames) return withFrameSize(base, -1, -1);
+        }
+        return new AnimationMetadataSection(new ArrayList<>(), -1, -1, 1);
+    }
+
     private static AnimationMetadataSection withFrameSize(AnimationMetadataSection src, int frameWidth, int frameHeight) {
         final List<AnimationFrame> frames = new ArrayList<>(src.getFrameCount());
         for (int f = 0; f < src.getFrameCount(); f++) {
@@ -132,7 +141,7 @@ public class AtlasPBRLoader implements PBRTextureLoader<TextureMap> {
             NativeImage nativeImage = NativeImage.read(resource.getInputStream());
             AnimationMetadataSection animationMetadata = (AnimationMetadataSection) resource.getMetadata("animation");
             if (animationMetadata == null) {
-                animationMetadata = new AnimationMetadataSection(Lists.newArrayList(), -1, -1, -1);
+                animationMetadata = defaultAnimation(sprite.animationMetadata, nativeImage.getHeight() / nativeImage.getWidth());
             }
 
             final Pair<Integer, Integer> frameSize = this.getFrameSize(nativeImage.getWidth(), nativeImage.getHeight(), animationMetadata);
