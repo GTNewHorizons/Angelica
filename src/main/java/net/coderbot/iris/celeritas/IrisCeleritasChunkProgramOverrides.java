@@ -137,6 +137,7 @@ public class IrisCeleritasChunkProgramOverrides {
             }
 
             final GlProgram<ChunkShaderInterface> program = builder.link(factory);
+            GLDebug.nameObject(KHRDebug.GL_PROGRAM, program.handle(), name);
             if (cacheKey != null) {
                 ProgramBinaryCache.save(cacheKey, program.handle());
             }

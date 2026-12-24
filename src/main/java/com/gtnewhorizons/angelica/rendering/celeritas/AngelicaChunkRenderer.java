@@ -2,6 +2,7 @@ package com.gtnewhorizons.angelica.rendering.celeritas;
 
 import com.gtnewhorizons.angelica.AngelicaMod;
 import com.gtnewhorizons.angelica.client.rendering.AngelicaFogService;
+import com.gtnewhorizons.angelica.glsm.GLDebug;
 import com.gtnewhorizons.angelica.glsm.GLSMDraws;
 import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
 import com.gtnewhorizons.angelica.glsm.GLSMQueries;
@@ -59,6 +60,7 @@ import org.embeddedt.embeddium.impl.render.viewport.CameraTransform;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL32;
+import org.lwjgl.opengl.KHRDebug;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -287,7 +289,9 @@ class AngelicaChunkRenderer extends DefaultChunkRenderer {
             if (!this.enableLegacyGLPatches) {
                 builder.bindFragmentData("fragColor", ChunkShaderBindingPoints.FRAG_COLOR);
             }
-            return builder.link((shader) -> new TerrainShaderInterface(shader, options, this.environment));
+            final GlProgram<ChunkShaderInterface> program = builder.link((shader) -> new TerrainShaderInterface(shader, options, this.environment));
+            GLDebug.nameObject(KHRDebug.GL_PROGRAM, program.handle(), "terrain");
+            return program;
         } finally {
             loadedShaders.forEach(GlShader::delete);
         }

@@ -4,6 +4,7 @@ import com.gtnewhorizons.angelica.debug.DebugKeyHandler;
 import com.gtnewhorizons.angelica.debug.screen.DebugScreen;
 import com.gtnewhorizons.angelica.debug.screen.DebugScreenEntries;
 import com.gtnewhorizons.angelica.debug.screen.DebugScreenOverlay;
+import com.gtnewhorizons.angelica.profiling.SlowFrames;
 import com.gtnewhorizons.angelica.rendering.culling.GpuCulling;
 import static com.gtnewhorizons.angelica.AngelicaMod.MOD_ID;
 
@@ -182,6 +183,7 @@ public final class ClientProxy extends CommonProxy {
         }
         Minecraft.getMinecraft().gameSettings.enableVsync = opts.advanced.vsyncMode.tearFree();
         GLStateManager.setVSyncPreference(opts.advanced.vsyncMode);
+        if (AngelicaConfig.logSlowFrames) SlowFrames.install();
         FramePacer.setIdleWork(deadlineNanos -> {
             final CeleritasWorldRenderer renderer = CeleritasWorldRenderer.getInstanceOrNull();
             if (renderer != null) renderer.runFrameIdleWork(deadlineNanos);

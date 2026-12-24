@@ -351,7 +351,7 @@ public class GLContextState {
     private final int[] restartIndexBySize = new int[GLTypes.INDEX_TYPE_SLOTS];
     private int restartActiveMask;
     public int provokingVertex = GL32.GL_LAST_VERTEX_CONVENTION;
-    boolean effectiveProgramFfp;
+    public boolean effectiveProgramFfp;
     boolean effectiveProgramFlat;
     int seenLinkEpoch;
     boolean provokingConversion;

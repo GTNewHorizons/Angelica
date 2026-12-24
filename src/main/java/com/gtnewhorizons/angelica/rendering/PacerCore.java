@@ -2,6 +2,7 @@ package com.gtnewhorizons.angelica.rendering;
 
 import com.google.common.primitives.Longs;
 import com.gtnewhorizons.angelica.glsm.backend.RenderBackend;
+import com.gtnewhorizons.angelica.glsm.profiling.SlowFrameLog;
 
 import java.util.function.LongConsumer;
 import java.util.function.LongSupplier;
@@ -226,7 +227,9 @@ final class PacerCore {
 
         slackNanos = startDeadlineNanos - now;
         if (now < startDeadlineNanos) {
+            SlowFrameLog.onExcludeBegin();
             now = sleeper.sleepUntil(startDeadlineNanos, now);
+            SlowFrameLog.onExcludeEnd();
             if (now > startDeadlineNanos) frameWakeLateNanos = now - startDeadlineNanos;
         }
         return now;
@@ -251,7 +254,9 @@ final class PacerCore {
 
             if (!frameDriverPaced && !frameProbing && !frameAnchor) {
                 if (targetNanos - now > PRESENT_SLOP_NANOS) {
+                    SlowFrameLog.onExcludeBegin();
                     now = sleeper.sleepUntil(targetNanos, now);
+                    SlowFrameLog.onExcludeEnd();
                     final long late = now - targetNanos;
                     if (late > frameWakeLateNanos) frameWakeLateNanos = late;
                 }

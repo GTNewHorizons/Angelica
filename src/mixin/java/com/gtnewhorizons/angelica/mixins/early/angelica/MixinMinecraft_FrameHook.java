@@ -2,6 +2,8 @@ package com.gtnewhorizons.angelica.mixins.early.angelica;
 
 import com.gtnewhorizons.angelica.config.AngelicaConfig;
 import com.gtnewhorizons.angelica.glsm.hooks.FrameHooks;
+import com.gtnewhorizons.angelica.glsm.profiling.SlowFrameLog;
+import com.gtnewhorizons.angelica.profiling.SlowFrames;
 import com.gtnewhorizons.angelica.rendering.GlintClock;
 import com.gtnewhorizons.angelica.rendering.culling.GpuCulling;
 import com.gtnewhorizons.angelica.rendering.tesr.EntityShadowReplay;
@@ -26,6 +28,7 @@ public class MixinMinecraft_FrameHook {
     @Inject(method = "runGameLoop", at = @At("HEAD"))
     private void angelica$bootstrapFirstFrame(CallbackInfo ci) {
         FrameHooks.bootstrapFirstFrame();
+        SlowFrames.loopStart((Minecraft) (Object) this);
     }
 
     @Inject(method = "runGameLoop", at = @At("HEAD"))
@@ -42,6 +45,16 @@ public class MixinMinecraft_FrameHook {
     @Inject(method = "func_147120_f"/*resetSize*/, at = @At("RETURN"))
     private void angelica$onFrameBegin(CallbackInfo ci) {
         FrameHooks.frameBegin();
+    }
+
+    @Inject(method = {"toggleFullscreen", "resize"}, at = @At("HEAD"))
+    private void angelica$skipResizeFrame(CallbackInfo ci) {
+        SlowFrameLog.onSkipFrame();
+    }
+
+    @Inject(method = "func_152348_aa", at = @At(value = "INVOKE", target = "Lnet/minecraft/util/ScreenShotHelper;saveScreenshot(Ljava/io/File;IILnet/minecraft/client/shader/Framebuffer;)Lnet/minecraft/util/IChatComponent;"))
+    private void angelica$skipScreenshotFrame(CallbackInfo ci) {
+        SlowFrameLog.onSkipFrame();
     }
 
     @Inject(method = "shutdownMinecraftApplet", at = @At("HEAD"))
