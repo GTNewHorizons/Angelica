@@ -5,6 +5,7 @@ import com.gtnewhorizons.angelica.glsm.GLSMDraws;
 import com.gtnewhorizons.angelica.mixins.interfaces.IBatchEligibility;
 import com.gtnewhorizons.angelica.rendering.tesr.BatchEligibility;
 import com.gtnewhorizons.angelica.rendering.tesr.EntityShadowReplay;
+import com.gtnewhorizons.angelica.rendering.tesr.ModelPartBatcher;
 import net.minecraft.client.renderer.entity.Render;
 import net.minecraft.client.renderer.entity.RenderManager;
 import net.minecraft.entity.Entity;
@@ -20,12 +21,14 @@ public class MixinRenderManager_BatchEligibility {
         final IBatchEligibility holder = (IBatchEligibility) render;
         final byte state = holder.angelica$batchState();
         final boolean recording = AngelicaConfig.entityShadowReplayEnabled() && EntityShadowReplay.beginRenderer(render, entity, partialTicks, state);
+        final int outerTint = ModelPartBatcher.INSTANCE.beginEntityTint(entity);
         BatchEligibility.begin(state, GLSMDraws.drawCalls);
         boolean completed = false;
         try {
             render.doRender(entity, x, y, z, yaw, partialTicks);
             completed = true;
         } finally {
+            ModelPartBatcher.INSTANCE.endEntityTint(outerTint);
             final byte next = BatchEligibility.end(state, GLSMDraws.drawCalls);
             if (recording) EntityShadowReplay.endRenderer(completed, next);
             if (next != state) {

@@ -3,6 +3,9 @@ package com.gtnewhorizons.angelica.rendering.tesr;
 import com.gtnewhorizon.gtnhlib.client.renderer.MatrixHelper;
 import com.gtnewhorizon.gtnhlib.client.renderer.vertex.DefaultVertexFormat;
 import com.gtnewhorizon.gtnhlib.client.renderer.vertex.VertexFormat;
+import com.gtnewhorizons.angelica.api.BlockLightProvider;
+import com.gtnewhorizons.angelica.api.TintComputer;
+import com.gtnewhorizons.angelica.api.TintRegistry;
 import com.gtnewhorizons.angelica.api.tesr.TesrMaterial;
 import com.gtnewhorizons.angelica.api.tesr.TesrShader;
 import com.gtnewhorizons.angelica.compat.mojang.RenderLayer;
@@ -53,6 +56,9 @@ import net.minecraft.client.renderer.ItemRenderer;
 import net.minecraft.client.renderer.entity.Render;
 import net.minecraft.client.renderer.entity.RenderManager;
 import net.minecraft.entity.Entity;
+import net.minecraft.world.IBlockAccess;
+import net.minecraft.world.World;
+import net.minecraft.world.WorldProvider;
 import net.minecraft.util.ResourceLocation;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import org.joml.Matrix4f;
@@ -736,6 +742,79 @@ class RetainedTesrGroupsGLTest {
         } finally {
             for (int i = 0; i < saved.length; i++) Reflect.set(batcher, (String) namesAndValues[2 * i], saved[i]);
             BatchStateGuard.flush = oldFlush;
+        }
+    }
+
+    @Test
+    void queuedPartCarriesTheEntityTintAndTheNextOneDoesNot() {
+        final BlockLightProvider previousProvider = BlockLightProvider.getInstance();
+        final TintComputer previousComputer = TintRegistry.getCurrent();
+        final float[] inputs = new float[6];
+        final World world = mock(World.class);
+        Reflect.set(world, "provider", mock(WorldProvider.class));
+        world.skylightSubtracted = 4;
+        final Entity outer = mock(Entity.class);
+        outer.worldObj = world;
+        outer.addedToChunk = true;
+        final Entity synthetic = mock(Entity.class);
+        synthetic.worldObj = world;
+        final Entity unlit = mock(Entity.class);
+        unlit.worldObj = world;
+        unlit.addedToChunk = true;
+        unlit.posX = 100;
+        final BlockLightProvider provider = new BlockLightProvider() {
+            @Override
+            public int getBlockLightRGB(IBlockAccess access, int x, int y, int z) {
+                return x == 100 ? -1 : BlockLightProvider.packRGB(12, 6, 0);
+            }
+
+            @Override
+            public int getSkyLightRGB(IBlockAccess access, int x, int y, int z) {
+                return x == 100 ? -1 : BlockLightProvider.packRGB(10, 9, 3);
+            }
+        };
+        final TemplateBuffer part = template(TRIANGLE, COLOR_ABGR, GL11.GL_TRIANGLES);
+        final TesrMaterial material = TesrMaterial.builder().build();
+        final ModelPartBatcher models = ModelPartBatcher.INSTANCE;
+        Reflect.setStatic(BlockLightProvider.Holder.class, "INSTANCE", provider);
+        TintRegistry.setCurrent((br, bg, bb, sr, sg, sb, out) -> {
+            System.arraycopy(new float[] { br, bg, bb, sr, sg, sb }, 0, inputs, 0, 6);
+            out[0] = 1f;
+            out[1] = 0.5f;
+            out[2] = 0.25f;
+        });
+        try {
+            GLSMCurrentAttribs.glColor4f(1f, 1f, 1f, 0.5f);
+            ModelPartBatcher.onTextureBind(new ResourceLocation("angelica", "test/tint"), GLSMTextures.getBoundTextureForServerState());
+            groups.beginPass(new Matrix4f(), 0, 0, 0, instanced);
+            withBatcherFields(models, () -> {
+                final int top = models.beginEntityTint(outer);
+                assertTrue(models.queueTemplate(part, material));
+                final int nested = models.beginEntityTint(synthetic);
+                assertTrue(models.queueTemplate(part, material));
+                models.endEntityTint(nested);
+                final int dark = models.beginEntityTint(unlit);
+                assertTrue(models.queueTemplate(part, material));
+                models.endEntityTint(dark);
+                assertTrue(models.queueTemplate(part, material));
+                models.endEntityTint(top);
+                assertTrue(models.queueTemplate(part, material));
+            }, "activeSource", source, "activeGroups", groups, "active", true);
+
+            assertArrayEquals(new float[] { 12, 6, 0, 6, 5, 0 }, inputs);
+            assertArrayEquals(new int[] { 0x804080FF, 0x804080FF, 0x80FFFFFF, 0x804080FF, 0x80FFFFFF }, RetainedTesrTestSupport.onlyGroup(groups).templateColumns.colors.toIntArray());
+
+            groups.clear();
+            groups.beginPass(new Matrix4f(), 0, 0, 0, instanced);
+            withBatcherFields(models, () -> {
+                final int top = models.beginEntityTint(outer);
+                assertTrue(models.queueTemplate(part, EntityMaterials.ITEM_GLINT));
+                models.endEntityTint(top);
+            }, "activeSource", source, "activeGroups", groups, "active", true);
+            assertArrayEquals(new int[] { 0x80FFFFFF }, RetainedTesrTestSupport.onlyGroup(groups).templateColumns.colors.toIntArray());
+        } finally {
+            TintRegistry.setCurrent(previousComputer);
+            Reflect.setStatic(BlockLightProvider.Holder.class, "INSTANCE", previousProvider);
         }
     }
 

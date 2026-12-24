@@ -3,6 +3,8 @@ package com.gtnewhorizons.angelica.rendering.tesr;
 import com.gtnewhorizon.gtnhlib.client.renderer.MatrixHelper;
 import com.gtnewhorizon.gtnhlib.client.renderer.vertex.DefaultVertexFormat;
 import com.gtnewhorizons.angelica.AngelicaMod;
+import com.gtnewhorizons.angelica.api.BlockLightProvider;
+import com.gtnewhorizons.angelica.api.TintRegistry;
 import com.gtnewhorizons.angelica.api.tesr.ModelPartMeshBuilder;
 import com.gtnewhorizons.angelica.api.tesr.TesrMaterial;
 import com.gtnewhorizons.angelica.client.font.BatchingFontRenderer;
@@ -59,6 +61,7 @@ import net.minecraft.client.model.ModelRenderer;
 import net.minecraft.client.renderer.EntityRenderer;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.entity.Entity;
+import net.minecraft.util.MathHelper;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.World;
 import net.minecraftforge.client.MinecraftForgeClient;
@@ -137,6 +140,10 @@ public final class ModelPartBatcher {
     private final Matrix4f armorGlintTexture = new Matrix4f();
     private int armorGlintColor, armorGlintLight, armorGlintOverlay;
     private static final int VANILLA_GLINT_COLOR = AngelicaBufferSource.packAbgr(0.5F * 0.76F, 0.25F * 0.76F, 0.8F * 0.76F, 1.0F);
+
+    private static final int WHITE_TINT = -1;
+    private int entityTint = WHITE_TINT;
+    private final float[] tintScratch = new float[3];
 
     long parts;
     long liveFallbacks;
@@ -669,6 +676,43 @@ public final class ModelPartBatcher {
         return active && shadow && mode == Mode.ENTITIES && activeGroups == groups;
     }
 
+    public int beginEntityTint(Entity entity) {
+        final int previous = entityTint;
+        // An entity outside any chunk (item frame contents, spawner preview) has no world position to sample
+        if (active && entity.addedToChunk && BlockLightProvider.isRegistered()) entityTint = sampleEntityTint(entity);
+        return previous;
+    }
+
+    public void endEntityTint(int previous) {
+        entityTint = previous;
+    }
+
+    private int sampleEntityTint(Entity entity) {
+        final World world = entity.worldObj;
+        final int x = MathHelper.floor_double(entity.posX);
+        final int y = MathHelper.floor_double(entity.posY + entity.getEyeHeight());
+        final int z = MathHelper.floor_double(entity.posZ);
+        final BlockLightProvider provider = BlockLightProvider.getInstance();
+        final int block = provider.getBlockLightRGB(world, x, y, z);
+        final int sky = world.provider.hasNoSky ? -1 : provider.getSkyLightRGB(world, x, y, z);
+        if (block == -1 && sky == -1) return WHITE_TINT;
+        float br = 0, bg = 0, bb = 0, sr = 0, sg = 0, sb = 0;
+        if (block != -1) {
+            br = BlockLightProvider.unpackR(block);
+            bg = BlockLightProvider.unpackG(block);
+            bb = BlockLightProvider.unpackB(block);
+        }
+        if (sky != -1) {
+            final int sub = world.skylightSubtracted;
+            sr = Math.max(0, BlockLightProvider.unpackR(sky) - sub);
+            sg = Math.max(0, BlockLightProvider.unpackG(sky) - sub);
+            sb = Math.max(0, BlockLightProvider.unpackB(sky) - sub);
+        }
+        if (br == 0 && bg == 0 && bb == 0 && sr >= 15f && sg >= 15f && sb >= 15f) return WHITE_TINT;
+        TintRegistry.getCurrent().computeTint(br, bg, bb, sr, sg, sb, tintScratch);
+        return AngelicaBufferSource.packAbgr(tintScratch[0], tintScratch[1], tintScratch[2], 1f);
+    }
+
     public static boolean recordShadow(World world, Entity entity, double x, double y, double z, float shadowAlpha, float partialTicks, float shadowSize) {
         return INSTANCE.shadows.record(world, entity, x, y, z, shadowAlpha, partialTicks, shadowSize);
     }
@@ -764,7 +808,8 @@ public final class ModelPartBatcher {
         // Entities nested inside a TESR (mob spawner, OpenBlocks trophy) run in the block entity pass but carry an entity id
         final int entityId = groupId(shaderPipeline != null, mode == Mode.ENTITIES || pass.isEntityPhase(), CapturedRenderingState.INSTANCE.getCurrentRenderedEntity(), CapturedRenderingState.INSTANCE.getCurrentRenderedBlockEntity());
         final Color4 color = GLSMCurrentAttribs.getColor();
-        final int colorABGR = AngelicaBufferSource.packAbgr(color.getRed(), color.getGreen(), color.getBlue(), color.getAlpha());
+        int colorABGR = AngelicaBufferSource.packAbgr(color.getRed(), color.getGreen(), color.getBlue(), color.getAlpha());
+        if (entityTint != WHITE_TINT && !material.special().isGlint()) colorABGR = VertexTransform.mulColor(colorABGR, entityTint);
         final int overlayABGR = currentOverlay();
         final long entityInfo = currentEntityInfo(CapturedRenderingState.INSTANCE.getCurrentRenderedItem());
         final int packedLight = GLSMConfig.packedLastBrightness();
