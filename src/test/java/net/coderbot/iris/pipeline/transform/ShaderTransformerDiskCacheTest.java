@@ -166,17 +166,16 @@ class ShaderTransformerDiskCacheTest {
         final RenderBackend original = BackendManager.RENDER_BACKEND;
         final HashSet<String> keys = new HashSet<>();
         try {
-            for (int bits = 0; bits < 8; bits++) {
+            for (int bits = 0; bits < 4; bits++) {
                 final RenderBackend backend = mock(RenderBackend.class, delegatesTo(original));
                 doReturn((bits & 1) != 0).when(backend).requiresSamplerAliasDedup();
-                doReturn((bits & 2) != 0).when(backend).requiresLocalZeroInit();
-                doReturn((bits & 4) != 0).when(backend).supportsGraphicsStageStorageWrites();
+                doReturn((bits & 2) != 0).when(backend).supportsGraphicsStageStorageWrites();
                 Reflect.setStaticFinal(BackendManager.class, "RENDER_BACKEND", RenderBackend.class, backend);
                 keys.add(ShaderTransformer.diskKey(Patch.COMPOSITE, compositeInputs(), compositeParams()).hex());
             }
         } finally {
             Reflect.setStaticFinal(BackendManager.class, "RENDER_BACKEND", RenderBackend.class, original);
         }
-        assertEquals(8, keys.size());
+        assertEquals(4, keys.size());
     }
 }

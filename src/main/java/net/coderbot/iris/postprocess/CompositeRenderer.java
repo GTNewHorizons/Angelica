@@ -68,8 +68,6 @@ import java.util.concurrent.CompletionException;
 import java.util.function.Supplier;
 
 public class CompositeRenderer {
-	private static final Tracy.ZoneId Z_GEN_MIPMAP = Tracy.zoneId("genMipmap", Tracy.COLOR_IRIS);
-
 	private final RenderTargets renderTargets;
 
 	private final ImmutableList<Pass> passes;
@@ -309,6 +307,7 @@ public class CompositeRenderer {
 	}
 
 	public void renderAll() {
+		renderTargets.markAllDirty();
         GLSMBlend.disableBlend();
         GLSMDepthStencilAlpha.disableAlphaTest();
 
@@ -333,9 +332,7 @@ public class CompositeRenderer {
 
 				if (ranCompute) {
 					RenderSystem.memoryBarrier(GL42.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL42.GL_TEXTURE_FETCH_BARRIER_BIT | GL43.GL_SHADER_STORAGE_BARRIER_BIT);
-					for (int i = 0; i < renderTargets.getRenderTargetCount(); i++) {
-						renderTargets.get(i).markBothDirty();
-					}
+					renderTargets.markAllDirty();
 				}
 
 				Program.unbind();
@@ -350,7 +347,7 @@ public class CompositeRenderer {
 					GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
 
 					for (int index : renderPass.mipmappedBuffers) {
-						setupMipmapping(CompositeRenderer.this.renderTargets.get(index), readsFromAlt.contains(index));
+						renderTargets.get(index).setupMipmapping(readsFromAlt.contains(index));
 					}
 				}
 
@@ -374,9 +371,13 @@ public class CompositeRenderer {
 				FullScreenQuadRenderer.INSTANCE.renderQuad();
 				if (renderPass.blendModeOverride != null) BlendModeOverride.restore();
 
-				for (int buffer : renderPass.drawBuffers) {
-					final boolean writeIsAlt = !readsFromAlt.contains(buffer);
-					CompositeRenderer.this.renderTargets.get(buffer).markDirty(writeIsAlt);
+				if (renderPass.program.getActiveImages() > 0 || renderPass.preRasterCompute != null) {
+					renderTargets.markAllDirty();
+				} else {
+					for (int buffer : renderPass.drawBuffers) {
+						final boolean writeIsAlt = !readsFromAlt.contains(buffer);
+						CompositeRenderer.this.renderTargets.get(buffer).markDirty(writeIsAlt);
+					}
 				}
 			} finally {
 				GLDebug.popGroup();
@@ -407,31 +408,6 @@ public class CompositeRenderer {
 
 	private void dispatchPreRasterCompute(Pass pass) {
 		pass.preRasterTargetSizeLoc = PreRasterComputeDispatcher.dispatch(pass.preRasterCompute, pass.preRasterMode, pass.preRasterTargetSizeLoc, pass.viewWidth, pass.viewHeight, this.customUniforms);
-	}
-
-	private static void setupMipmapping(RenderTarget target, boolean readFromAlt) {
-		int texture = readFromAlt ? target.getAltTexture() : target.getMainTexture();
-
-		// Only regen when the sampled side has been written since the last regen.
-		if (target.isDirty(readFromAlt)) {
-			if (Tracy.ENABLED) {
-				Tracy.beginZone(Z_GEN_MIPMAP);
-				Tracy.zoneValue(texture);
-			}
-			try {
-				RenderSystem.generateMipmaps(texture, GL11.GL_TEXTURE_2D);
-			} finally {
-				if (Tracy.ENABLED) Tracy.endZone();
-			}
-			target.clearDirty(readFromAlt);
-		}
-
-		int filter = GL11.GL_LINEAR_MIPMAP_LINEAR;
-		if (target.getInternalFormat().getPixelFormat().isInteger()) {
-			filter = GL11.GL_NEAREST_MIPMAP_NEAREST;
-		}
-
-		RenderSystem.texParameteri(texture, GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, filter);
 	}
 
 	// TODO: Don't just copy this from DeferredWorldRenderingPipeline

@@ -8,33 +8,31 @@ import java.util.Map;
 
 final class SamplerAliasDeduplicator {
 
-    private record AliasGroup(String canonical, List<String> aliases) {}
-
-    private static final List<AliasGroup> GROUPS = List.of(
-        new AliasGroup("tex", List.of("texture", "gtexture")),
-        new AliasGroup("depthtex0", List.of("gdepthtex")),
-        new AliasGroup("dhDepthTex0", List.of("dhDepthTex"))
+    private static final List<List<String>> GROUPS = List.of(
+        List.of("tex", "texture", "gtexture"),
+        List.of("depthtex0", "gdepthtex"),
+        List.of("dhDepthTex0", "dhDepthTex")
     );
 
     private SamplerAliasDeduplicator() {}
 
     static void transformGrouped(Map<PatchShaderType, Transformer> trees, Parameters parameters) {
-        for (AliasGroup group : GROUPS) {
-            applyGroup(trees, group);
+        for (List<String> names : GROUPS) {
+            applyGroup(trees, names);
         }
     }
 
-    private static void applyGroup(Map<PatchShaderType, Transformer> trees, AliasGroup group) {
-        String canonical = group.canonical();
-        for (String alias : group.aliases()) {
-            for (Transformer t : trees.values()) {
-                if (t == null || t.findType(alias) == 0) continue;
-                if (t.findType(canonical) != 0) {
-                    t.removeVariable(alias);
-                    t.rename(alias, canonical);
-                } else {
-                    t.rename(alias, canonical);
-                }
+    private static void applyGroup(Map<PatchShaderType, Transformer> trees, List<String> names) {
+        final String canonical = names.get(0);
+        for (Transformer t : trees.values()) {
+            if (t == null) continue;
+            for (String alias : names.subList(1, names.size())) {
+                final var declarator = GlslAstHelpers.topLevelDeclarator(t, alias);
+                if (declarator == null) continue;
+                GlslAstHelpers.renameLocals(t, names);
+                if (t.findType(canonical) == t.findType(alias)) GlslAstHelpers.removeDeclarator(t, declarator);
+                else if (t.hasVariable(canonical)) continue;
+                t.rename(alias, canonical);
             }
         }
     }

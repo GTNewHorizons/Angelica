@@ -5,6 +5,7 @@ import static com.gtnewhorizon.gtnhlib.bytebuf.MemoryStack.*;
 import com.gtnewhorizon.gtnhlib.bytebuf.MemoryStack;
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
+import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
 import lombok.Getter;
 import com.gtnewhorizons.angelica.glsm.texture.InternalTextureFormat;
 import com.gtnewhorizons.angelica.glsm.texture.PixelFormat;
@@ -18,6 +19,8 @@ import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 
 public class RenderTarget {
+	private static final Tracy.ZoneId Z_GEN_MIPMAP = Tracy.zoneId("genMipmap", Tracy.COLOR_IRIS);
+
 	@Getter
     private final InternalTextureFormat internalFormat;
 	private final PixelFormat format;
@@ -103,12 +106,29 @@ public class RenderTarget {
 		altDirty = true;
 	}
 
-	public boolean isDirty(boolean isAlt) {
-		return isAlt ? altDirty : mainDirty;
-	}
+	public void setupMipmapping(boolean readFromAlt) {
+		int texture = readFromAlt ? getAltTexture() : getMainTexture();
 
-	public void clearDirty(boolean isAlt) {
-		if (isAlt) altDirty = false; else mainDirty = false;
+		// Only regen when the sampled side has been written since the last regen.
+		if (readFromAlt ? altDirty : mainDirty) {
+			if (Tracy.ENABLED) {
+				Tracy.beginZone(Z_GEN_MIPMAP);
+				Tracy.zoneValue(texture);
+			}
+			try {
+				RenderSystem.generateMipmaps(texture, GL11.GL_TEXTURE_2D);
+			} finally {
+				if (Tracy.ENABLED) Tracy.endZone();
+			}
+			if (readFromAlt) altDirty = false; else mainDirty = false;
+		}
+
+		int filter = GL11.GL_LINEAR_MIPMAP_LINEAR;
+		if (internalFormat.getPixelFormat().isInteger()) {
+			filter = GL11.GL_NEAREST_MIPMAP_NEAREST;
+		}
+
+		RenderSystem.texParameteri(texture, GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, filter);
 	}
 
     public int getMainTexture() {

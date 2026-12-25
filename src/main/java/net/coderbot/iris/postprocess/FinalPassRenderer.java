@@ -60,8 +60,6 @@ import java.util.concurrent.CompletionException;
 import java.util.function.Supplier;
 
 public class FinalPassRenderer {
-	private static final Tracy.ZoneId Z_GEN_MIPMAP = Tracy.zoneId("genMipmap", Tracy.COLOR_IRIS);
-
 	private final RenderTargets renderTargets;
 
 	@Nullable
@@ -257,9 +255,7 @@ public class FinalPassRenderer {
 			RenderSystem.memoryBarrier(GL42.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL42.GL_TEXTURE_FETCH_BARRIER_BIT | GL43.GL_SHADER_STORAGE_BARRIER_BIT);
 
 			if (ranCompute) {
-				for (int i = 0; i < renderTargets.getRenderTargetCount(); i++) {
-					renderTargets.get(i).markBothDirty();
-				}
+				renderTargets.markAllDirty();
 			}
 
 			if (!finalPass.mipmappedBuffers.isEmpty()) {
@@ -267,7 +263,7 @@ public class FinalPassRenderer {
 
 				final ImmutableSet<Integer> readsFromAlt = renderTargets.parityResolve(finalPass.stageReadsFromAlt);
 				for (int index : finalPass.mipmappedBuffers) {
-					setupMipmapping(renderTargets.get(index), readsFromAlt.contains(index));
+					renderTargets.get(index).setupMipmapping(readsFromAlt.contains(index));
 				}
 			}
 
@@ -350,30 +346,6 @@ public class FinalPassRenderer {
 			swapPass.height = target.getHeight();
 			swapPass.targetTexture = target.getMainTexture();
 		}
-	}
-
-	private static void setupMipmapping(RenderTarget target, boolean readFromAlt) {
-		final int texture = readFromAlt ? target.getAltTexture() : target.getMainTexture();
-
-		if (target.isDirty(readFromAlt)) {
-			if (Tracy.ENABLED) {
-				Tracy.beginZone(Z_GEN_MIPMAP);
-				Tracy.zoneValue(texture);
-			}
-			try {
-				RenderSystem.generateMipmaps(texture, GL11.GL_TEXTURE_2D);
-			} finally {
-				if (Tracy.ENABLED) Tracy.endZone();
-			}
-			target.clearDirty(readFromAlt);
-		}
-
-		int filter = GL11.GL_LINEAR_MIPMAP_LINEAR;
-		if (target.getInternalFormat().getPixelFormat().isInteger()) {
-			filter = GL11.GL_NEAREST_MIPMAP_NEAREST;
-		}
-
-		RenderSystem.texParameteri(texture, GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, filter);
 	}
 
 	private static void resetRenderTarget(RenderTarget target) {

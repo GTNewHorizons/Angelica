@@ -38,6 +38,34 @@ final class GlslAstHelpers {
         transformer.removeVariable(removed);
     }
 
+    static void renameLocals(Transformer transformer, List<String> names) {
+        transformer.mutateTree(root -> {
+            for (GLSLParser.External_declarationContext external : root.external_declaration()) {
+                if (external.function_definition() != null) renameLocalsWalk(external.function_definition(), names, 0);
+            }
+        });
+    }
+
+    private static int renameLocalsWalk(ParseTree node, List<String> names, int hidden) {
+        if (node instanceof GLSLParser.Field_selectionContext) return hidden;
+        int current = hidden;
+        for (int i = 0, n = node.getChildCount(); i < n; i++) current = renameLocalsWalk(node.getChild(i), names, current);
+        TerminalNode declared = null;
+        if (node instanceof GLSLParser.Typeless_declarationContext declarator) declared = declarator.IDENTIFIER();
+        else if (node instanceof GLSLParser.Parameter_declaratorContext parameter) declared = parameter.IDENTIFIER();
+        else if (node instanceof GLSLParser.ConditionContext condition) declared = condition.IDENTIFIER();
+        final TerminalNode identifier = node instanceof GLSLParser.Variable_identifierContext use ? use.IDENTIFIER() : declared;
+        final int index = identifier == null ? -1 : names.indexOf(identifier.getText());
+        if (index >= 0) {
+            if (declared != null) current |= 1 << index;
+            if ((current & 1 << index) != 0) ((CommonToken) identifier.getSymbol()).setText("iris_local_" + names.get(index));
+        }
+        final boolean opensScope = node instanceof GLSLParser.Function_definitionContext || node instanceof GLSLParser.Compound_statementContext
+            || node instanceof GLSLParser.Iteration_statementContext || node instanceof GLSLParser.Selection_rest_statementContext
+            || node instanceof GLSLParser.Switch_statementContext;
+        return opensScope ? hidden : current;
+    }
+
     @SuppressWarnings("unchecked")
     static <T extends ParseTree> List<T> collectAll(ParseTree root, Class<T> klass) {
         final List<T> out = new ArrayList<>();

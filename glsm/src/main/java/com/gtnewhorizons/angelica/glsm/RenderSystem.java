@@ -449,7 +449,6 @@ public class RenderSystem {
 
     public static boolean requiresSpirvShaders() { return RENDER_BACKEND.requiresSpirvShaders(); }
     public static boolean requiresSamplerAliasDedup() { return RENDER_BACKEND.requiresSamplerAliasDedup(); }
-    public static boolean requiresLocalZeroInit() { return RENDER_BACKEND.requiresLocalZeroInit(); }
     public static boolean supportsGraphicsStageStorageWrites() { return RENDER_BACKEND.supportsGraphicsStageStorageWrites(); }
     public static boolean supportsIntegerTextureSampling() { return RENDER_BACKEND.supportsIntegerTextureSampling(); }
     public static boolean wantsPerFrameUniformBlocks() { return RENDER_BACKEND.wantsPerFrameUniformBlocks(); }

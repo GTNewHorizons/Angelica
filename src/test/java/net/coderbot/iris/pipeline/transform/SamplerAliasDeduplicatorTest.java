@@ -106,6 +106,62 @@ class SamplerAliasDeduplicatorTest {
         assertTrue(foutS.contains("uniform sampler2D tex"), "fragment must declare tex: " + foutS);
         assertFalse(foutS.contains("uniform sampler2D gtexture"), "fragment alias decl must be gone: " + foutS);
         assertFalse(foutS.contains("gtexture"), "fragment must not reference alias: " + foutS);
+
+        String localOnly = shader("", "vec4 tex = vec4(uv, 0.0, 1.0); fragColor = tex;");
+        Transformer vt2 = parse(vs);
+        Transformer lt = parse(localOnly);
+        SamplerAliasDeduplicator.transformGrouped(Map.of(PatchShaderType.VERTEX, vt2, PatchShaderType.FRAGMENT, lt), null);
+        assertEquals(voutS, format(vt2), "a local in another stage must not block the fold");
+        assertEquals(format(parse(localOnly)), format(lt));
+    }
+
+    private static String shader(String declarations, String body) {
+        return "#version 330 core\nin vec2 uv;\nout vec4 fragColor;\n" + declarations + "\nvoid main() { " + body + " }\n";
+    }
+
+    private static Arguments unchanged(String label, String src) {
+        return Arguments.of(label, src, src);
+    }
+
+    static Stream<Arguments> localNameCases() {
+        return Stream.of(
+            Arguments.of("sampler read after local tex",
+                shader("uniform sampler2D gtexture;", "vec4 tex = texture(gtexture, uv); fragColor = tex + texture(gtexture, uv);"),
+                shader("uniform sampler2D tex;", "vec4 iris_local_tex = texture(tex, uv); fragColor = iris_local_tex + texture(tex, uv);")),
+            Arguments.of("local depthtex0",
+                shader("uniform sampler2D gdepthtex;", "float depthtex0 = texture(gdepthtex, uv).r; fragColor = vec4(depthtex0);"),
+                shader("uniform sampler2D depthtex0;", "float iris_local_depthtex0 = texture(depthtex0, uv).r; fragColor = vec4(iris_local_depthtex0);")),
+            Arguments.of("local dhDepthTex0",
+                shader("uniform sampler2D dhDepthTex;", "float dhDepthTex0 = texture(dhDepthTex, uv).r; fragColor = vec4(dhDepthTex0);"),
+                shader("uniform sampler2D dhDepthTex0;", "float iris_local_dhDepthTex0 = texture(dhDepthTex0, uv).r; fragColor = vec4(iris_local_dhDepthTex0);")),
+            Arguments.of("both samplers, local tex",
+                shader("uniform sampler2D tex; uniform sampler2D gtexture;", "vec4 tex = texture(tex, uv); fragColor = tex + texture(gtexture, uv);"),
+                shader("uniform sampler2D tex;", "vec4 iris_local_tex = texture(tex, uv); fragColor = iris_local_tex + texture(tex, uv);")),
+            Arguments.of("local tex in inner block",
+                shader("uniform sampler2D tex; uniform sampler2D gtexture;", "{ vec4 tex = vec4(uv, 0.0, 1.0); fragColor = tex + texture(gtexture, uv); } fragColor += texture(gtexture, uv);"),
+                shader("uniform sampler2D tex;", "{ vec4 iris_local_tex = vec4(uv, 0.0, 1.0); fragColor = iris_local_tex + texture(tex, uv); } fragColor += texture(tex, uv);")),
+            Arguments.of("local named like the alias",
+                shader("uniform sampler2D tex; uniform sampler2D gtexture;", "vec4 gtexture = texture(gtexture, uv); fragColor = gtexture + texture(tex, uv);"),
+                shader("uniform sampler2D tex;", "vec4 iris_local_gtexture = texture(tex, uv); fragColor = iris_local_gtexture + texture(tex, uv);")),
+            Arguments.of("struct member named tex",
+                shader("struct S { vec4 tex; }; uniform sampler2D gtexture;", "S s = S(vec4(1.0)); vec4 tex = texture(gtexture, uv); fragColor = s.tex + tex;"),
+                shader("struct S { vec4 tex; }; uniform sampler2D tex;", "S s = S(vec4(1.0)); vec4 iris_local_tex = texture(tex, uv); fragColor = s.tex + iris_local_tex;")),
+            Arguments.of("parameter named tex",
+                shader("uniform sampler2D gtexture; vec4 read(vec2 tex) { return texture(gtexture, tex); }", "fragColor = read(uv);"),
+                shader("uniform sampler2D tex; vec4 read(vec2 iris_local_tex) { return texture(tex, iris_local_tex); }", "fragColor = read(uv);")),
+            unchanged("function named tex",
+                shader("uniform sampler2D gtexture; vec4 tex(vec2 p) { return vec4(p, 0.0, 1.0); }", "fragColor = tex(uv) + texture(gtexture, uv);")),
+            unchanged("local gtexture without alias sampler",
+                shader("uniform sampler2D tex;", "vec4 gtexture = texture(tex, uv); fragColor = gtexture;")),
+            unchanged("local tex without alias sampler",
+                shader("uniform sampler2D tex;", "vec4 tex = texture(tex, uv); fragColor = tex;"))
+        );
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("localNameCases")
+    void localNames(String label, String src, String expected) {
+        assertEquals(format(parse(expected)), transformFragment(src));
     }
 
     @Test

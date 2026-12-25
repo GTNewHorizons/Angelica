@@ -9,7 +9,6 @@ import com.gtnewhorizons.angelica.glsm.GLSMFramebuffer;
 import com.gtnewhorizons.angelica.glsm.GLSMRasterizer;
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
-import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
 import net.coderbot.iris.features.FeatureFlags;
 import net.coderbot.iris.gl.blending.BlendModeOverride;
@@ -48,7 +47,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.shader.Framebuffer;
 import net.minecraft.profiler.Profiler;
 import org.jetbrains.annotations.Nullable;
-import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL42;
@@ -59,8 +57,6 @@ import java.util.Objects;
 import java.util.Set;
 
 public class ShadowCompositeRenderer {
-
-    private static final Tracy.ZoneId Z_GEN_MIPMAP = Tracy.zoneId("genMipmap", Tracy.COLOR_IRIS);
 
     private final ShadowRenderTargets renderTargets;
 
@@ -186,34 +182,6 @@ public class ShadowCompositeRenderer {
         GLSMFramebuffer.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, 0);
     }
 
-    private static void setupMipmapping(RenderTarget target, boolean readFromAlt) {
-        if (target == null) {
-            return;
-        }
-
-        int texture = readFromAlt ? target.getAltTexture() : target.getMainTexture();
-
-        // TODO: Only generate the mipmap if a valid mipmap hasn't been generated or if we've written to the buffer
-        // (since the last mipmap was generated)
-        //
-        // NB: We leave mipmapping enabled even if the buffer is written to again, this appears to match the
-        // behavior of ShadersMod/OptiFine, however I'm not sure if it's desired behavior. It's possible that a
-        // program could use mipmapped sampling with a stale mipmap, which probably isn't great.
-        //
-        // Also note that this only applies to one of the two buffers in a render target buffer pair - making it
-        // unlikely that this issue occurs in practice with most shader packs.
-        if (Tracy.ENABLED) {
-        	Tracy.beginZone(Z_GEN_MIPMAP);
-        	Tracy.zoneValue(texture);
-        }
-        try {
-        	RenderSystem.generateMipmaps(texture, GL11.GL_TEXTURE_2D);
-        } finally {
-        	if (Tracy.ENABLED) Tracy.endZone();
-        }
-        RenderSystem.texParameteri(texture, GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, target.getInternalFormat().getPixelFormat().isInteger() ? GL11.GL_NEAREST_MIPMAP_NEAREST : GL11.GL_LINEAR_MIPMAP_LINEAR);
-    }
-
     public ImmutableSet<Integer> getFlippedAtLeastOnceFinal() {
         return this.flippedAtLeastOnceFinal;
     }
@@ -257,7 +225,10 @@ public class ShadowCompositeRenderer {
                 GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
 
                 for (int index : renderPass.mipmappedBuffers) {
-                    setupMipmapping(renderTargets.get(index), renderPass.stageReadsFromAlt.contains(index));
+                    final RenderTarget target = renderTargets.get(index);
+                    if (target == null) continue;
+                    target.markBothDirty();
+                    target.setupMipmapping(renderPass.stageReadsFromAlt.contains(index));
                 }
             }
 
