@@ -22,6 +22,8 @@ public class IrisImages {
 
 			if (!images.hasImage(name)) continue;
 
+			final InternalTextureFormat internalFormat = renderTargets.getOrCreate(i).getInternalFormat();
+
 			// Note: image bindings *are* impacted by buffer flips.
 			final IntSupplier textureID = () -> {
 				final ImmutableSet<Integer> flippedBuffers = flipped.get();
@@ -33,8 +35,6 @@ public class IrisImages {
 					return target.getMainTexture();
 				}
 			};
-
-			final InternalTextureFormat internalFormat = renderTargets.get(i).getInternalFormat();
 
 			images.addTextureImage(textureID, internalFormat, name);
 		}

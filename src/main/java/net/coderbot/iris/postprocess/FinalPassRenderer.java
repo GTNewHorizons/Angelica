@@ -148,7 +148,7 @@ public class FinalPassRenderer {
 				}
 
 				final SwapPass swap = new SwapPass();
-				final RenderTarget target1 = renderTargets.get(target);
+				final RenderTarget target1 = renderTargets.getOrCreate(target);
 				swap.target = target;
 				swap.width = target1.getWidth();
 				swap.height = target1.getHeight();
@@ -263,7 +263,8 @@ public class FinalPassRenderer {
 
 				final ImmutableSet<Integer> readsFromAlt = renderTargets.parityResolve(finalPass.stageReadsFromAlt);
 				for (int index : finalPass.mipmappedBuffers) {
-					renderTargets.get(index).setupMipmapping(readsFromAlt.contains(index));
+					final RenderTarget target = renderTargets.get(index);
+					if (target != null) target.setupMipmapping(readsFromAlt.contains(index));
 				}
 			}
 
@@ -348,7 +349,9 @@ public class FinalPassRenderer {
 		}
 	}
 
-	private static void resetRenderTarget(RenderTarget target) {
+	private static void resetRenderTarget(@Nullable RenderTarget target) {
+		if (target == null) return;
+
 		// Resets the sampling mode of the given render target and then unbinds it to prevent accidental sampling of it
 		// elsewhere.
 		int filter = GL11.GL_LINEAR;

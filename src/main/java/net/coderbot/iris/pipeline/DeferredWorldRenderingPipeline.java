@@ -173,6 +173,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
 	private ImmutableList<ClearPass> clearPassesFull;
 	private ImmutableList<ClearPass> clearPasses;
+	private int clearPassTargetCount;
 	private ImmutableList<ClearPass> shadowClearPasses;
 	private ImmutableList<ClearPass> shadowClearPassesFull;
 
@@ -679,8 +680,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 			Iris.logger.info("[Load #{}] DWRP phase=shadow elapsed_ms={}", Iris.getShaderPackLoadId(), String.format("%.1f", (System.nanoTime() - _tLast) / 1_000_000.0));
 			_tLast = System.nanoTime();
 
-			this.clearPassesFull = ClearPassCreator.createClearPasses(renderTargets, true, programs.getPackDirectives().getRenderTargetDirectives());
-			this.clearPasses = ClearPassCreator.createClearPasses(renderTargets, false, programs.getPackDirectives().getRenderTargetDirectives());
+			createClearPasses();
 
 			if (Stream.of(setup).anyMatch(Objects::nonNull)) {
 				renderTargets.onFullClear();
@@ -1988,6 +1988,18 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 		});
 	}
 
+	private void createClearPasses() {
+		this.clearPassesFull = ClearPassCreator.createClearPasses(renderTargets, true, packDirectives.getRenderTargetDirectives());
+		this.clearPasses = ClearPassCreator.createClearPasses(renderTargets, false, packDirectives.getRenderTargetDirectives());
+		this.clearPassTargetCount = renderTargets.getCreatedTargetCount();
+	}
+
+	private void recreateClearPasses() {
+		this.clearPassesFull.forEach(clearPass -> renderTargets.destroyFramebuffer(clearPass.getFramebuffer()));
+		this.clearPasses.forEach(clearPass -> renderTargets.destroyFramebuffer(clearPass.getFramebuffer()));
+		createClearPasses();
+	}
+
 	private void runSetupPrograms() {
 		boolean ran = false;
 		for (ComputeProgram program : setup) {
@@ -2065,11 +2077,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 			compositeRenderer.recalculateSizes();
 			finalPassRenderer.recalculateSwapPassSize();
 
-			this.clearPassesFull.forEach(clearPass -> renderTargets.destroyFramebuffer(clearPass.getFramebuffer()));
-			this.clearPasses.forEach(clearPass -> renderTargets.destroyFramebuffer(clearPass.getFramebuffer()));
-
-			this.clearPassesFull = ClearPassCreator.createClearPasses(renderTargets, true, packDirectives.getRenderTargetDirectives());
-			this.clearPasses = ClearPassCreator.createClearPasses(renderTargets, false, packDirectives.getRenderTargetDirectives());
+			recreateClearPasses();
 
 			// Resize custom images if needed
 			for (GlImage image : customImages) {
@@ -2081,6 +2089,8 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 				ssboHolder.hasResizedScreen(main.framebufferWidth, main.framebufferHeight);
 			}
 			profiler.endSection();
+		} else if (renderTargets.getCreatedTargetCount() != clearPassTargetCount) {
+			recreateClearPasses();
 		}
 
 		final ImmutableList<ClearPass> passes;

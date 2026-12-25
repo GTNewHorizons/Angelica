@@ -121,17 +121,22 @@ public class IrisSamplers {
 
 			// TODO: How do custom textures interact with aliases?
 
+			final boolean used;
 			if (i < PackRenderTargetDirectives.LEGACY_RENDER_TARGETS.size()) {
 				final String legacyName = PackRenderTargetDirectives.LEGACY_RENDER_TARGETS.get(i);
 
 				// colortex0 is the default sampler in fullscreen passes
 				if (i == 0 && isFullscreenPass) {
-					samplers.addDefaultSampler(texture, name, legacyName);
+					used = samplers.addDefaultSampler(texture, name, legacyName);
 				} else {
-					samplers.addDynamicSampler(texture, name, legacyName);
+					used = samplers.addDynamicSampler(texture, name, legacyName);
 				}
 			} else {
-				samplers.addDynamicSampler(texture, name);
+				used = samplers.addDynamicSampler(texture, name);
+			}
+
+			if (used) {
+				renderTargets.createIfUnsure(index);
 			}
 		}
 
