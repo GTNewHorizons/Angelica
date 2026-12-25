@@ -55,6 +55,8 @@ import static org.taumc.celeritas.lwjgl.LWJGLServiceProvider.LWJGL;
  * LWJGL2 GL implementation of {@link RenderBackend}.
  */
 public final class Lwjgl2GLRenderBackend extends RenderBackend {
+    private static final ByteBuffer ZERO_ELEMENT = ByteBuffer.allocateDirect(4 * Integer.BYTES);
+
     private ContextCapabilities caps;
     private InstancedBaseVertexDraw instancedBaseVertexDraw;
     private IntBuffer intArrayBuffer = BufferUtils.createIntBuffer(16);
@@ -1725,7 +1727,7 @@ public final class Lwjgl2GLRenderBackend extends RenderBackend {
 
     @Override
     public void clearBufferSubData(int target, int internalFormat, long offset, long size, int format, int type, ByteBuffer data) {
-        GL43.glClearBufferSubData(target, internalFormat, offset, size, format, type, data);
+        GL43.glClearBufferSubData(target, internalFormat, offset, size, format, type, data != null ? data : ZERO_ELEMENT);
     }
 
     @Override
@@ -1973,7 +1975,7 @@ public final class Lwjgl2GLRenderBackend extends RenderBackend {
 
     @Override
     public void clearBufferData(int target, int internalformat, int format, int type, ByteBuffer data) {
-        GL43.glClearBufferData(target, internalformat, format, type, data);
+        GL43.glClearBufferData(target, internalformat, format, type, data != null ? data : ZERO_ELEMENT);
     }
 
 }

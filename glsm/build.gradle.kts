@@ -174,6 +174,7 @@ dependencies {
     testFixturesCompileOnly(sourceSets["stubs"].output)
     testFixturesApi(platform(libs.junit.bom))
     testFixturesApi(libs.junit.jupiter.api)
+    testFixturesApi(libs.junit.jupiter.params)
     testFixturesApi(libs.lwjgl2)
     testFixturesCompileOnly(libs.asm.tree.test)
 
@@ -183,7 +184,7 @@ dependencies {
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.asm.tree.test)
     testImplementation(libs.lwjgl2)
-    testRuntimeOnly(libs.junit.platform.launcher)
+    testImplementation(libs.junit.platform.launcher)
     testRuntimeOnly(libs.log4j.core)
     testImplementation(libs.celeritas.common) { isTransitive = false }
     testRuntimeOnly(libs.jvmdowngrader.java.api) { artifact { classifier = "downgraded-8" } }
@@ -291,7 +292,7 @@ val mutableStaticsAgentJar by tasks.registering(Jar::class) {
 
 tasks.test {
     useJUnitPlatform {
-        excludeTags = GL_TASK_TAGS.values.toSet() + "lwjgl3"
+        excludeTags = GL_TASK_TAGS.values.toSet() + "lwjgl3" + "suite-fixture"
     }
     filter {
         excludeTestsMatching("com.gtnewhorizons.angelica.glsm.shader.SpirvShaderTranslator*Test")

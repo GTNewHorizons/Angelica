@@ -52,19 +52,6 @@ class ClipPlaneGLTest {
 
     @ParameterizedTest(name = "emulated={0}")
     @ValueSource(booleans = {false, true})
-    void disabledPlaneDoesNotClip(boolean emulated) {
-        try (var ignored = ClipTestSupport.emulation(emulated)) {
-            ClipTestSupport.setPlane(1, 0, 0, 0, -1);
-            GLSMEnable.glEnable(GL11.GL_CLIP_PLANE1);
-            GLSMEnable.glDisable(GL11.GL_CLIP_PLANE1);
-            ClipTestSupport.setPlane(0, 1, 0, 0, 0);
-            GLSMEnable.glEnable(GL11.GL_CLIP_PLANE0);
-            assertRightHalfOnly(drawQuad(), "plane1 disabled, plane0 enabled");
-        }
-    }
-
-    @ParameterizedTest(name = "emulated={0}")
-    @ValueSource(booleans = {false, true})
     void attribPopRestoresClipping(boolean emulated) {
         try (var ignored = ClipTestSupport.emulation(emulated)) {
             ClipTestSupport.setPlane(0, 1, 0, 0, 0);

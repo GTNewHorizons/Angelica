@@ -7,7 +7,6 @@ import com.gtnewhorizons.angelica.glsm.GLSMDraws;
 import com.gtnewhorizons.angelica.glsm.GLSMEnable;
 import com.gtnewhorizons.angelica.glsm.GLSMFog;
 import com.gtnewhorizons.angelica.glsm.GLSMFramebuffer;
-import com.gtnewhorizons.angelica.glsm.GLSMMatrices;
 import com.gtnewhorizons.angelica.glsm.GLSMRasterizer;
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
 import com.gtnewhorizons.angelica.glsm.GLStateManager;
@@ -16,6 +15,7 @@ import com.gtnewhorizons.angelica.glsm.backend.BackendManager;
 import com.gtnewhorizons.angelica.glsm.backend.RenderBackend;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMInitConfig;
 import com.gtnewhorizons.angelica.glsm.streaming.TessellatorStreamingDrawer;
+import com.gtnewhorizons.angelica.glsm.suite.GlState;
 import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
 import com.gtnewhorizons.angelica.sdlgpu.SDLGPUGate;
 import com.gtnewhorizons.angelica.sdlgpu.SDLGPURenderBackend;
@@ -31,6 +31,7 @@ import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.sdl.SDLError;
 import org.lwjgl.sdl.SDLGPU;
+import org.lwjgl.sdl.SDLProperties;
 import org.lwjgl.sdl.SDLVideo;
 import org.lwjgl.system.MemoryUtil;
 
@@ -149,6 +150,11 @@ public final class GlsmSdlHeadlessRig {
         if (booted) frameManager().destroyFinalTarget();
     }
 
+    /** Empty with a driver other than Vulkan. */
+    static String vulkanDriver() {
+        return SDLProperties.SDL_GetStringProperty(SDLGPU.SDL_GetGPUDeviceProperties(SDLGPUGate.device().getDevice()), SDLGPU.SDL_PROP_GPU_DEVICE_DRIVER_NAME_STRING, "");
+    }
+
     static int colorTargetSdlFormat() {
         final ResourceManager.TextureMeta meta = resourceManager().getTextureMeta(colorTexture);
         return meta != null ? meta.sdlFormat() : 0;
@@ -173,44 +179,6 @@ public final class GlsmSdlHeadlessRig {
         GLSMRasterizer.glViewport(0, 0, SIZE, SIZE);
     }
 
-    public static int createDepthStencilFbo() {
-        final int color = GLSMTextures.glGenTextures();
-        GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
-        GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, color);
-        GLSMTextures.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
-        GLSMTextures.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
-        GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, SIZE, SIZE, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (ByteBuffer) null);
-
-        final int depth = GLSMFramebuffer.glGenRenderbuffers();
-        GLSMFramebuffer.glBindRenderbuffer(GL30.GL_RENDERBUFFER, depth);
-        GLSMFramebuffer.glRenderbufferStorage(GL30.GL_RENDERBUFFER, GL30.GL_DEPTH24_STENCIL8, SIZE, SIZE);
-
-        final int fbo = GLSMFramebuffer.glGenFramebuffers();
-        GLSMFramebuffer.glBindFramebuffer(GL30.GL_FRAMEBUFFER, fbo);
-        GLSMFramebuffer.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, color, 0);
-        GLSMFramebuffer.glFramebufferRenderbuffer(GL30.GL_FRAMEBUFFER, GL30.GL_DEPTH_STENCIL_ATTACHMENT, GL30.GL_RENDERBUFFER, depth);
-        return fbo;
-    }
-
-    public static void writeStencilOneInBottomHalf() {
-        GLSMDepthStencilAlpha.glClearStencil(0);
-        GLSMDepthStencilAlpha.glStencilMask(0xFF);
-        GLSMFramebuffer.glClear(GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT | GL11.GL_STENCIL_BUFFER_BIT);
-        GLSMEnable.glEnable(GL11.GL_STENCIL_TEST);
-        GLSMDepthStencilAlpha.glStencilFunc(GL11.GL_ALWAYS, 1, 0xFF);
-        GLSMDepthStencilAlpha.glStencilOp(GL11.GL_KEEP, GL11.GL_KEEP, GL11.GL_REPLACE);
-        halfQuad(-1.0f, 0.0f, 0.0f, 1.0f, 0.0f);
-        GLSMEnable.glDisable(GL11.GL_STENCIL_TEST);
-    }
-
-    public static void drawRedWhereStencilIsOne() {
-        GLSMEnable.glEnable(GL11.GL_STENCIL_TEST);
-        GLSMDepthStencilAlpha.glStencilFunc(GL11.GL_EQUAL, 1, 0xFF);
-        GLSMDepthStencilAlpha.glStencilOp(GL11.GL_KEEP, GL11.GL_KEEP, GL11.GL_KEEP);
-        solidQuad(1.0f, 0.0f, 0.0f);
-        GLSMEnable.glDisable(GL11.GL_STENCIL_TEST);
-    }
-
     public static void clearTo(float r, float g, float b, float a) {
         GLSMBlend.glClearColor(r, g, b, a);
         GLSMFramebuffer.glClear(GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT);
@@ -230,35 +198,8 @@ public final class GlsmSdlHeadlessRig {
     }
 
     public static void resetState() {
-        GLSMTextures.glActiveTexture(GL13.GL_TEXTURE1);
-        GLSMEnable.glDisable(GL11.GL_TEXTURE_2D);
-        GLSMMatrices.glMatrixMode(GL11.GL_TEXTURE);
-        GLSMMatrices.glLoadIdentity();
-        GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
-        GLSMEnable.glDisable(GL11.GL_TEXTURE_2D);
-        GLSMMatrices.glMatrixMode(GL11.GL_TEXTURE);
-        GLSMMatrices.glLoadIdentity();
-
-        GLSMEnable.glDisable(GL11.GL_ALPHA_TEST);
-        GLSMEnable.glDisable(GL11.GL_FOG);
-        GLSMEnable.glDisable(GL11.GL_LIGHTING);
-        GLSMEnable.glDisable(GL11.GL_LIGHT0);
-        GLSMEnable.glDisable(GL11.GL_LIGHT1);
-        GLSMEnable.glDisable(GL11.GL_COLOR_MATERIAL);
-        GLSMEnable.glDisable(GL12.GL_RESCALE_NORMAL);
-        GLSMEnable.glDisable(GL11.GL_DEPTH_TEST);
-        GLSMEnable.glDisable(GL11.GL_BLEND);
-        GLSMEnable.glDisable(GL11.GL_CULL_FACE);
-        GLSMEnable.glDisable(GL11.GL_SCISSOR_TEST);
-        GLSMRasterizer.glCullFace(GL11.GL_BACK);
-        GLSMRasterizer.glShadeModel(GL11.GL_SMOOTH);
-        GLSMCurrentAttribs.glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
-        GLSMCurrentAttribs.glNormal3f(0.0f, 0.0f, 1.0f);
-
-        GLSMMatrices.glMatrixMode(GL11.GL_PROJECTION);
-        GLSMMatrices.glLoadIdentity();
-        GLSMMatrices.glMatrixMode(GL11.GL_MODELVIEW);
-        GLSMMatrices.glLoadIdentity();
+        GlState.closeLeaks();
+        GlState.reset();
     }
 
     public static void terrainRenderState() {
@@ -334,36 +275,6 @@ public final class GlsmSdlHeadlessRig {
         return id;
     }
 
-    public static void bindBaseTexture(int texture) {
-        GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
-        GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, texture);
-        GLSMEnable.glEnable(GL11.GL_TEXTURE_2D);
-    }
-
-    public static void quadTwoUnits(short brightness) {
-        GLSMDraws.glBegin(GL11.GL_QUADS);
-        emitVertex(-1.0f, -1.0f, 0.0f, 0.0f, true, brightness);
-        emitVertex(1.0f, -1.0f, 1.0f, 0.0f, true, brightness);
-        emitVertex(1.0f, 1.0f, 1.0f, 1.0f, true, brightness);
-        emitVertex(-1.0f, 1.0f, 0.0f, 1.0f, true, brightness);
-        GLSMDraws.glEnd();
-    }
-
-    public static void enableLightmapUnit(int lightmapTexture, boolean vanillaTextureMatrix) {
-        GLSMTextures.glActiveTexture(GL13.GL_TEXTURE1);
-        GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, lightmapTexture);
-        GLSMEnable.glEnable(GL11.GL_TEXTURE_2D);
-        GLSMMatrices.glMatrixMode(GL11.GL_TEXTURE);
-        GLSMMatrices.glLoadIdentity();
-        if (vanillaTextureMatrix) {
-            final float scale = 0.00390625f;
-            GLSMMatrices.glScalef(scale, scale, scale);
-            GLSMMatrices.glTranslatef(8.0f, 8.0f, 8.0f);
-        }
-        GLSMMatrices.glMatrixMode(GL11.GL_MODELVIEW);
-        GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
-    }
-
     public static void emitVertex(float x, float y, float u, float v, boolean lightmap, short brightness) {
         GLSMCurrentAttribs.glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
         GLSMCurrentAttribs.glNormal3f(0.0f, 0.0f, 1.0f);
@@ -437,6 +348,8 @@ public final class GlsmSdlHeadlessRig {
         final Object backend = BackendManager.RENDER_BACKEND;
         if (Reflect.get(backend, "transferThread") != null) return null;
         final TransferThread installed = new TransferThread(SDLGPUGate.device(), resourceManager());
+        // The sequence goes on from the thread before.
+        Reflect.set(installed, "submittedSeq", TransferThread.currentSeq());
         Reflect.set(backend, "transferThread", installed);
         resourceManager().setTransferThread(installed);
         return installed;
@@ -512,12 +425,6 @@ public final class GlsmSdlHeadlessRig {
         GLSMRasterizer.glScissor(x, 0, SIZE / 2, SIZE);
         draw.run();
         GLSMEnable.glDisable(GL11.GL_SCISSOR_TEST);
-    }
-
-    public static void assertHalves(int left, int right) {
-        final int[] row = readTarget(0, SIZE / 2, SIZE, 1);
-        assertPixel(row, SIZE, SIZE / 4, 0, left, "first draw");
-        assertPixel(row, SIZE, SIZE * 3 / 4, 0, right, "second draw");
     }
 
     public static void assertUniform(int[] pixels, int expected, String label) {

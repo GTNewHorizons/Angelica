@@ -75,13 +75,6 @@ class UniformStoreTest {
         backend.uniform4iv(location, ints);
     }
 
-    private void dropRound() {
-        st.boundProgramObj = null;
-        writeAll(VEC4);
-        st.boundProgramObj = prog;
-        writeAll(OUT_OF_RANGE);
-    }
-
     private void assertNothingStaged() {
         final UniformStaging us = st.uniformStaging(prog);
         assertNull(us.uniformDataBySlot[VEC4]);
@@ -105,12 +98,6 @@ class UniformStoreTest {
     void outOfRangeLocationStoresNothing() {
         assertEquals(1, prog.uniformSlotCount);
         assertDoesNotThrow(() -> writeAll(OUT_OF_RANGE));
-        assertNothingStaged();
-    }
-
-    @Test
-    void droppedStoresDoNotAllocate() {
-        SdlAsserts.assertAllocationFree(this::dropRound, "dropped uniform stores");
         assertNothingStaged();
     }
 

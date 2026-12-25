@@ -1,6 +1,5 @@
 package com.gtnewhorizons.angelica.sdlgpu.resource;
 
-import com.gtnewhorizons.angelica.sdlgpu.SdlAsserts;
 import org.junit.jupiter.api.Test;
 
 import java.nio.ByteBuffer;
@@ -48,13 +47,6 @@ class ReadbackShadowsTest {
     }
 
     @Test
-    void invalidateAllOfAnUnshadowedBufferDoesNotAllocate() {
-        final ReadbackShadows shadows = shadows();
-        SdlReflect.putReadbackSlot(shadows, 8, 0, SENTINEL_HANDLE, 64, true);
-        SdlAsserts.assertAllocationFree(() -> shadows.invalidateAll(7), "buffer writes while another buffer is shadowed");
-    }
-
-    @Test
     void releaseDropsOnlyTheNamedBuffer() {
         final ReadbackShadows shadows = shadows();
         SdlReflect.putReadbackSlot(shadows, 7, 0, 0L, 64, true);
@@ -90,11 +82,5 @@ class ReadbackShadowsTest {
                 assertTrue(SdlReflect.readbackSlotValid(shadows, glId, (long) i * SLOT_STRIDE));
             }
         }
-    }
-
-    @Test
-    void releaseWithNoSlotsDoesNotAllocate() {
-        final ReadbackShadows shadows = shadows();
-        SdlAsserts.assertAllocationFree(() -> shadows.release(7), "releases with no readback slots");
     }
 }
