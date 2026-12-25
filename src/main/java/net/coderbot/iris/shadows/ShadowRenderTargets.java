@@ -197,6 +197,10 @@ public class ShadowRenderTargets {
 		return terrainSnapshotValid;
 	}
 
+	public void discardTerrainSnapshot() {
+		terrainSnapshotValid = false;
+	}
+
 	public void captureTerrainSnapshot() {
 		ensureTerrainCaches();
 		copyStrategy.copy(depthSourceFb, mainDepth.getTextureId(), null, terrainDepthCache.getTextureId(), resolution, resolution);
