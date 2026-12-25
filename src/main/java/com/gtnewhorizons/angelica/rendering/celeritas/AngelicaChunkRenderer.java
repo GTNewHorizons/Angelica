@@ -96,6 +96,9 @@ class AngelicaChunkRenderer extends DefaultChunkRenderer {
         if (provider != null) {
             provider.setRenderPassConfiguration(renderPassConfiguration);
         }
+        if (!IrisShaderProviderHolder.isActive()) {
+            renderPassConfiguration.getAllKnownRenderPasses().forEach(pass -> defaultProgram(pass, ChunkFogMode.SMOOTH));
+        }
     }
 
     private static MultiDrawMode resolveBatchMode() {
@@ -179,12 +182,7 @@ class AngelicaChunkRenderer extends DefaultChunkRenderer {
     }
 
     @SuppressWarnings("unchecked")
-    private void beginDefault(TerrainRenderPass pass) {
-        final ChunkShaderComponent.Factory<?> fog = this.environment.fogService().getFogMode();
-        if (!(fog instanceof ChunkFogMode mode)) {
-            super.begin(pass);
-            return;
-        }
+    private GlProgram<ChunkShaderInterface> defaultProgram(TerrainRenderPass pass, ChunkFogMode mode) {
         GlProgram<ChunkShaderInterface>[] programs = this.programsByPass.get(pass);
         if (programs == null) {
             programs = (GlProgram<ChunkShaderInterface>[]) new GlProgram[ChunkFogMode.values().length];
@@ -192,10 +190,19 @@ class AngelicaChunkRenderer extends DefaultChunkRenderer {
         }
         GlProgram<ChunkShaderInterface> program = programs[mode.ordinal()];
         if (program == null) {
-            final List<ChunkShaderComponent.Factory<?>> components = getShaderComponents();
-            program = compileProgram(new ChunkShaderOptions(components, pass, this.renderPassConfiguration.terrainSampling()));
+            program = compileProgram(new ChunkShaderOptions(List.of(mode), pass, this.renderPassConfiguration.terrainSampling()));
             programs[mode.ordinal()] = program;
         }
+        return program;
+    }
+
+    private void beginDefault(TerrainRenderPass pass) {
+        final ChunkShaderComponent.Factory<?> fog = this.environment.fogService().getFogMode();
+        if (!(fog instanceof ChunkFogMode mode)) {
+            super.begin(pass);
+            return;
+        }
+        final GlProgram<ChunkShaderInterface> program = defaultProgram(pass, mode);
         pass.startDrawing();
         this.activeProgram = program;
         if (program != null) {
