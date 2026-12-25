@@ -16,6 +16,7 @@ public final class MainThreadPump {
     private static final Tracy.ZoneId Z_DISPLAY_MESSAGES = Tracy.zoneId("displayMessages", Tracy.COLOR_CLIENT);
 
     private static final long PARK_MILLIS = 20L;
+    private static final long PUMP_INTERVAL_NANOS = 1_000_000L;
     private static final long STALL_WARN_NANOS = 5_000_000_000L;
 
     public static void pollInput() {
@@ -33,6 +34,7 @@ public final class MainThreadPump {
     private boolean done;
     private Throwable failure;
     private ClassLoader callerLoader;
+    private long nextPump = System.nanoTime();
 
     private boolean presentPumpPending;
     private boolean presentInFlight;
@@ -57,7 +59,7 @@ public final class MainThreadPump {
                     final Throwable t = presentFailure;
                     presentFailure = null;
                     if (t != null) throw asUnchecked(t);
-                    if (!presentInFlight) runPumpOnMainThread();
+                    if (!presentInFlight && System.nanoTime() - nextPump >= 0L) runPumpOnMainThread();
                 }
             }
             pollBody.run();
@@ -76,6 +78,7 @@ public final class MainThreadPump {
         if (t != null) {
             throw asUnchecked(t);
         }
+        nextPump = System.nanoTime() + PUMP_INTERVAL_NANOS;
     }
 
     private boolean waiting(boolean presentPump) {
