@@ -12,7 +12,7 @@ jobs:
     uses: GTNewHorizons/GTNH-Actions-Workflows/.github/workflows/build-and-test.yml@master
     with:
       disable-spotless-pr: true
-      java-distribution: temurin
+      java-distribution: zulu
       cache-rfg: true
     secrets: inherit
 
