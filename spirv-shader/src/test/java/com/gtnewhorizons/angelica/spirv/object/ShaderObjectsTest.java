@@ -1,14 +1,12 @@
 package com.gtnewhorizons.angelica.spirv.object;
 
-import com.gtnewhorizons.angelica.glsm.hooks.PerFrameUniformBlock;
-import com.gtnewhorizons.angelica.glsm.shader.ShaderDiskCache;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.glsm.threading.AngelicaWorkers;
 import com.gtnewhorizons.angelica.spirv.link.BindingAssignment;
 import com.gtnewhorizons.angelica.spirv.link.BindingPolicy;
 import com.gtnewhorizons.angelica.spirv.link.LinkedProgram;
 import com.gtnewhorizons.angelica.spirv.prewarm.PrewarmCache;
-import com.gtnewhorizons.angelica.spirv.reflect.StageReflection;
+import com.gtnewhorizons.angelica.spirv.prewarm.StageStore;
 import com.gtnewhorizons.angelica.spirv.transform.ShaderTransform;
 import com.gtnewhorizons.angelica.spirv.transform.ShaderTransformChain;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
@@ -18,11 +16,11 @@ import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL40;
 import org.lwjgl.system.MemoryStack;
 
+import java.io.DataOutputStream;
+import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
 
@@ -71,46 +69,10 @@ class ShaderObjectsTest {
         }
     };
 
-    private static final PrewarmCache.Store<String> NO_DISK = new PrewarmCache.Store<>() {
-        @Override
-        public boolean positionChain(int glShaderType) {
-            return false;
-        }
-
-        @Override
-        public ShaderDiskCache.Key prewarmKey(String source, int glShaderType, PerFrameUniformBlock perFrame, PerFrameUniformBlock perPass, boolean positionChain) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public ShaderDiskCache.Key stageKey(String source, int glShaderType, boolean positionChain) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public ShaderDiskCache.Key transformKey(String source, int glShaderType, PerFrameUniformBlock perFrame, PerFrameUniformBlock perPass) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public PrewarmCache.Stage<String> load(ShaderDiskCache.Key key, int glShaderType) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public void save(ShaderDiskCache.Key key, int glShaderType, byte[] spirv, StageReflection reflection, String bindingMap, Set<String> boolUniforms, Map<String, int[]> uniformDefaults, String source) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public ShaderTransform.Transformed loadTransform(ShaderDiskCache.Key key) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public void saveTransform(ShaderDiskCache.Key key, ShaderTransform.Transformed transformed) {
-            throw new UnsupportedOperationException();
-        }
+    private static final StageStore<String> NO_DISK = new StageStore<>("none", 0, ShaderTransformChain.SDL_OPTIONS) {
+        @Override public boolean positionChain(int glShaderType) { return false; }
+        @Override protected void writeBindings(DataOutputStream out, String bindings) { throw new UnsupportedOperationException(); }
+        @Override protected String readBindings(ByteBuffer in) { throw new UnsupportedOperationException(); }
     };
 
     private final PrewarmCache<String> prewarmed = new PrewarmCache<>(policy, ShaderTransformChain.SDL_OPTIONS, DEFAULT_UBO_BINDING, NO_DISK);

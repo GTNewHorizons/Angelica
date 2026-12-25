@@ -964,11 +964,11 @@ public class ShadowRenderer {
 			lastGraphShadowAngle = currentShadowAngle;
 		}
 
-		final boolean deferActive = shouldRenderTerrain;
+		final boolean alwaysRelay = shadowTerrainAlwaysRelays();
 		final long frameNanos = System.nanoTime();
 		final boolean shadowGraphDirty = rsm.isShadowGraphDirty();
 
-		final boolean relayTerrain = shadowTerrainAlwaysRelays()
+		final boolean relayTerrain = alwaysRelay
 			|| !targets.isTerrainSnapshotValid()
 			|| newShadowLists
 			|| shadowGraphDirty
@@ -1052,9 +1052,12 @@ public class ShadowRenderer {
 			try (GLDebug.Scope s = GLDebug.scope("shadow:terrain")) {
 				renderSolidShadowTerrain(mc, rg, playerCamera);
 			}
-			if (deferActive) {
+			lastRelayNanos = frameNanos;
+			final boolean nextPassRelays = alwaysRelay || shadowSearchPending || rsm.isShadowGraphDirty();
+			if (nextPassRelays) {
+				targets.discardTerrainSnapshot();
+			} else {
 				targets.captureTerrainSnapshot();
-				lastRelayNanos = frameNanos;
 			}
 		} else {
 			try (GLDebug.Scope s = GLDebug.scope("shadow:terrain_restore")) {

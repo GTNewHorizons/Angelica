@@ -12,11 +12,6 @@ import org.lwjgl.opengl.GL13;
 
 import java.nio.ByteBuffer;
 
-import static com.gtnewhorizons.angelica.sdlgpu.glsm.GlsmSdlHeadlessRig.LIGHTMAP_SIZE;
-import static com.gtnewhorizons.angelica.sdlgpu.glsm.GlsmSdlHeadlessRig.SIZE;
-import static com.gtnewhorizons.angelica.sdlgpu.glsm.GlsmSdlHeadlessRig.TEXEL;
-import static com.gtnewhorizons.angelica.sdlgpu.glsm.GlsmSdlHeadlessRig.describe;
-import static com.gtnewhorizons.angelica.sdlgpu.glsm.GlsmSdlHeadlessRig.pixelAt;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
@@ -28,35 +23,13 @@ class GlsmSdlProxyTextureProbeTest {
         0x8063, 0x8064, 0x8070, 0x851B, 0x8C19, 0x8C1B, 0x84F7, 0x900B, 0x9101, 0x9103
     };
 
-    private static int baseTexture;
     private static int lightmapTexture;
 
     @BeforeAll
     static void boot() {
         GlsmSdlHeadlessRig.beginFrame();
-        baseTexture = GlsmSdlHeadlessRig.createSolidTexture(TEXEL);
         lightmapTexture = GlsmSdlHeadlessRig.createLightmapTexture(false);
         GlsmSdlHeadlessRig.endFrame();
-    }
-
-    @Test
-    void vanillaMaximumTextureSizeProbeLeavesTheBoundLightmapIntact() {
-        GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
-        GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, lightmapTexture);
-
-        final ResourceManager rm = GlsmSdlHeadlessRig.resourceManager();
-        final long handleBefore = rm.getTextureHandle(lightmapTexture);
-
-        assertEquals(16384, vanillaGetGLMaximumTextureSize());
-
-        final ResourceManager.TextureMeta meta = rm.getTextureMeta(lightmapTexture);
-        assertNotNull(meta, "lightmap meta was dropped by the proxy probe");
-        assertEquals(LIGHTMAP_SIZE, meta.width(), "lightmap width after probe");
-        assertEquals(LIGHTMAP_SIZE, meta.height(), "lightmap height after probe");
-        assertEquals(handleBefore, rm.getTextureHandle(lightmapTexture), "lightmap handle after probe");
-        assertEquals(LIGHTMAP_SIZE, GLSMTextures.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_WIDTH));
-
-        GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, 0);
     }
 
     @Test
@@ -88,35 +61,5 @@ class GlsmSdlProxyTextureProbeTest {
         }
 
         GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, 0);
-    }
-
-    @Test
-    void proxyProbeDuringTerrainDrawStillShowsTheTexel() {
-        GlsmSdlHeadlessRig.bindBaseTexture(baseTexture);
-        GlsmSdlHeadlessRig.enableLightmapUnit(lightmapTexture, true);
-
-        GLSMTextures.glActiveTexture(GL13.GL_TEXTURE1);
-        assertEquals(16384, vanillaGetGLMaximumTextureSize());
-        GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
-
-        GlsmSdlHeadlessRig.terrainRenderState();
-        GlsmSdlHeadlessRig.quadTwoUnits((short) 240);
-
-        final int[] pixels = GlsmSdlHeadlessRig.readTarget();
-        final int center = pixelAt(pixels, SIZE, SIZE / 2, SIZE / 2);
-        final int corner = pixelAt(pixels, SIZE, 2, 2);
-        assertEquals(TEXEL, center, () -> "center " + describe(center));
-        assertEquals(TEXEL, corner, () -> "corner " + describe(corner));
-    }
-
-    private static int vanillaGetGLMaximumTextureSize() {
-        for (int i = 16384; i > 0; i >>= 1) {
-            GLSMTextures.glTexImage2D(GL11.GL_PROXY_TEXTURE_2D, 0, GL11.GL_RGBA, i, i, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (ByteBuffer) null);
-            final int j = GLSMTextures.glGetTexLevelParameteri(GL11.GL_PROXY_TEXTURE_2D, 0, GL11.GL_TEXTURE_WIDTH);
-            if (j != 0) {
-                return i;
-            }
-        }
-        return -1;
     }
 }

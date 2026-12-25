@@ -9,6 +9,7 @@ import com.gtnewhorizons.angelica.glsm.shader.UniformDefaults;
 import com.gtnewhorizons.angelica.glsm.threading.AngelicaWorkers;
 import com.gtnewhorizons.angelica.spirv.object.PendingCompile.CompiledStage;
 import com.gtnewhorizons.angelica.spirv.prewarm.PrewarmCache;
+import com.gtnewhorizons.angelica.spirv.prewarm.StageStore;
 import com.gtnewhorizons.angelica.spirv.reflect.StageReflection;
 import com.gtnewhorizons.angelica.spirv.transform.ShaderTransform;
 import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
@@ -29,9 +30,9 @@ public final class StageCompiler<M> {
 
     private final Object2ObjectLinkedOpenHashMap<PrewarmCache.SourceKey, ShaderTransform.Transformed> transforms = new Object2ObjectLinkedOpenHashMap<>();
     private final PrewarmCache<M> prewarmed;
-    private final PrewarmCache.Store<M> store;
+    private final StageStore<M> store;
 
-    public StageCompiler(PrewarmCache<M> prewarmed, PrewarmCache.Store<M> store) {
+    public StageCompiler(PrewarmCache<M> prewarmed, StageStore<M> store) {
         this.prewarmed = prewarmed;
         this.store = store;
     }
@@ -148,7 +149,7 @@ public final class StageCompiler<M> {
         }
         final PrewarmCache.Compiled<M> compiled = prewarmed.compileAndReflect(source, glShaderType, "shader" + id, positionChain, diskKey == null);
         if (diskKey != null && compiled.reflection() != StageReflection.EMPTY) {
-            store.save(diskKey, glShaderType, ShaderCacheIO.toHeap(compiled.result().spirv()), compiled.reflection(), compiled.bindingMap(), null, null, null);
+            store.save(diskKey, ShaderCacheIO.toHeap(compiled.result().spirv()), compiled.reflection(), compiled.bindingMap(), null, null, null);
         }
         return new CompiledStage<>(compiled, source, boolUniforms, uniformDefaults);
     }

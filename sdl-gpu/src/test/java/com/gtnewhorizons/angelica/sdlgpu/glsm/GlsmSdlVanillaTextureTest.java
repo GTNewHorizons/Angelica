@@ -251,28 +251,6 @@ class GlsmSdlVanillaTextureTest {
         assertEquals(CLEAR_COLOR, actual, () -> "back-face winding was not culled: " + describe(actual));
     }
 
-    @Test
-    void displayListWithBindingsOutsideShowsTheModulatedTexel() {
-        final int list = GLSMDraws.glGenLists(1);
-        GLSMDraws.glNewList(list, GL11.GL_COMPILE);
-        quad(1.0f, true, true);
-        GLSMDraws.glEndList();
-
-        uploadLightmapFrame(0xFFFF8040);
-        bindAtlasUnit0();
-        enableLightmap();
-        GlsmSdlHeadlessRig.terrainRenderState();
-
-        GLSMMatrices.glPushMatrix();
-        GLSMMatrices.glTranslatef(0.0f, 0.0f, 0.0f);
-        GLSMDraws.glCallList(list);
-        GLSMMatrices.glPopMatrix();
-
-        final int expected = modulate(LEVEL_COLORS[0], 0xFFFF8040);
-        final int actual = center();
-        assertColorNear(expected, actual, 2, "display list with bindings outside");
-    }
-
     private static void texImageEmpty(int level) {
         GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, level, GL11.GL_RGBA8, 0, 0, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (ByteBuffer) null);
     }

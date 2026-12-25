@@ -12,9 +12,12 @@ import com.gtnewhorizons.angelica.glsm.GLSMQueries;
 import com.gtnewhorizons.angelica.glsm.GLSMRasterizer;
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
 import com.gtnewhorizons.angelica.glsm.GLSMVertexInput;
+import com.gtnewhorizons.angelica.spirv.util.MemoryAccess;
+import org.taumc.celeritas.lwjgl.GLExtension;
 import org.taumc.celeritas.lwjgl.LWJGLService;
 import org.taumc.celeritas.lwjgl.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.system.Pointer;
 
 import java.nio.Buffer;
 import java.nio.ByteBuffer;
@@ -27,6 +30,35 @@ public abstract class GpuLWJGLService implements LWJGLService {
     @Override public boolean isOpenGLVersionSupported(int major, int minor) {
         return major < 4 || (major == 4 && minor <= 6);
     }
+
+    @Override public boolean isExtensionSupported(GLExtension extension) {
+        return switch (extension) {
+            case ARB_buffer_storage,
+                 ARB_map_buffer_range,
+                 ARB_copy_buffer,
+                 ARB_multi_draw_indirect,
+                 ARB_draw_elements_base_vertex,
+                 ARB_sync,
+                 ARB_uniform_buffer_object,
+                 ARB_vertex_array_object,
+                 ARB_shader_storage_buffer_object,
+                 ARB_texture_buffer_object,
+                 EXT_texture_buffer_object,
+                 ARB_timer_query,
+                 KHR_debug
+                 -> true;
+            case ARB_debug_output,
+                 AMD_debug_output,
+                 ARB_compatibility,
+                 ARB_direct_state_access,
+                 ARB_texture_storage,
+                 ARB_base_instance,
+                 EXT_gpu_shader4
+                 -> false;
+        };
+    }
+
+    @Override public int getPointerSize() { return Pointer.POINTER_SIZE; }
 
     @Override public int glGenBuffers() { return GLSMBuffers.glGenBuffers(); }
     @Override public void glDeleteBuffers(int buffer) { GLSMBuffers.glDeleteBuffers(buffer); }
@@ -61,6 +93,9 @@ public abstract class GpuLWJGLService implements LWJGLService {
     @Override public void glTexImage2D(int target, int level, int internalFormat, int width, int height, int border, int format, int type, ByteBuffer pixels) {
         GLSMTextures.glTexImage2D(target, level, internalFormat, width, height, border, format, type, pixels);
     }
+    @Override public void glTexBuffer(int target, int internalFormat, int buffer) { GLSMTextures.glTexBuffer(target, internalFormat, buffer); }
+    @Override public void glTexBufferARB(int target, int internalFormat, int buffer) { GLSMTextures.glTexBuffer(target, internalFormat, buffer); }
+    @Override public void glTexBufferEXT(int target, int internalFormat, int buffer) { GLSMTextures.glTexBuffer(target, internalFormat, buffer); }
     @Override public void glTexParameteri(int target, int pname, int param) { GLSMTextures.glTexParameteri(target, pname, param); }
     @Override public ByteBuffer glMapBufferRange(int target, long offset, long length, int flags) {
         return GLSMBuffers.glMapBufferRange(target, offset, length, flags);
@@ -246,4 +281,18 @@ public abstract class GpuLWJGLService implements LWJGLService {
     @Override public void memSet(long address, int value, long bytes) { MemoryUtil.memSet(address, value, bytes); }
     @Override public void memCopy(long src, long dst, long bytes) { MemoryUtil.memCopy(src, dst, bytes); }
     @Override public ByteBuffer memSlice(ByteBuffer buffer, int offset, int capacity) { return memByteBuffer(memAddress(buffer) + offset, capacity); }
+
+    @Override public void memPutByte(long address, byte value) { MemoryAccess.putByte(address, value); }
+    @Override public void memPutShort(long address, short value) { MemoryAccess.putShort(address, value); }
+    @Override public void memPutInt(long address, int value) { MemoryAccess.putInt(address, value); }
+    @Override public void memPutFloat(long address, float value) { MemoryAccess.putFloat(address, value); }
+    @Override public void memPutLong(long address, long value) { MemoryAccess.putLong(address, value); }
+    @Override public void memPutAddress(long address, long value) { MemoryAccess.putAddress(address, value); }
+
+    @Override public byte memGetByte(long address) { return MemoryAccess.getByte(address); }
+    @Override public short memGetShort(long address) { return MemoryAccess.getShort(address); }
+    @Override public int memGetInt(long address) { return MemoryAccess.getInt(address); }
+    @Override public float memGetFloat(long address) { return MemoryAccess.getFloat(address); }
+    @Override public long memGetLong(long address) { return MemoryAccess.getLong(address); }
+    @Override public long memGetAddress(long address) { return MemoryAccess.getAddress(address); }
 }

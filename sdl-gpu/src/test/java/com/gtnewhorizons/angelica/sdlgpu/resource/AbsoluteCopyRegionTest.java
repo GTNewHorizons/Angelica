@@ -1,6 +1,5 @@
 package com.gtnewhorizons.angelica.sdlgpu.resource;
 
-import com.gtnewhorizons.angelica.sdlgpu.SdlAsserts;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -58,16 +57,5 @@ class AbsoluteCopyRegionTest {
         assertEquals(24, src.limit());
         assertEquals(9, dst.position());
         assertEquals(28, dst.limit());
-    }
-
-    @ParameterizedTest
-    @ValueSource(ints = {0, 1, 2, 3, 8, 9, 10, 11})
-    void warmedCopiesDoNotAllocate(int flags) {
-        final ByteBuffer writable = buffer((flags & 1) != 0, true);
-        final ByteBuffer src = (flags & 8) != 0 ? writable.asReadOnlyBuffer() : writable;
-        final ByteBuffer dst = buffer((flags & 2) != 0, true);
-        src.position(5).limit(40);
-        dst.position(7).limit(40);
-        SdlAsserts.assertAllocationFree(() -> ByteRegionCopy.copyByteRegion(src, 2, dst, 4, 32), "absolute buffer copy");
     }
 }

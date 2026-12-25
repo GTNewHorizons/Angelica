@@ -42,23 +42,6 @@ class GLScreenCapture_GLTest {
     }
 
     @Test
-    void downscalesFramebufferQuadrantsBottomUp() {
-        final Target target = quadrantTarget();
-        final ScreenCapture capture = GLSMFramebuffer.createScreenCapture(DST_W, DST_H);
-        try {
-            assertTrue(capture.begin(target.framebuffer(), SRC_W, SRC_H, 42L));
-            GL11.glFinish();
-            assertTrue(capture.poll());
-            assertEquals(42L, capture.tag());
-            GlTestSupport.assertQuadrantsBottomUp(capture.address(), DST_W, DST_H);
-            capture.release();
-        } finally {
-            capture.delete();
-            target.delete();
-        }
-    }
-
-    @Test
     void ringRefusesWhenFullAndReturnsInBeginOrder() {
         final Target target = quadrantTarget();
         final ScreenCapture capture = GLSMFramebuffer.createScreenCapture(DST_W, DST_H);

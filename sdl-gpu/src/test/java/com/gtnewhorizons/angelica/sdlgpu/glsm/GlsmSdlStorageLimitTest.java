@@ -1,13 +1,17 @@
 package com.gtnewhorizons.angelica.sdlgpu.glsm;
 
+import com.gtnewhorizons.angelica.glsm.GLSMBuffers;
 import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
+import com.gtnewhorizons.angelica.glsm.GLSMQueries;
 import com.gtnewhorizons.angelica.glsm.GlTestSupport;
 import com.gtnewhorizons.angelica.sdlgpu.SDLGPUGate;
+import com.gtnewhorizons.angelica.sdlgpu.SdlTestRig;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL31;
 import org.lwjgl.opengl.GL43;
@@ -25,6 +29,15 @@ class GlsmSdlStorageLimitTest {
         final long limit = SDLGPUGate.device().storageBufferLimit();
         assertEquals(limit / Integer.BYTES, RENDER_BACKEND.getInteger(GL31.GL_MAX_TEXTURE_BUFFER_SIZE), "GL_MAX_TEXTURE_BUFFER_SIZE");
         assertEquals(limit, RENDER_BACKEND.getInteger(GL43.GL_MAX_SHADER_STORAGE_BLOCK_SIZE), "GL_MAX_SHADER_STORAGE_BLOCK_SIZE");
+    }
+
+    @Test
+    void aStorageBindingPastSixteenIsAccepted() {
+        final int buffer = GLSMBuffers.glGenBuffers();
+        GLSMBuffers.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 17, buffer);
+        assertEquals(GL11.GL_NO_ERROR, GLSMQueries.glGetError());
+        assertEquals(buffer, SdlTestRig.contextState().boundSsboByIndex[17]);
+        GLSMBuffers.glDeleteBuffers(buffer);
     }
 
     @Test

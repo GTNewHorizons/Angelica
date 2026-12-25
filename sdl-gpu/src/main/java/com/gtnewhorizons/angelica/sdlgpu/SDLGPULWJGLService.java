@@ -1,10 +1,8 @@
 package com.gtnewhorizons.angelica.sdlgpu;
 
 import com.gtnewhorizons.angelica.config.SystemProperties;
-import com.gtnewhorizons.angelica.glsm.GLSMTextures;
 import com.gtnewhorizons.angelica.glsm.backend.BackendManager;
 import com.gtnewhorizons.angelica.gpu.lwjgl.GpuLWJGLService;
-import com.gtnewhorizons.angelica.spirv.util.MemoryAccess;
 import org.taumc.celeritas.lwjgl.DebugMessageHandler;
 import org.taumc.celeritas.lwjgl.GLExtension;
 
@@ -37,33 +35,8 @@ public final class SDLGPULWJGLService extends GpuLWJGLService {
     }
 
     @Override public boolean isExtensionSupported(GLExtension extension) {
-        return switch (extension) {
-            case ARB_buffer_storage,
-                 ARB_map_buffer_range,
-                 ARB_copy_buffer,
-                 ARB_multi_draw_indirect,
-                 ARB_draw_elements_base_vertex,
-                 ARB_sync,
-                 ARB_uniform_buffer_object,
-                 ARB_vertex_array_object,
-                 ARB_shader_storage_buffer_object,
-                 ARB_texture_buffer_object,
-                 EXT_texture_buffer_object,
-                 KHR_debug
-                 -> true;
-            case ARB_timer_query,
-                 ARB_debug_output,
-                 AMD_debug_output,
-                 ARB_compatibility,
-                 ARB_direct_state_access,
-                 ARB_texture_storage,
-                 ARB_base_instance,
-                 EXT_gpu_shader4
-                 -> false;
-        };
+        return extension != GLExtension.ARB_timer_query && super.isExtensionSupported(extension);
     }
-
-    @Override public int getPointerSize() { return 8; } // 64-bit
 
     @Override public long nglMapBuffer(int target, int access) { return 0; }
     @Override public int glGetSynci(long sync, int pname, IntBuffer length) {
@@ -99,21 +72,4 @@ public final class SDLGPULWJGLService extends GpuLWJGLService {
 
     @Override public int setupDebugCallback(DebugMessageHandler handler) { return 0; }
     @Override public void disableDebugCallback() { }
-    @Override public void glTexBuffer(int target, int internalFormat, int buffer) { GLSMTextures.glTexBuffer(target, internalFormat, buffer); }
-    @Override public void glTexBufferARB(int target, int internalFormat, int buffer) { GLSMTextures.glTexBuffer(target, internalFormat, buffer); }
-    @Override public void glTexBufferEXT(int target, int internalFormat, int buffer) { GLSMTextures.glTexBuffer(target, internalFormat, buffer); }
-
-    @Override public void memPutByte(long address, byte value) { MemoryAccess.putByte(address, value); }
-    @Override public void memPutShort(long address, short value) { MemoryAccess.putShort(address, value); }
-    @Override public void memPutInt(long address, int value) { MemoryAccess.putInt(address, value); }
-    @Override public void memPutFloat(long address, float value) { MemoryAccess.putFloat(address, value); }
-    @Override public void memPutLong(long address, long value) { MemoryAccess.putLong(address, value); }
-    @Override public void memPutAddress(long address, long value) { MemoryAccess.putAddress(address, value); }
-
-    @Override public byte memGetByte(long address) { return MemoryAccess.getByte(address); }
-    @Override public short memGetShort(long address) { return MemoryAccess.getShort(address); }
-    @Override public int memGetInt(long address) { return MemoryAccess.getInt(address); }
-    @Override public float memGetFloat(long address) { return MemoryAccess.getFloat(address); }
-    @Override public long memGetLong(long address) { return MemoryAccess.getLong(address); }
-    @Override public long memGetAddress(long address) { return MemoryAccess.getAddress(address); }
 }

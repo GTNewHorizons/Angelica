@@ -31,24 +31,6 @@ public final class PrewarmCache<M> {
 
     public record Compiled<M>(SpirvCompiler.Result result, M bindingMap, StageReflection reflection) {}
 
-    public interface Store<M> {
-        boolean positionChain(int glShaderType);
-
-        ShaderDiskCache.Key prewarmKey(String source, int glShaderType, PerFrameUniformBlock perFrame, PerFrameUniformBlock perPass, boolean positionChain);
-
-        ShaderDiskCache.Key stageKey(String source, int glShaderType, boolean positionChain);
-
-        ShaderDiskCache.Key transformKey(String source, int glShaderType, PerFrameUniformBlock perFrame, PerFrameUniformBlock perPass);
-
-        Stage<M> load(ShaderDiskCache.Key key, int glShaderType);
-
-        void save(ShaderDiskCache.Key key, int glShaderType, byte[] spirv, StageReflection reflection, M bindingMap, Set<String> boolUniforms, Map<String, int[]> uniformDefaults, String source);
-
-        ShaderTransform.Transformed loadTransform(ShaderDiskCache.Key key);
-
-        void saveTransform(ShaderDiskCache.Key key, ShaderTransform.Transformed transformed);
-    }
-
     public record SourceKey(String source, int glShaderType, PerFrameUniformBlock perFrame, PerFrameUniformBlock perPass) {}
 
     private static final int PREWARM_CACHE_MAX = 256;
@@ -57,9 +39,9 @@ public final class PrewarmCache<M> {
     private final BindingPolicy<M> policy;
     private final TransformOptions options;
     private final int defaultUboBinding;
-    private final Store<M> store;
+    private final StageStore<M> store;
 
-    public PrewarmCache(BindingPolicy<M> policy, TransformOptions options, int defaultUboBinding, Store<M> store) {
+    public PrewarmCache(BindingPolicy<M> policy, TransformOptions options, int defaultUboBinding, StageStore<M> store) {
         this.policy = policy;
         this.options = options;
         this.defaultUboBinding = defaultUboBinding;
@@ -118,7 +100,7 @@ public final class PrewarmCache<M> {
             final byte[] heap = ShaderCacheIO.toHeap(spirv);
             ShaderCacheIO.lruPut(cache, key, new Stage<>(heap, compiled.reflection(), compiled.bindingMap(), pre.boolUniforms(), pre.uniformDefaults(), pre.source()), PREWARM_CACHE_MAX);
             if (diskKey != null && (!graphics || compiled.reflection() != StageReflection.EMPTY)) {
-                store.save(diskKey, glShaderType, heap, compiled.reflection(), compiled.bindingMap(), pre.boolUniforms(), pre.uniformDefaults(), pre.source());
+                store.save(diskKey, heap, compiled.reflection(), compiled.bindingMap(), pre.boolUniforms(), pre.uniformDefaults(), pre.source());
             }
         } finally {
             memFree(spirv);

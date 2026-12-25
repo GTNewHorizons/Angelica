@@ -6,6 +6,7 @@ import com.gtnewhorizons.angelica.sdlgpu.shader.cross.CrossCompileCache;
 import com.gtnewhorizons.angelica.sdlgpu.shader.cross.CrossCompileCache.Output;
 import com.gtnewhorizons.angelica.sdlgpu.shader.cross.CrossCompileUtil;
 import com.gtnewhorizons.angelica.spirv.patch.SpirvPatcher;
+import com.gtnewhorizons.angelica.spirv.prewarm.StorePayloads;
 import com.gtnewhorizons.angelica.spirv.reflect.SpirvReflector;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -31,8 +32,8 @@ public final class MslCrossCompile {
 
     public static final int SPVC_MSL_3_1 = mslVersion(3, 1, 0);
 
-    private static final CrossCompileCache CACHE = new CrossCompileCache("msl", () -> CrossCompileUtil.spvcId() + '|' + BackendOptions.metalVersion(), (spirv, glShaderType) -> compileAtVersion(spirv, glShaderType, configuredVersion()));
-    private static final CrossCompileCache CACHE_3_1 = new CrossCompileCache("msl31", CrossCompileUtil::spvcId, (spirv, glShaderType) -> compileAtVersion(spirv, glShaderType, SPVC_MSL_3_1));
+    private static final CrossCompileCache CACHE = new CrossCompileCache("msl", () -> StorePayloads.spvcId() + '|' + BackendOptions.metalVersion(), (spirv, glShaderType) -> compileAtVersion(spirv, glShaderType, configuredVersion()));
+    private static final CrossCompileCache CACHE_3_1 = new CrossCompileCache("msl31", StorePayloads::spvcId, (spirv, glShaderType) -> compileAtVersion(spirv, glShaderType, SPVC_MSL_3_1));
 
     @FunctionalInterface
     private interface BufferSlotFn { public int slot(int set, int binding); }

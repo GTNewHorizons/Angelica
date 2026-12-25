@@ -2,13 +2,22 @@ package com.gtnewhorizons.angelica.sdlgpu;
 
 import com.gtnewhorizons.angelica.config.SystemProperties;
 import org.junit.jupiter.api.Test;
+import org.taumc.celeritas.lwjgl.GLExtension;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SDLGPULWJGLServiceGatingTest {
+
+    @Test
+    void sdlHasNoTimerQueries() {
+        final SDLGPULWJGLService service = new SDLGPULWJGLService();
+        assertFalse(service.isExtensionSupported(GLExtension.ARB_timer_query));
+        assertTrue(service.isExtensionSupported(GLExtension.ARB_sync));
+    }
 
     @Test
     void anUnengagedSdlDeclinesAndNeverArmsTheFallbackTripwire() {

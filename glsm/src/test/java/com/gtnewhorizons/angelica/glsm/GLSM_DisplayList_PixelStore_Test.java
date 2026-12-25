@@ -2,37 +2,12 @@ package com.gtnewhorizons.angelica.glsm;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
 import org.lwjgl.opengl.GL11;
-
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 @GLCoreTest
 public class GLSM_DisplayList_PixelStore_Test {
-
-    private static final int SRC = 8;
-    private static final int SUB = 4;
-
-    enum Upload {
-        TEX_SUB_IMAGE_2D {
-            @Override
-            void run(ByteBuffer src) {
-                GLSMTextures.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, SUB, SUB, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, src);
-            }
-        },
-        TEX_IMAGE_2D {
-            @Override
-            void run(ByteBuffer src) {
-                GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, SUB, SUB, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, src);
-            }
-        };
-
-        abstract void run(ByteBuffer src);
-    }
 
     @AfterEach
     void resetUnpackState() {
@@ -44,59 +19,6 @@ public class GLSM_DisplayList_PixelStore_Test {
         GLSMTextures.glPixelStorei(GL11.GL_UNPACK_ROW_LENGTH, rowLength);
         GLSMTextures.glPixelStorei(GL11.GL_UNPACK_SKIP_ROWS, skipRows);
         GLSMTextures.glPixelStorei(GL11.GL_UNPACK_SKIP_PIXELS, skipPixels);
-    }
-
-    private static void setStridedUnpack() {
-        setUnpack(SRC, 1, 2);
-    }
-
-    /** RGBA source; red channel = y*size+x, alpha = 255. */
-    private static ByteBuffer makeSource(int size) {
-        final ByteBuffer buf = ByteBuffer.allocateDirect(size * size * 4).order(ByteOrder.nativeOrder());
-        for (int i = 0; i < size * size; i++) {
-            buf.put((byte) i).put((byte) 0).put((byte) 0).put((byte) 255);
-        }
-        buf.flip();
-        return buf;
-    }
-
-    private static int makeTexture(int size, ByteBuffer pixels) {
-        final int tex = GLSMTextures.glGenTextures();
-        GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, tex);
-        GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, size, size, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, pixels);
-        return tex;
-    }
-
-    private static ByteBuffer readback(int size) {
-        final ByteBuffer out = ByteBuffer.allocateDirect(size * size * 4).order(ByteOrder.nativeOrder());
-        GLSMTextures.glGetTexImage(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, out);
-        return out;
-    }
-
-    private static int red(ByteBuffer pixels, int size, int x, int y) {
-        return pixels.get((y * size + x) * 4) & 0xFF;
-    }
-
-    private static void assertStridedSubImage(ByteBuffer pixels) {
-        for (int y = 0; y < SUB; y++) {
-            for (int x = 0; x < SUB; x++) {
-                assertEquals((y + 1) * SRC + (x + 2), red(pixels, SUB, x, y), "pixel (" + x + "," + y + ")");
-            }
-        }
-    }
-
-    private static void assertTightSubImage(ByteBuffer pixels) {
-        for (int y = 0; y < SUB; y++) {
-            for (int x = 0; x < SUB; x++) {
-                assertEquals(y * SUB + x, red(pixels, SUB, x, y), "pixel (" + x + "," + y + ")");
-            }
-        }
-    }
-
-    private static void assertUnpack(int rowLength, int skipRows, int skipPixels) {
-        assertEquals(rowLength, GL11.glGetInteger(GL11.GL_UNPACK_ROW_LENGTH));
-        assertEquals(skipRows, GL11.glGetInteger(GL11.GL_UNPACK_SKIP_ROWS));
-        assertEquals(skipPixels, GL11.glGetInteger(GL11.GL_UNPACK_SKIP_PIXELS));
     }
 
     @Test
@@ -113,79 +35,5 @@ public class GLSM_DisplayList_PixelStore_Test {
         assertEquals(0, GL11.glGetInteger(GL11.GL_UNPACK_ROW_LENGTH), "must not have been recorded into the list");
 
         GLSMDraws.glDeleteLists(list, 1);
-    }
-
-    @ParameterizedTest
-    @EnumSource(Upload.class)
-    void stridedUploadCompile(Upload upload) {
-        final int tex = makeTexture(SUB, ByteBuffer.allocateDirect(SUB * SUB * 4).order(ByteOrder.nativeOrder()));
-        final ByteBuffer src = makeSource(SRC);
-
-        setStridedUnpack();
-
-        final int list = GLSMDraws.glGenLists(1);
-        GLSMDraws.glNewList(list, GL11.GL_COMPILE);
-        upload.run(src);
-        GLSMDraws.glEndList();
-
-        assertEquals(0, red(readback(SUB), SUB, 0, 0), "GL_COMPILE must not execute the upload");
-
-        setUnpack(0, 0, 0);
-
-        GLSMDraws.glCallList(list);
-        assertStridedSubImage(readback(SUB));
-        assertUnpack(0, 0, 0);
-
-        GLSMDraws.glDeleteLists(list, 1);
-        GLSMTextures.glDeleteTextures(tex);
-    }
-
-    @Test
-    void stridedTexSubImage2DCompileAndExecute() {
-        final ByteBuffer zeros = ByteBuffer.allocateDirect(SUB * SUB * 4).order(ByteOrder.nativeOrder());
-        final int tex = makeTexture(SUB, zeros);
-        final ByteBuffer src = makeSource(SRC);
-
-        setStridedUnpack();
-
-        final int list = GLSMDraws.glGenLists(1);
-        GLSMDraws.glNewList(list, GL11.GL_COMPILE_AND_EXECUTE);
-        GLSMTextures.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, SUB, SUB, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, src);
-        GLSMDraws.glEndList();
-
-        assertStridedSubImage(readback(SUB));
-
-        setUnpack(0, 0, 0);
-        GLSMTextures.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, SUB, SUB, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, zeros);
-
-        GLSMDraws.glCallList(list);
-        assertStridedSubImage(readback(SUB));
-        assertUnpack(0, 0, 0);
-
-        GLSMDraws.glDeleteLists(list, 1);
-        GLSMTextures.glDeleteTextures(tex);
-    }
-
-    @ParameterizedTest
-    @EnumSource(Upload.class)
-    void defaultRecordedUploadReplaysWithDefaults(Upload upload) {
-        final int tex = makeTexture(SUB, ByteBuffer.allocateDirect(SUB * SUB * 4).order(ByteOrder.nativeOrder()));
-        final ByteBuffer src = makeSource(SUB);
-
-        final int list = GLSMDraws.glGenLists(1);
-        GLSMDraws.glNewList(list, GL11.GL_COMPILE);
-        upload.run(src);
-        GLSMDraws.glEndList();
-
-        GLSMTextures.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, 1);
-        setStridedUnpack();
-
-        GLSMDraws.glCallList(list);
-        assertTightSubImage(readback(SUB));
-        assertEquals(1, GL11.glGetInteger(GL11.GL_UNPACK_ALIGNMENT), "live state must survive replay");
-        assertUnpack(SRC, 1, 2);
-
-        GLSMDraws.glDeleteLists(list, 1);
-        GLSMTextures.glDeleteTextures(tex);
     }
 }

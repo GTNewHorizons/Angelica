@@ -8,6 +8,7 @@ import net.coderbot.iris.rendertarget.RenderTargets;
 import net.coderbot.iris.shaderpack.PackRenderTargetDirectives;
 import net.coderbot.iris.shaderpack.PackShadowDirectives;
 import net.coderbot.iris.shadows.ShadowRenderTargets;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Vector2i;
 import org.joml.Vector4f;
 import com.gtnewhorizons.angelica.glsm.GLSMQueries;
@@ -32,21 +33,9 @@ public class ClearPassCreator {
 			final int buffer = bufferI;
 
 			if (fullClear || settings.shouldClear()) {
-				Vector4f defaultClearColor;
-
-				if (buffer == 0) {
-					// colortex0 is cleared to the fog color (with 1.0 alpha) by default.
-					defaultClearColor = null;
-				} else if (buffer == 1) {
-					// colortex1 is cleared to solid white (with 1.0 alpha) by default.
-					defaultClearColor = new Vector4f(1.0f, 1.0f, 1.0f, 1.0f);
-				} else {
-					// all other buffers are cleared to solid black (with 0.0 alpha) by default.
-					defaultClearColor = new Vector4f(0.0f, 0.0f, 0.0f, 0.0f);
-				}
-
 				RenderTarget target = renderTargets.get(buffer);
-				Vector4f clearColor = settings.getClearColor().orElse(defaultClearColor);
+				if (target == null) return;
+				Vector4f clearColor = getClearColor(buffer, settings);
 				clearByColor.computeIfAbsent(new Vector2i(target.getWidth(), target.getHeight()), size -> new HashMap<>()).computeIfAbsent(new ClearPassInformation(clearColor, target.getWidth(), target.getHeight()), color -> new IntArrayList()).add(buffer);
 			}
 		});
@@ -78,6 +67,24 @@ public class ClearPassCreator {
 		});
 
 		return ImmutableList.copyOf(clearPasses);
+	}
+
+	@Nullable
+	public static Vector4f getClearColor(int buffer, PackRenderTargetDirectives.RenderTargetSettings settings) {
+		Vector4f defaultClearColor;
+
+		if (buffer == 0) {
+			// colortex0 is cleared to the fog color (with 1.0 alpha) by default.
+			defaultClearColor = null;
+		} else if (buffer == 1) {
+			// colortex1 is cleared to solid white (with 1.0 alpha) by default.
+			defaultClearColor = new Vector4f(1.0f, 1.0f, 1.0f, 1.0f);
+		} else {
+			// all other buffers are cleared to solid black (with 0.0 alpha) by default.
+			defaultClearColor = new Vector4f(0.0f, 0.0f, 0.0f, 0.0f);
+		}
+
+		return settings.getClearColor().orElse(defaultClearColor);
 	}
 
 	public static ImmutableList<ClearPass> createShadowClearPasses(ShadowRenderTargets renderTargets, boolean fullClear,

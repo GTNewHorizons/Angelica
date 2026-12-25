@@ -1,10 +1,14 @@
 package net.coderbot.iris.rendertarget;
 
 import com.google.common.collect.ImmutableSet;
+import com.gtnewhorizons.angelica.glsm.GLSMAttribStack;
+import com.gtnewhorizons.angelica.glsm.GLSMBlend;
 import com.gtnewhorizons.angelica.glsm.GLSMFramebuffer;
+import com.gtnewhorizons.angelica.glsm.GLSMRasterizer;
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
 import com.gtnewhorizons.angelica.glsm.GLStateManager;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
+import com.gtnewhorizons.angelica.glsm.StateSet;
 import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
 import lombok.Getter;
 import net.minecraft.client.Minecraft;
@@ -14,9 +18,12 @@ import net.coderbot.iris.gl.framebuffer.GlFramebuffer;
 import net.coderbot.iris.gl.framebuffer.ParityFramebuffer;
 import com.gtnewhorizons.angelica.glsm.texture.DepthBufferFormat;
 import net.coderbot.iris.gl.texture.DepthCopyStrategy;
+import net.coderbot.iris.pipeline.ClearPassCreator;
 import net.coderbot.iris.shaderpack.PackDirectives;
 import net.coderbot.iris.shaderpack.PackRenderTargetDirectives;
 import org.joml.Vector2i;
+import org.joml.Vector4f;
+import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
 
@@ -26,6 +33,11 @@ import java.util.Map;
 
 public class RenderTargets {
 	private final RenderTarget[] targets;
+	private final Map<Integer, PackRenderTargetDirectives.RenderTargetSettings> targetSettingsMap;
+	private final PackDirectives packDirectives;
+	@Getter
+	private int createdTargetCount;
+	private boolean destroyed;
 	private int currentDepthTexture;
 	private DepthBufferFormat currentDepthFormat;
 
@@ -53,19 +65,8 @@ public class RenderTargets {
 	public RenderTargets(int width, int height,  int depthTexture, int depthBufferVersion, DepthBufferFormat depthFormat, Map<Integer, PackRenderTargetDirectives.RenderTargetSettings> renderTargets, PackDirectives packDirectives) {
         targets = new RenderTarget[renderTargets.size()];
 
-		renderTargets.forEach((index, settings) -> {
-			// TODO: Handle mipmapping?
-			Vector2i dimensions = packDirectives.getTextureScaleOverride(index, width, height);
-			// Apply format fallback for opengl versions with limited color-renderable format support (e.g., macOS GL 2.1)
-			var requestedFormat = settings.getInternalFormat();
-			var actualFormat = requestedFormat.getColorRenderableFallback();
-			if (actualFormat != requestedFormat) {
-				Iris.logger.info("Render target {} using fallback format {} (requested {})", index, actualFormat, requestedFormat);
-			}
-			targets[index] = RenderTarget.builder().setDimensions(dimensions.x, dimensions.y)
-					.setInternalFormat(actualFormat)
-					.setPixelFormat(actualFormat.getPixelFormat()).build();
-		});
+		this.targetSettingsMap = renderTargets;
+		this.packDirectives = packDirectives;
 		this.currentDepthTexture = depthTexture;
 		this.currentDepthFormat = depthFormat;
 		this.copyStrategy = DepthCopyStrategy.fastest(copyDepthFormat().isCombinedStencil());
@@ -98,17 +99,21 @@ public class RenderTargets {
 
 	public void markAllDirty() {
 		for (RenderTarget target : targets) {
-			target.markBothDirty();
+			if (target != null) target.markBothDirty();
 		}
 	}
 
 	public void destroy() {
+		destroyed = true;
+
 		for (GlFramebuffer owned : ownedFramebuffers) {
 			owned.destroy();
 		}
 
 		for (RenderTarget target : targets) {
-			target.destroy();
+			if (target != null) {
+				target.destroy();
+			}
 		}
 
 		noTranslucents.destroy();
@@ -119,8 +124,75 @@ public class RenderTargets {
 		return targets.length;
 	}
 
+	@Nullable
 	public RenderTarget get(int index) {
 		return targets[index];
+	}
+
+	public RenderTarget getOrCreate(int index) {
+		createIfUnsure(index);
+
+		return targets[index];
+	}
+
+	public void createIfUnsure(int index) {
+		if (destroyed) {
+			throw new IllegalStateException("Tried to use destroyed RenderTargets");
+		}
+
+		if (targets[index] != null) return;
+
+		if (fullClearRequired) {
+			create(index);
+		} else {
+			createCleared(index);
+		}
+	}
+
+	private void create(int index) {
+		final PackRenderTargetDirectives.RenderTargetSettings settings = targetSettingsMap.get(index);
+		// TODO: Handle mipmapping?
+		final Vector2i dimensions = packDirectives.getTextureScaleOverride(index, cachedWidth, cachedHeight);
+		// Apply format fallback for opengl versions with limited color-renderable format support (e.g., macOS GL 2.1)
+		final var requestedFormat = settings.getInternalFormat();
+		final var actualFormat = requestedFormat.getColorRenderableFallback();
+		if (actualFormat != requestedFormat) {
+			Iris.logger.info("Render target {} using fallback format {} (requested {})", index, actualFormat, requestedFormat);
+		}
+		targets[index] = RenderTarget.builder().setDimensions(dimensions.x, dimensions.y)
+				.setInternalFormat(actualFormat)
+				.setPixelFormat(actualFormat.getPixelFormat()).build();
+		createdTargetCount++;
+	}
+
+	private void createCleared(int index) {
+		final int boundTexture = GLSMTextures.getBoundTextureForServerState();
+		final int drawFramebuffer = GLSMFramebuffer.getDrawFramebuffer();
+		final int readFramebuffer = GLSMFramebuffer.getReadFramebuffer();
+
+		final int saved = GLSMAttribStack.pushState(StateSet.forMask(GL11.GL_COLOR_BUFFER_BIT | GL11.GL_SCISSOR_BIT));
+		GlFramebuffer framebuffer = null;
+		try {
+			create(index);
+
+			framebuffer = new GlFramebuffer();
+			framebuffer.addColorAttachment(0, targets[index].getMainTexture());
+			framebuffer.addColorAttachment(1, targets[index].getAltTexture());
+			framebuffer.drawBuffers(new int[] {0, 1});
+
+			final Vector4f color = ClearPassCreator.getClearColor(index, targetSettingsMap.get(index));
+			framebuffer.bind();
+			GLSMRasterizer.disableScissorTest();
+			GLSMBlend.glColorMask(true, true, true, true);
+			GLSMBlend.glClearColor(color.x, color.y, color.z, color.w);
+			GLSMFramebuffer.glClear(GL11.GL_COLOR_BUFFER_BIT);
+		} finally {
+			GLSMFramebuffer.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, drawFramebuffer);
+			GLSMFramebuffer.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, readFramebuffer);
+			GLSMAttribStack.popStateTo(saved);
+			if (framebuffer != null) framebuffer.destroy();
+			GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, boundTexture);
+		}
 	}
 
 	public int getDepthTexture() {
@@ -187,7 +259,9 @@ public class RenderTargets {
             cachedHeight = newHeight;
 
             for (int i = 0; i < targets.length; i++) {
-                targets[i].resize(packDirectives.getTextureScaleOverride(i, newWidth, newHeight));
+                if (targets[i] != null) {
+                    targets[i].resize(packDirectives.getTextureScaleOverride(i, newWidth, newHeight));
+                }
             }
 
             fullClearRequired = true;
@@ -265,7 +339,7 @@ public class RenderTargets {
 		framebuffer.addDepthAttachment(currentDepthTexture);
 
 		// NB: Before OpenGL 3.0, all framebuffers are required to have a color attachment no matter what.
-		framebuffer.addColorAttachment(0, get(0).getMainTexture());
+		framebuffer.addColorAttachment(0, getOrCreate(0).getMainTexture());
 		framebuffer.noDrawBuffers();
 
 		return framebuffer;
@@ -355,7 +429,7 @@ public class RenderTargets {
 						+ getRenderTargetCount() + " render targets are supported.");
 			}
 
-			final RenderTarget target = this.get(drawBuffers[i]);
+			final RenderTarget target = this.getOrCreate(drawBuffers[i]);
 
 			boolean writesToMain = stageWritesToMain.contains(drawBuffers[i]);
 			if (flipParityBuffers && parity.parityBuffers().contains(drawBuffers[i])) {

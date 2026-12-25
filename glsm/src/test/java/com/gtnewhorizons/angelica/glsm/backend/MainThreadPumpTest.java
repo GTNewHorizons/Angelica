@@ -61,19 +61,20 @@ class MainThreadPumpTest {
     }
 
     @Test
-    void repeatedPumpsSubmitTheSameRunnable() {
+    void callsInARowPumpOnceAndPollEachTime() throws Exception {
         final InlineExecutor executor = new InlineExecutor();
         final AtomicInteger pumps = new AtomicInteger();
         final AtomicInteger polls = new AtomicInteger();
         final MainThreadPump p = pump(executor, pumps::incrementAndGet, polls::incrementAndGet);
 
-        for (int i = 0; i < 16; i++) {
-            p.pumpMessages();
+        for (int i = 0; i < 3; i++) {
+            for (int k = 0; k < 1_000; k++) p.pumpMessages();
+            Thread.sleep(2L);
         }
 
-        assertEquals(16, executor.submitted.size());
-        assertEquals(16, pumps.get());
-        assertEquals(16, polls.get());
+        assertEquals(3_000, polls.get());
+        assertTrue(pumps.get() >= 3 && pumps.get() < 1_500, pumps + " pumps");
+        assertEquals(pumps.get(), executor.submitted.size());
         final Runnable first = executor.submitted.get(0);
         for (Runnable r : executor.submitted) {
             assertSame(first, r, "pump must not allocate a new task per call");

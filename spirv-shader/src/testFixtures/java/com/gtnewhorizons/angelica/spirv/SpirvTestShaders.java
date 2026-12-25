@@ -1,9 +1,17 @@
 package com.gtnewhorizons.angelica.spirv;
 
 import com.gtnewhorizons.angelica.glsm.shader.SpirvCompiler;
+import com.gtnewhorizons.angelica.spirv.reflect.BlockReflection;
+import com.gtnewhorizons.angelica.spirv.reflect.ResourceCounts;
+import com.gtnewhorizons.angelica.spirv.reflect.StageReflection;
+import com.gtnewhorizons.angelica.spirv.reflect.StageVariable;
+import com.gtnewhorizons.angelica.spirv.reflect.UboMember;
 
 import java.nio.ByteBuffer;
+import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.fail;
 
 public final class SpirvTestShaders {
@@ -19,6 +27,20 @@ public final class SpirvTestShaders {
         final SpirvCompiler.Result r = SpirvCompiler.compile(source, shaderKind, "test_shader", options);
         if (r.spirv() == null) fail("shader compilation failed: " + r.error() + "\nsource:\n" + source);
         return r.spirv();
+    }
+
+    public static StageReflection fullReflection() {
+        final UboMember member = new UboMember("m", 1, 2, 3, 4, 5, 6, 7);
+        return new StageReflection(new ResourceCounts(1, 2, 3, 4), List.of("s"), List.of("u"), List.of("x"), List.of("i"), 64, List.of(member),
+            List.of(new StageVariable("in", 1, 2, 3, true, 4, 5)), List.of(new StageVariable("out", 6, 7, 8, false, 9, 10)), 11, 12, 13, 14, 15,
+            new BlockReflection[] { new BlockReflection(16, 17, List.of(member), true) }, List.of("t"), true);
+    }
+
+    public static void assertReflectionEquals(StageReflection e, StageReflection a) {
+        assertArrayEquals(e.blocks(), a.blocks());
+        assertEquals(e, new StageReflection(a.counts(), a.samplerNames(), a.unusedSamplerNames(), a.extraUniformNames(), a.storageImageNames(), a.uboSize(), a.uboMembers(),
+            a.inputs(), a.outputs(), a.maxOutputLocation(), a.numReadonlyStorageBuffers(), a.numReadwriteStorageBuffers(), a.numReadonlyStorageTextures(),
+            a.numReadwriteStorageTextures(), e.blocks(), a.bufferTextureNames(), a.hasFlatInputs()));
     }
 
     public static final String VERTEX_GLSL = """

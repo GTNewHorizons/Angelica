@@ -84,6 +84,20 @@ public class GLSM_StateQueryParity_GLTest {
                 return String.valueOf(GL11.glGetBoolean(pname));
             }
         },
+        INT4 {
+            @Override String glsm(int pname, int index) {
+                final int[] out = new int[4];
+                GLSMQueries.glGetInteger(pname, out);
+                return Arrays.toString(out);
+            }
+
+            @Override String driver(int pname, int index) {
+                // LWJGL 2 asks for room for a matrix.
+                final IntBuffer out = BufferUtils.createIntBuffer(16);
+                GL11.glGetInteger(pname, out);
+                return ints(out);
+            }
+        },
         INT_INDEXED {
             @Override String glsm(int pname, int index) {
                 return String.valueOf(GLSMQueries.glGetIntegeri(pname, index));
@@ -245,6 +259,10 @@ public class GLSM_StateQueryParity_GLTest {
 
     private static Row pixelStore(String label, int pname, int value, int fallback) {
         return new Row(label, 10, () -> GLSMTextures.glPixelStorei(pname, value), () -> GLSMTextures.glPixelStorei(pname, fallback), pname, Form.INT, 0);
+    }
+
+    private static Row faces(String label, int pname, int mode, int fallback, IntConsumer setter, Form form) {
+        return row(label, 11, () -> setter.accept(mode), () -> setter.accept(fallback), pname, form);
     }
 
     private static Row toggled(String label, int minVersion, int cap) {
@@ -470,6 +488,12 @@ public class GLSM_StateQueryParity_GLTest {
         GLSMDepthStencilAlpha.glDepthRangeIndexed(1, SAVED_RANGE[0], SAVED_RANGE[1]);
     }
 
+    private static void activateUnitsThatDoNotExist() {
+        GLSMTextures.glActiveTexture(GL13.GL_TEXTURE2);
+        GLSMTextures.glActiveTexture(0);
+        GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0 + GLStateManager.MAX_ACTIVE_TEXTURE_UNITS);
+    }
+
     private static void clipControlUpperLeft() {
         GLSMRasterizer.glClipControl(GL20.GL_UPPER_LEFT, GL45.GL_ZERO_TO_ONE);
     }
@@ -483,7 +507,21 @@ public class GLSM_StateQueryParity_GLTest {
         final Runnable noOffset = () -> GLSMRasterizer.glPolygonOffset(0.0f, 0.0f);
         final Runnable coverage = () -> GLSMRasterizer.glSampleCoverage(0.25f, true);
         final Runnable noCoverage = () -> GLSMRasterizer.glSampleCoverage(1.0f, false);
+        final Runnable firstUnit = () -> GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
+        final IntConsumer polygonMode = mode -> GLSMRasterizer.glPolygonMode(GL11.GL_FRONT_AND_BACK, mode);
+        final int[] viewport = new int[4];
         return Stream.of(
+            row("active texture is an enum", 13, () -> GLSMTextures.glActiveTexture(GL13.GL_TEXTURE3), firstUnit, GL13.GL_ACTIVE_TEXTURE, Form.INT),
+            row("active texture after units that do not exist", 13, GLSM_StateQueryParity_GLTest::activateUnitsThatDoNotExist, firstUnit, GL13.GL_ACTIVE_TEXTURE, Form.INT),
+            row("depth writemask off as an int", 11, () -> GLSMDepthStencilAlpha.glDepthMask(false), () -> GLSMDepthStencilAlpha.glDepthMask(true), GL11.GL_DEPTH_WRITEMASK, Form.INT),
+            row("depth writemask on as an int", 11, () -> GLSMDepthStencilAlpha.glDepthMask(true), () -> {}, GL11.GL_DEPTH_WRITEMASK, Form.INT),
+            faces("cull face mode", GL11.GL_CULL_FACE_MODE, GL11.GL_FRONT, GL11.GL_BACK, GLSMRasterizer::glCullFace, Form.INT),
+            faces("polygon mode", GL11.GL_POLYGON_MODE, GL11.GL_LINE, GL11.GL_FILL, polygonMode, Form.INT),
+            faces("polygon mode of both faces", GL11.GL_POLYGON_MODE, GL11.GL_LINE, GL11.GL_FILL, polygonMode, Form.INT4),
+            row("viewport", 11, () -> {
+                GLSMQueries.glGetInteger(GL11.GL_VIEWPORT, viewport);
+                GLSMRasterizer.glViewport(3, 5, 17, 23);
+            }, () -> GLSMRasterizer.glViewport(viewport[0], viewport[1], viewport[2], viewport[3]), GL11.GL_VIEWPORT, Form.INT4),
             backFunc("stencil back func", GL20.GL_STENCIL_BACK_FUNC),
             backFunc("stencil back ref", GL20.GL_STENCIL_BACK_REF),
             backFunc("stencil back value mask", GL20.GL_STENCIL_BACK_VALUE_MASK),
@@ -501,6 +539,10 @@ public class GLSM_StateQueryParity_GLTest {
             pixelStore("pack skip images", GL12.GL_PACK_SKIP_IMAGES, 2, 0),
             pixelStore("pack swap bytes", GL11.GL_PACK_SWAP_BYTES, 1, 0),
             pixelStore("pack lsb first", GL11.GL_PACK_LSB_FIRST, 1, 0),
+            pixelStore("unpack alignment", GL11.GL_UNPACK_ALIGNMENT, 1, 4),
+            pixelStore("unpack row length", GL11.GL_UNPACK_ROW_LENGTH, 64, 0),
+            pixelStore("unpack skip rows", GL11.GL_UNPACK_SKIP_ROWS, 3, 0),
+            pixelStore("unpack skip pixels", GL11.GL_UNPACK_SKIP_PIXELS, 2, 0),
             pixelStore("unpack image height", GL12.GL_UNPACK_IMAGE_HEIGHT, 9, 0),
             pixelStore("unpack skip images", GL12.GL_UNPACK_SKIP_IMAGES, 2, 0),
             pixelStore("unpack swap bytes", GL11.GL_UNPACK_SWAP_BYTES, 1, 0),

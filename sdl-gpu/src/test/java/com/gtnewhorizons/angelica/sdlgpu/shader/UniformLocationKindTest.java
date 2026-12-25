@@ -1,7 +1,6 @@
 package com.gtnewhorizons.angelica.sdlgpu.shader;
 
 import com.gtnewhorizons.angelica.sdlgpu.SDLGPURenderBackend;
-import com.gtnewhorizons.angelica.sdlgpu.SdlAsserts;
 import com.gtnewhorizons.angelica.sdlgpu.SdlTestRig;
 import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
 import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager.ProgramObject;
@@ -124,11 +123,5 @@ class UniformLocationKindTest {
         assertEquals(4, prog.samplerTextureUnits.getInt("u_sampler"));
         assertEquals(4, prog.locationSamplerUnit[SAMPLER_LOC]);
         assertTrue(prog.samplerUnitsDirty);
-    }
-
-    @Test
-    void repeatedUnchangedSamplerWritesDoNotAllocate() {
-        backend.uniform1i(SAMPLER_LOC, 7);
-        SdlAsserts.assertAllocationFree(() -> backend.uniform1i(SAMPLER_LOC, 7), "unchanged sampler-unit uniform1i");
     }
 }

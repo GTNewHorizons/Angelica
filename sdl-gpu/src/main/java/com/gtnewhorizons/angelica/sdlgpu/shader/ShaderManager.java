@@ -9,12 +9,13 @@ import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.glsm.shader.SpirvCompiler;
 import com.gtnewhorizons.angelica.glsm.shader.UniformDefaults;
 import com.gtnewhorizons.angelica.glsm.texture.StorageImageReads;
+import com.gtnewhorizons.angelica.gpu.shader.LogicOpKey;
+import com.gtnewhorizons.angelica.gpu.shader.LogicOpLowering;
 import com.gtnewhorizons.angelica.sdlgpu.SDLGPUGate;
 import com.gtnewhorizons.angelica.sdlgpu.compute.VertexWriteReplayer;
 import com.gtnewhorizons.angelica.sdlgpu.device.Device;
 import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
 import com.gtnewhorizons.angelica.sdlgpu.shader.cross.CrossCompileCache;
-import com.gtnewhorizons.angelica.sdlgpu.shader.cross.CrossCompileUtil;
 import com.gtnewhorizons.angelica.sdlgpu.shader.dxbc.DxbcCrossCompile;
 import com.gtnewhorizons.angelica.sdlgpu.shader.msl.MslCrossCompile;
 import com.gtnewhorizons.angelica.spirv.transform.ComputeSamplerAliasRewrite;
@@ -34,6 +35,7 @@ import com.gtnewhorizons.angelica.spirv.object.StageCompiler;
 import com.gtnewhorizons.angelica.spirv.patch.PrecisePositionChain;
 import com.gtnewhorizons.angelica.spirv.patch.SpirvPatcher;
 import com.gtnewhorizons.angelica.spirv.prewarm.PrewarmCache;
+import com.gtnewhorizons.angelica.spirv.prewarm.StorePayloads;
 import com.gtnewhorizons.angelica.spirv.reflect.ResourceCounts;
 import com.gtnewhorizons.angelica.spirv.reflect.SpirvReflector;
 import com.gtnewhorizons.angelica.spirv.reflect.SpvImageFormatMap;
@@ -132,7 +134,7 @@ public final class ShaderManager {
 
     private static final BindingPolicy<GraphicsBindingMap> GRAPHICS_POLICY = new GraphicsBindingPolicy();
     private static final BindingPolicy<ComputeBindingMap> COMPUTE_POLICY = new ComputeBindingPolicy();
-    private static final PrewarmCache<GraphicsBindingMap> PREWARM_CACHE = new PrewarmCache<>(GRAPHICS_POLICY, TRANSFORM_OPTIONS, DEFAULT_UBO_BINDING, new SdlStageStore(SDLGPUGate::device));
+    private static final PrewarmCache<GraphicsBindingMap> PREWARM_CACHE = new PrewarmCache<>(GRAPHICS_POLICY, TRANSFORM_OPTIONS, DEFAULT_UBO_BINDING, new SdlStageStore(TRANSFORM_OPTIONS, SDLGPUGate::device));
 
     static void clearPrewarmCache() {
         PREWARM_CACHE.clear();
@@ -145,7 +147,7 @@ public final class ShaderManager {
 
     public ShaderManager(Device device) {
         this.device = device;
-        this.stageStore = new SdlStageStore(() -> device);
+        this.stageStore = new SdlStageStore(TRANSFORM_OPTIONS, () -> device);
         this.compiler = new StageCompiler<>(PREWARM_CACHE, stageStore);
         this.objects = new ShaderObjects<>(compiler, ProgramObject::new);
     }
@@ -614,7 +616,7 @@ public final class ShaderManager {
     }
 
     private static ShaderDiskCache.Key variantKey(String vertexSource, List<UscaledRetype.Attrib> attribs, boolean positionChain) {
-        final ShaderDiskCache.Key key = ShaderDiskCache.key("sdl-vertex-variant").str(SpirvCompiler.toolchainId()).str(CrossCompileUtil.spvcId())
+        final ShaderDiskCache.Key key = ShaderDiskCache.key("sdl-vertex-variant").str(SpirvCompiler.toolchainId()).str(StorePayloads.spvcId())
             .str(vertexSource).b(positionChain).i(attribs.size());
         for (UscaledRetype.Attrib a : attribs) {
             key.str(a.name()).i(a.location()).i(a.declVecSize()).i(a.boundVecSize()).i(a.signed() ? 1 : 0);
@@ -625,7 +627,7 @@ public final class ShaderManager {
     private VertexVariant buildVertexVariant(int program, ProgramObject prog, List<UscaledRetype.Attrib> attribs) {
         final boolean positionChain = stageStore.positionChain(GL20.GL_VERTEX_SHADER);
         final ShaderDiskCache.Key diskKey = ShaderDiskCache.isEnabled() ? variantKey(prog.sdl(ShaderType.VERTEX).source, attribs, positionChain) : null;
-        final PrewarmCache.Stage<GraphicsBindingMap> cached = diskKey != null ? SdlStageStore.loadStage(diskKey) : null;
+        final PrewarmCache.Stage<GraphicsBindingMap> cached = diskKey != null ? stageStore.loadVariant(diskKey) : null;
         final PrewarmCache.Stage<GraphicsBindingMap> stage = cached != null ? cached : compileVertexVariant(program, prog.sdl(ShaderType.VERTEX).source, attribs, diskKey, positionChain);
         if (stage == null) return null;
 
@@ -658,7 +660,7 @@ public final class ShaderManager {
         return v;
     }
 
-    private static PrewarmCache.Stage<GraphicsBindingMap> compileVertexVariant(int program, String vertexSource, List<UscaledRetype.Attrib> attribs, ShaderDiskCache.Key diskKey, boolean positionChain) {
+    private PrewarmCache.Stage<GraphicsBindingMap> compileVertexVariant(int program, String vertexSource, List<UscaledRetype.Attrib> attribs, ShaderDiskCache.Key diskKey, boolean positionChain) {
         final String preprocessed = SpirvCompiler.preprocess(vertexSource, Shaderc.shaderc_vertex_shader, "variant" + program, TRANSFORM_OPTIONS.compileOptions());
         if (preprocessed == null) {
             LOG.warn("Vertex attribute conversion: program {} preprocessing failed; falling back to normalized coercion, values will be scaled", program);
@@ -679,7 +681,7 @@ public final class ShaderManager {
             final StageReflection refl = reflectStage(r.spirv(), ShaderType.VERTEX);
             final byte[] heap = ShaderCacheIO.toHeap(r.spirv());
             if (diskKey != null && refl != StageReflection.EMPTY) {
-                ShaderDiskCache.put(diskKey, ShaderStageSerializer.encode(heap, refl, GraphicsBindingMap.EMPTY, null, null, src));
+                stageStore.save(diskKey, heap, refl, GraphicsBindingMap.EMPTY, null, null, src);
             }
             return new PrewarmCache.Stage<>(heap, refl, GraphicsBindingMap.EMPTY, Set.of(), Map.of(), src);
         } finally {
@@ -730,7 +732,7 @@ public final class ShaderManager {
                     throw new IllegalStateException("glLogicOp variant: program " + program + " unexpected appended sampler " + name);
                 }
                 final int loc = Integer.parseInt(name.substring(LogicOpLowering.DST_SAMPLER_PREFIX.length()));
-                if (loc <= prev || LogicOpFormats.classAt(key, loc) == 0) {
+                if (loc <= prev || LogicOpKey.classAt(key, loc) == 0) {
                     throw new IllegalStateException("glLogicOp variant: program " + program + " appended samplers " + names.subList(baseNames.size(), names.size()) + " are not in location order");
                 }
                 prev = loc;

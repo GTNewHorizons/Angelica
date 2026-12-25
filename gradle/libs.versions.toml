@@ -59,6 +59,7 @@ junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
 
 # Versions come from junit-bom via platform()
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
+junit-jupiter-params = { module = "org.junit.jupiter:junit-jupiter-params" }
 junit-jupiter-api = { module = "org.junit.jupiter:junit-jupiter-api" }
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
 junit-platform-engine = { module = "org.junit.platform:junit-platform-engine" }

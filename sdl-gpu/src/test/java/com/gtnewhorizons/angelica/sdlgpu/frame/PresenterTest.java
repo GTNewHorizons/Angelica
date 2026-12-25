@@ -199,6 +199,7 @@ class PresenterTest {
         final int afterPresent = pumps.get();
         assertTrue(afterPresent >= 1, "the present task must pump");
 
+        Thread.sleep(2L);
         pump.pumpMessages();
         assertEquals(afterPresent + 1, pumps.get(), "after the present ends, client pumps run normally again");
     }

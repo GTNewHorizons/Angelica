@@ -1,6 +1,9 @@
 package com.gtnewhorizons.angelica.rendering.celeritas;
 
 import com.gtnewhorizons.angelica.glsm.GLCoreTest;
+import com.gtnewhorizons.angelica.glsm.GLSMAttribStack;
+import com.gtnewhorizons.angelica.glsm.GLSMFog;
+import com.gtnewhorizons.angelica.glsm.StateSet;
 import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
 import com.gtnewhorizons.angelica.proxy.ClientProxy;
 import com.gtnewhorizons.angelica.rendering.RenderRegionKeys;
@@ -9,6 +12,7 @@ import com.gtnewhorizons.angelica.rendering.celeritas.api.IrisShaderProviderHold
 import com.gtnewhorizons.angelica.rendering.culling.GpuTerrainCuller;
 import me.jellysquid.mods.sodium.client.gui.SodiumGameOptions;
 import me.jellysquid.mods.sodium.client.gui.options.named.MultiDrawMode;
+import me.jellysquid.mods.sodium.client.gui.options.named.TextureFilterMode;
 import org.embeddedt.embeddium.impl.gl.arena.GlBufferArena;
 import org.embeddedt.embeddium.impl.gl.device.CommandList;
 import org.embeddedt.embeddium.impl.gl.device.RenderDevice;
@@ -30,12 +34,16 @@ import org.embeddedt.embeddium.impl.render.chunk.vertex.format.ChunkMeshFormats;
 import org.embeddedt.embeddium.impl.render.viewport.CameraTransform;
 import org.joml.Matrix4f;
 import org.junit.jupiter.api.Test;
+import org.lwjgl.opengl.GL11;
 
 import java.lang.reflect.Field;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.doReturn;
@@ -92,6 +100,51 @@ class ChunkPassCleanupTest {
             }
         } finally {
             RenderDevice.exitManagedCode();
+            IrisShaderProviderHolder.setProvider(previous);
+            optionsField.set(null, previousOptions);
+        }
+    }
+
+    @Test
+    void theFirstDrawFindsTheProgramsOfTheNewRenderer() throws ReflectiveOperationException {
+        final IrisShaderProvider previous = IrisShaderProviderHolder.getProvider();
+        final TerrainRenderPass pass = new TerrainRenderPass("solid", TerrainRenderPass.PipelineState.DEFAULT,
+            false, false, false, false, 0, ChunkMeshFormats.VANILLA_LIKE, QuadPrimitiveType.TRIANGULATED, Map.of());
+        final Material material = new Material(pass, AlphaCutoffParameter.ZERO, false);
+        final RenderPassConfiguration<String> config = new RenderPassConfiguration<>(
+            Map.of("solid", material), Map.of("solid", List.of(pass)), material, material, material, TerrainSampling.NATIVE);
+        final Field optionsField = ClientProxy.class.getDeclaredField("CONFIG");
+        optionsField.setAccessible(true);
+        final Object previousOptions = optionsField.get(null);
+        final SodiumGameOptions options = new SodiumGameOptions();
+        options.advanced.multiDrawMode = MultiDrawMode.DIRECT;
+        options.quality.textureFilterMode = TextureFilterMode.NONE;
+        IrisShaderProviderHolder.setProvider(null);
+        optionsField.set(null, options);
+        final int depth = GLSMAttribStack.pushState(StateSet.forMask(GL11.GL_ALL_ATTRIB_BITS));
+        RenderDevice.enterManagedCode();
+        try {
+            GLSMFog.disableFog();
+            GLSMFog.glFogi(GL11.GL_FOG_MODE, GL11.GL_EXP);
+            final CommandList commandList = RenderDevice.INSTANCE.createCommandList();
+            final AngelicaChunkRenderer renderer = new AngelicaChunkRenderer(RenderDevice.INSTANCE, config);
+            try {
+                final List<GlProgram<?>> built = new ArrayList<>(Reflect.<Map<?, GlProgram<?>>>get(renderer, "programs").values());
+
+                GLSMFog.enableFog();
+                GLSMFog.glFogi(GL11.GL_FOG_MODE, GL11.GL_LINEAR);
+                renderer.begin(pass);
+                final GlProgram<?> drawn = Reflect.get(renderer, "activeProgram");
+                renderer.end(pass);
+
+                assertNotNull(drawn);
+                assertEquals(List.of(drawn), built);
+            } finally {
+                renderer.delete(commandList);
+            }
+        } finally {
+            RenderDevice.exitManagedCode();
+            GLSMAttribStack.popStateTo(depth);
             IrisShaderProviderHolder.setProvider(previous);
             optionsField.set(null, previousOptions);
         }

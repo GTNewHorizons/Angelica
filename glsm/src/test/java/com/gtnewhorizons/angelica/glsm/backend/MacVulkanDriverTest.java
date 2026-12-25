@@ -132,6 +132,23 @@ class MacVulkanDriverTest {
         assertFalse(out.exists());
     }
 
+    private static final Located WITH_ICD = new Located(Driver.KOSMICKRISP, Source.SYSTEM, KK_SYSTEM.library(), KK_SYSTEM.icd());
+
+    @Test
+    void exportsTheIcdWhenTheUserChoseNone() {
+        assertEquals(KK_SYSTEM.icd(), MacVulkanDriver.icdToExport(WITH_ICD, null, ""));
+    }
+
+    @Test
+    void keepsTheUsersDriverFiles() {
+        assertNull(MacVulkanDriver.icdToExport(WITH_ICD, "mine.json", null));
+    }
+
+    @Test
+    void keepsTheUsersIcdFilenames() {
+        assertNull(MacVulkanDriver.icdToExport(WITH_ICD, null, "mine.json"));
+    }
+
     @Test
     void archAndOsVersion() {
         assertEquals("arm64", MacVulkanDriver.archName("aarch64"));

@@ -117,13 +117,6 @@ public final class CubeParityFixture {
         GLSMLighting.glColorMaterial(GL11.GL_FRONT_AND_BACK, GL11.GL_AMBIENT_AND_DIFFUSE);
     }
 
-    public static void disableDirectionalLight() {
-        GLSMEnable.glDisable(GL11.GL_COLOR_MATERIAL);
-        GLSMEnable.glDisable(GL11.GL_LIGHT0);
-        GLSMEnable.glDisable(GL11.GL_NORMALIZE);
-        GLSMEnable.glDisable(GL11.GL_LIGHTING);
-    }
-
     private static FloatBuffer fill(FloatBuffer buf, float x, float y, float z, float w) {
         buf.clear();
         buf.put(x).put(y).put(z).put(w).flip();

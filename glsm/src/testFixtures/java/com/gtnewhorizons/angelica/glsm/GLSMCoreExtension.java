@@ -1,8 +1,14 @@
 package com.gtnewhorizons.angelica.glsm;
 
-import com.gtnewhorizons.angelica.config.SystemProperties;
 import com.gtnewhorizons.angelica.glsm.ffp.ShaderManager;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMInitConfig;
+import com.gtnewhorizons.angelica.glsm.streaming.TessellatorStreamingDrawer;
+import com.gtnewhorizons.angelica.glsm.suite.GlBackend;
+import com.gtnewhorizons.angelica.glsm.suite.GlState;
+import com.gtnewhorizons.angelica.glsm.suite.GlSuite;
+import com.gtnewhorizons.angelica.glsm.suite.Need;
+import com.gtnewhorizons.angelica.glsm.suite.KnownFailures;
+import com.gtnewhorizons.angelica.glsm.suite.OpenGlKnownFailures;
 import org.junit.jupiter.api.extension.AfterEachCallback;
 import org.junit.jupiter.api.extension.BeforeAllCallback;
 import org.junit.jupiter.api.extension.BeforeEachCallback;
@@ -13,10 +19,13 @@ import org.lwjgl.opengl.Display;
 import org.lwjgl.opengl.DisplayMode;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL32;
+import org.lwjgl.opengl.GL33;
 import org.lwjgl.opengl.PixelFormat;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.fail;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.extension.ExtensionContext.Namespace.GLOBAL;
 
 /**
@@ -26,6 +35,43 @@ public class GLSMCoreExtension implements BeforeAllCallback, BeforeEachCallback,
 
     private static boolean started = false;
     private static Throwable startFailure;
+
+    private static KnownFailures knownFailures;
+
+    private static final GlBackend BACKEND = new GlBackend() {
+        @Override
+        public void nextFrame() {
+            // Legitimate no-op: OpenGL has no frames, and a swap leaves framebuffer 0 undefined.
+        }
+
+        @Override
+        public int[] window() {
+            return new int[] {Display.getWidth(), Display.getHeight()};
+        }
+
+        @Override
+        public boolean has(Need need) {
+            return switch (need) {
+                case BUFFER_STORAGE -> RenderSystem.supportsBufferStorage();
+                case CLEAR_TEXTURE -> RenderSystem.supportsClearTexture();
+                case COMPUTE -> RenderSystem.supportsCompute();
+                case CLIP_DISTANCES, FORMATLESS_STORES, GEOMETRY, SAMPLE_COUNTS -> true;
+                case GL_43 -> GLStateManager.capabilities.OpenGL43;
+                case GL_45 -> GLStateManager.capabilities.OpenGL45;
+                case GLSL_460 -> RenderSystem.getMaxGlslVersion() >= 460;
+                case MULTI_DRAW_INDIRECT -> RenderSystem.supportsMultiDrawIndirect();
+                case SSBO -> RenderSystem.supportsSSBO();
+                case TESSELLATED_POINTS, TESSELLATION -> RenderSystem.supportsTesselation();
+                case VERTEX_LAYER -> RenderSystem.hasExtension("GL_ARB_shader_viewport_layer_array");
+                case TIMESTAMPS -> GLSMQueries.glGetInteger64(GL33.GL_TIMESTAMP) != 0L;
+            };
+        }
+
+        @Override
+        public KnownFailures knownFailures() {
+            return knownFailures;
+        }
+    };
 
     @Override
     public void beforeAll(ExtensionContext context) throws LWJGLException {
@@ -43,9 +89,12 @@ public class GLSMCoreExtension implements BeforeAllCallback, BeforeEachCallback,
                 new ContextAttribs(3, 3).withProfileCore(true).withForwardCompatible(true));
 
             GLSMExtension.setMainThread(Thread.currentThread());
+            final Thread contextThread = Thread.currentThread();
             GLStateManager.initialize(GLSMInitConfig.builder()
                 .displaySize(800, 600)
-                .directDrawer(t -> {})
+                .directDrawer(tessellator -> {
+                    if (Thread.currentThread() == contextThread) TessellatorStreamingDrawer.drawDirect(tessellator);
+                })
                 .enableDSA(false)
                 .build());
             GLStateManager.setRunningSplash(false);
@@ -54,6 +103,7 @@ public class GLSMCoreExtension implements BeforeAllCallback, BeforeEachCallback,
             GLSMExtension.glVendor = GL11.glGetString(GL11.GL_VENDOR);
             GLSMExtension.glRenderer = GL11.glGetString(GL11.GL_RENDERER);
             GLSMExtension.glVersion = GL11.glGetString(GL11.GL_VERSION);
+            knownFailures = OpenGlKnownFailures.of(GLSMExtension.glVendor, GLSMExtension.glRenderer, GLSMExtension.glVersion);
             System.out.println("OpenGL Vendor: " + GLSMExtension.glVendor);
             System.out.println("OpenGL Renderer: " + GLSMExtension.glRenderer);
             System.out.println("OpenGL Version: " + GLSMExtension.glVersion);
@@ -62,6 +112,7 @@ public class GLSMCoreExtension implements BeforeAllCallback, BeforeEachCallback,
             if ((profileMask & GL32.GL_CONTEXT_CORE_PROFILE_BIT) == 0) {
                 throw new IllegalStateException("Expected a GL core context, got profile mask 0x" + Integer.toHexString(profileMask) + " (" + GLSMExtension.glVersion + ")");
             }
+            GlSuite.setBackend(BACKEND);
             context.getRoot().getStore(GLOBAL).put("GLSMCoreExtension", this);
             started = true;
         } catch (LWJGLException | RuntimeException | Error e) {
@@ -72,23 +123,22 @@ public class GLSMCoreExtension implements BeforeAllCallback, BeforeEachCallback,
 
     @Override
     public void beforeEach(ExtensionContext context) {
+        GlState.closeLeaks();
+        GlState.reset();
         while (GL11.glGetError() != GL11.GL_NO_ERROR) {}
         GLStateManager.primaryContext().errorValue = GL11.GL_NO_ERROR;
-        final ShaderManager ffp = ShaderManager.getInstance();
-        if (ffp.isActive()) {
-            ffp.deactivate();
-        }
+        // Suites keep what GlState.reset() activates under program 0, as the game does; the other tests activate it themselves.
+        if (!GlSuite.class.isAssignableFrom(context.getRequiredTestClass())) ShaderManager.getInstance().deactivate();
     }
 
     @Override
     public void afterEach(ExtensionContext context) {
         final int error = GL11.glGetError();
         while (GL11.glGetError() != GL11.GL_NO_ERROR) {}
-        final boolean ffpDisabled = !ShaderManager.isEnabled();
-        if (ffpDisabled) ShaderManager.enable();
+        final List<String> leaks = GlState.closeLeaks();
         GlsmRedirectAgent.assertNoFailures();
         assertEquals(GL11.GL_NO_ERROR, error, () -> "GL Error: 0x" + Integer.toHexString(error));
-        if (ffpDisabled) fail("test left FFP disabled");
+        assertTrue(leaks.isEmpty(), () -> "the test left " + leaks);
     }
 
     @Override
