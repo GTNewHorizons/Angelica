@@ -66,6 +66,15 @@ class ParityFlipStateTest {
     }
 
     @Test
+    void nextFrameStartsEvenWhenAsked() {
+        ParityFlipState state = new ParityFlipState(true);
+        state.finalizeParitySet(ImmutableSet.of(1), IntArrayList.of());
+        state.startNextFrameEven();
+        state.onFrameStart();
+        assertFalse(state.isOdd());
+    }
+
+    @Test
     void noToggleBeforeFinalize() {
         ParityFlipState state = new ParityFlipState(true);
         state.onFrameStart();
