@@ -274,6 +274,11 @@ public class DarkModeFontTransform {
             new MethodInfo("codechicken.nei.recipe.widget.RecipeWidget draw(II)V"),
             new MethodInfo("codechicken.nei.recipe.IRecipeHandler drawForeground(I)V")
         ),
+            // PersonalSpace
+        RecolorTarget.includeMethodCall(
+            new MethodInfo("me.eigenraven.personalspace.gui.WLabel drawImpl(IIF)V"),
+            new MethodInfo("net.minecraft.client.gui.FontRenderer func_85187_a(Ljava/lang/String;IIIZ)I # drawString")
+        ),
     //endregion
     //region Exclude Methods
             // Applied Energistics 2
@@ -422,6 +427,23 @@ public class DarkModeFontTransform {
         RecolorTarget.includeButtonMethodCall(
             new MethodInfo("serverutils.lib.gui.SimpleTextButton draw(Lserverutils/lib/gui/Theme;IIII)V"),
             new MethodInfo("serverutils.lib.gui.Theme drawString(Ljava/lang/String;IILserverutils/lib/icon/Color4I;I)I")
+        ),
+            // PersonalSpace
+        RecolorTarget.includeButtonMethodCall(
+            new MethodInfo("me.eigenraven.personalspace.gui.WButton drawImpl(IIF)V"),
+            new MethodInfo("net.minecraft.client.gui.FontRenderer func_85187_a(Ljava/lang/String;IIIZ)I # drawString")
+        ),
+        RecolorTarget.includeButtonMethodCall(
+            new MethodInfo("me.eigenraven.personalspace.gui.WSlider drawImpl(IIF)V"),
+            new MethodInfo("net.minecraft.client.gui.FontRenderer func_85187_a(Ljava/lang/String;IIIZ)I # drawString")
+        ),
+        RecolorTarget.includeButtonMethodCall(
+            new MethodInfo("me.eigenraven.personalspace.gui.WBlockDropdown drawImpl(IIF)V"),
+            new MethodInfo("net.minecraft.client.gui.FontRenderer func_85187_a(Ljava/lang/String;IIIZ)I # drawString")
+        ),
+        RecolorTarget.includeButtonMethodCall(
+            new MethodInfo("me.eigenraven.personalspace.gui.WBlockDropdown drawOpenDropdown(IIF)V"),
+            new MethodInfo("net.minecraft.client.gui.FontRenderer func_85187_a(Ljava/lang/String;IIIZ)I # drawString")
         ),
     //endregion
     };
