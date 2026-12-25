@@ -96,6 +96,12 @@ public class RenderTargets {
 		this.handDepthDirty = true;
 	}
 
+	public void markAllDirty() {
+		for (RenderTarget target : targets) {
+			target.markBothDirty();
+		}
+	}
+
 	public void destroy() {
 		for (GlFramebuffer owned : ownedFramebuffers) {
 			owned.destroy();

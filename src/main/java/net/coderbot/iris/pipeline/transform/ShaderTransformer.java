@@ -247,7 +247,7 @@ public class ShaderTransformer {
         final ShaderDiskCache.Key k = ShaderDiskCache.key("iris-transform").str(patch.name());
         parameters.appendDiskKey(k);
         k.i(RenderSystem.getMaxGlslVersion()).b(RenderSystem.supportsSSBO()).b(RenderSystem.supportsImageLoadStore())
-            .b(RenderSystem.isGLES()).b(RenderSystem.isClipDistanceEmulated()).b(RenderSystem.requiresSamplerAliasDedup()).b(RenderSystem.requiresLocalZeroInit()).b(RenderSystem.supportsGraphicsStageStorageWrites()).b(BackendManager.RENDER_BACKEND.supportsComputeImageAtomics()).str(RwImageStoreExtractor.atomicCustomImagesKey())
+            .b(RenderSystem.isGLES()).b(RenderSystem.isClipDistanceEmulated()).b(RenderSystem.requiresSamplerAliasDedup()).b(RenderSystem.supportsGraphicsStageStorageWrites()).b(BackendManager.RENDER_BACKEND.supportsComputeImageAtomics()).str(RwImageStoreExtractor.atomicCustomImagesKey())
             .i(maxSupportedHoistVersion);
         if (enabledRequirements == null) {
             k.i(-1);
@@ -438,9 +438,7 @@ public class ShaderTransformer {
         if (canEmitImageOps()) {
             SamplerToStorageImageRewriter.transformGrouped(computeTypes, parameters);
         }
-        if (RenderSystem.requiresLocalZeroInit()) {
-            LocalZeroInitTransformer.transformGrouped(computeTypes);
-        }
+        ZeroInitTransformer.transformGrouped(computeTypes);
 
         // Extract extensions
         final var extensions = versionPattern.matcher(GlslTransformUtils.getFormattedShader(parsedShader.pre(), "")).replaceFirst("").trim();
@@ -544,9 +542,7 @@ public class ShaderTransformer {
         if (canEmitImageOps()) {
             SamplerToStorageImageRewriter.transformGrouped(types, parameters);
         }
-        if (RenderSystem.requiresLocalZeroInit()) {
-            LocalZeroInitTransformer.transformGrouped(types);
-        }
+        ZeroInitTransformer.transformGrouped(types);
         for (var entry : types.entrySet()) {
             final PatchShaderType shaderType = entry.getKey();
             final Transformer transformer = entry.getValue();

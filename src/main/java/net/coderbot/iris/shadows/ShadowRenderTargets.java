@@ -199,19 +199,19 @@ public class ShadowRenderTargets {
 
 	public void captureTerrainSnapshot() {
 		ensureTerrainCaches();
-		RenderSystem.blitFramebuffer(depthSourceFb.getId(), terrainDepthCacheFb.getId(), 0, 0, resolution, resolution, 0, 0, resolution, resolution, GL11.GL_DEPTH_BUFFER_BIT, GL11.GL_NEAREST);
+		copyStrategy.copy(depthSourceFb, mainDepth.getTextureId(), null, terrainDepthCache.getTextureId(), resolution, resolution);
 		for (int i = 0; i < targets.length; i++) {
 			if (targets[i] == null) continue;
-			RenderSystem.blitFramebuffer(terrainColorSrcFb[i].getId(), terrainColorCacheFb[i].getId(), 0, 0, resolution, resolution, 0, 0, resolution, resolution, GL11.GL_COLOR_BUFFER_BIT, GL11.GL_NEAREST);
+			copyStrategy.copy(terrainColorSrcFb[i], targets[i].getMainTexture(), null, terrainColorCache[i], resolution, resolution);
 		}
 		terrainSnapshotValid = true;
 	}
 
 	public void restoreTerrainSnapshot() {
-		RenderSystem.blitFramebuffer(terrainDepthCacheFb.getId(), depthSourceFb.getId(), 0, 0, resolution, resolution, 0, 0, resolution, resolution, GL11.GL_DEPTH_BUFFER_BIT, GL11.GL_NEAREST);
+		copyStrategy.copy(terrainDepthCacheFb, terrainDepthCache.getTextureId(), null, mainDepth.getTextureId(), resolution, resolution);
 		for (int i = 0; i < targets.length; i++) {
 			if (targets[i] == null || terrainColorCacheFb == null || terrainColorCacheFb[i] == null) continue;
-			RenderSystem.blitFramebuffer(terrainColorCacheFb[i].getId(), terrainColorSrcFb[i].getId(), 0, 0, resolution, resolution, 0, 0, resolution, resolution, GL11.GL_COLOR_BUFFER_BIT, GL11.GL_NEAREST);
+			copyStrategy.copy(terrainColorCacheFb[i], terrainColorCache[i], null, targets[i].getMainTexture(), resolution, resolution);
 		}
 	}
 

@@ -93,7 +93,6 @@ class SDLGPUBufferQueryTest {
         final SDLGPURenderBackend backend = new SDLGPURenderBackend();
         assertTrue(backend.requiresSpirvShaders());
         assertTrue(backend.requiresSamplerAliasDedup());
-        assertTrue(backend.requiresLocalZeroInit());
         assertFalse(backend.supportsGraphicsStageStorageWrites());
         assertFalse(backend.supportsIntegerTextureSampling());
         assertTrue(backend.wantsPerFrameUniformBlocks());

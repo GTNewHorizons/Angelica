@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.sdlgpu.shader.msl;
 
+import com.gtnewhorizons.angelica.glsm.backend.BackendOptions;
 import com.gtnewhorizons.angelica.glsm.shader.GlslVulkanPreprocess;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderCacheIO;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderDiskCache;
@@ -33,7 +34,9 @@ import java.util.stream.Stream;
 import static com.gtnewhorizons.angelica.spirv.SpirvTestShaders.compileOrFail;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -88,6 +91,32 @@ class MslCrossCompileTest {
         assertTrue(msl.contains("bias(") && msl.contains("level("), msl);
         assertFalse(Pattern.compile("float (bias|level)\\(").matcher(msl).find(), msl);
     }
+
+    @Test
+    void biasedShadowLookupTranslates() {
+        final String msl = crossCompile(BIASED_SHADOW_GLSL, Shaderc.shaderc_fragment_shader, GL20.GL_FRAGMENT_SHADER, false).code();
+        assertTrue(msl.contains("sample_compare(") && msl.contains("bias(3.0)"), msl);
+    }
+
+    @Test
+    void metalVersionSettingReachesTranslationAndCacheKey() {
+        final String defaultKey = Reflect.invoke(cache().diskKey(new byte[4], GL20.GL_FRAGMENT_SHADER), "hex", new Class<?>[0]);
+        Reflect.setStatic(BackendOptions.class, "configMetalVersion", 22);
+        try {
+            assertThrows(RuntimeException.class, () -> crossCompile(BIASED_SHADOW_GLSL, Shaderc.shaderc_fragment_shader, GL20.GL_FRAGMENT_SHADER, false));
+            assertNotEquals(defaultKey, Reflect.<String>invoke(cache().diskKey(new byte[4], GL20.GL_FRAGMENT_SHADER), "hex", new Class<?>[0]));
+        } finally {
+            Reflect.setStatic(BackendOptions.class, "configMetalVersion", 23);
+        }
+    }
+
+    private static final String BIASED_SHADOW_GLSL = """
+        #version 460 core
+        layout(set = 2, binding = 0) uniform sampler2DShadow tex;
+        layout(location = 0) in vec3 uv;
+        layout(location = 0) out vec4 fragColor;
+        void main() { fragColor = vec4(texture(tex, uv, 3.0)); }
+        """;
 
     private static final String CHUNK_CULL_GLSL = """
         #version 460 core
@@ -457,7 +486,7 @@ class MslCrossCompileTest {
         """;
 
     @Test
-    void textureAtomicsLeaveRasterStagesAtMsl22() {
+    void textureAtomicsLeaveRasterStagesAtMsl23() {
         final ByteBuffer spirv = compileOrFail(FRAGMENT_IMAGE_ATOMIC_GLSL, Shaderc.shaderc_fragment_shader);
         try {
             assertTrue(SpirvPatcher.usesImageAtomics(spirv));

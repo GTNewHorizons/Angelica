@@ -612,7 +612,6 @@ public class SDLGPURenderBackend extends RenderBackend {
     @Override public boolean framebufferCompletenessIsMeaningful() { return false; }
     @Override public boolean requiresSpirvShaders() { return true; }
     @Override public boolean requiresSamplerAliasDedup() { return true; }
-    @Override public boolean requiresLocalZeroInit() { return true; }
     @Override public boolean supportsGraphicsStageStorageWrites() { return false; }
     @Override public boolean supportsIntegerTextureSampling() { return false; }
     @Override public boolean wantsPerFrameUniformBlocks() { return true; }

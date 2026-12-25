@@ -64,7 +64,6 @@ public abstract class RenderBackend {
     public boolean supportsGeometryShaders() { return true; }
     public boolean requiresSpirvShaders() { return false; }
     public boolean requiresSamplerAliasDedup() { return false; }
-    public boolean requiresLocalZeroInit() { return false; }
     public boolean supportsGraphicsStageStorageWrites() { return true; }
     public boolean supportsIntegerTextureSampling() { return true; }
     public boolean wantsPerFrameUniformBlocks() { return false; }

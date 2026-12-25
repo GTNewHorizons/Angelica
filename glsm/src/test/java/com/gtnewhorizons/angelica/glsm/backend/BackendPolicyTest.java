@@ -73,7 +73,6 @@ class BackendPolicyTest {
         final RenderBackend backend = new Lwjgl2GLRenderBackend();
         assertFalse(backend.requiresSpirvShaders());
         assertFalse(backend.requiresSamplerAliasDedup());
-        assertFalse(backend.requiresLocalZeroInit());
         assertTrue(backend.supportsGraphicsStageStorageWrites());
         assertTrue(backend.supportsIntegerTextureSampling());
         assertFalse(backend.wantsPerFrameUniformBlocks());

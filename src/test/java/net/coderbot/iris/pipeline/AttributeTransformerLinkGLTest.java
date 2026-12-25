@@ -350,6 +350,39 @@ class AttributeTransformerLinkGLTest {
         }
     }
 
+    @Test
+    void unsetStructGlobalGetsZeroAndLinks() {
+        final String vertex = """
+            #version 120
+            varying vec2 uv;
+            void main() {
+                uv = gl_MultiTexCoord0.xy;
+                gl_Position = ftransform();
+            }
+            """;
+        final String fragment = """
+            #version 120
+            struct Sky { vec3 sunglow; vec3 light[2]; };
+            struct Surface { Sky sky; bool water; float depth; };
+            Surface surface;
+            varying vec2 uv;
+            void main() {
+                surface.depth = uv.x;
+                surface.water = uv.y > 0.5;
+                surface.sky.light[0] = vec3(uv, 0.0);
+                gl_FragData[0] = vec4(surface.sky.sunglow + surface.sky.light[0] + surface.sky.light[1], surface.water ? 1.0 : surface.depth);
+            }
+            """;
+        final Map<PatchShaderType, String> result = TransformPatcher.patchComposite(vertex, null, fragment);
+        final int program = link("unsetStructGlobal", result);
+        try {
+            final String squashed = TransformTestSupport.squash(result.get(PatchShaderType.FRAGMENT));
+            assertTrue(squashed.contains("surface=Surface(Sky("), squashed);
+        } finally {
+            GLSMPrograms.glDeleteProgram(program);
+        }
+    }
+
     private static int samplerUnit(int program, String name) {
         final int location = GLSMPrograms.glGetUniformLocation(program, name);
         assertNotEquals(-1, location, name);

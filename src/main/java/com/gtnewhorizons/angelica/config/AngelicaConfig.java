@@ -533,6 +533,12 @@ public class AngelicaConfig {
     @Config.RequiresMcRestart
     public static MacVulkanDriverChoice macVulkanDriver;
 
+    @Config.Comment("Metal shader language version for SDL GPU on macOS as an integer (23 = 2.3). Lower it only if shaders fail to compile on macOS older than 11; some shader packs need 23.")
+    @Config.DefaultInt(23)
+    @Config.RangeInt(min = 22, max = 23)
+    @Config.RequiresMcRestart
+    public static int metalVersion;
+
     @Config.Comment("Fixes flickering overlays on SDL GPU. Disable if clouds or terrain look stretched.")
     @Config.DefaultBoolean(true)
     @Config.RequiresMcRestart

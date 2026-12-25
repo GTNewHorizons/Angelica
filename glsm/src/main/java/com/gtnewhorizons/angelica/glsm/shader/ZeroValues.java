@@ -19,13 +19,10 @@ public final class ZeroValues {
     public String typeName(GLSLParser.Type_specifierContext type) {
         final GLSLParser.Type_specifier_nonarrayContext base = type.type_specifier_nonarray();
         final GLSLParser.Struct_specifierContext struct = base.struct_specifier();
-        if (struct == null) {
-            final String name = index.text(base);
-            if (base.type_name() != null && !index.structs().containsKey(name)) throw new UnsupportedOperationException("the type " + name + " of a stage input is not declared");
-            return name;
-        }
-        if (struct.IDENTIFIER() == null) throw new UnsupportedOperationException("a stage input has a struct type without a name");
-        return struct.IDENTIFIER().getText();
+        if (struct == null && base.type_name() == null) return base.getText();
+        final String name = struct == null ? base.getText() : struct.IDENTIFIER() == null ? null : struct.IDENTIFIER().getText();
+        if (!index.structs().containsKey(name)) throw new UnsupportedOperationException("the type " + base.getText() + " is not a struct declared at global scope");
+        return name;
     }
 
     public int[] sizes(GLSLParser.@Nullable Array_specifierContext declarator, GLSLParser.@Nullable Array_specifierContext type) {
@@ -35,7 +32,7 @@ public final class ZeroValues {
         for (int d = 0; d < sizes.length; d++) {
             final GLSLParser.DimensionContext dimension = d < outer.size() ? outer.get(d) : inner.get(d - outer.size());
             final Integer size = constants.value(dimension.constant_expression());
-            if (size == null) throw new UnsupportedOperationException("the array size " + dimension.getText() + " of a stage input is not a constant expression");
+            if (size == null) throw new UnsupportedOperationException("the array size " + dimension.getText() + " is not a constant expression");
             sizes[d] = size;
         }
         return sizes;
@@ -56,7 +53,7 @@ public final class ZeroValues {
         return out.toString();
     }
 
-    private String zero(String type) {
+    public String zero(String type) {
         final GLSLParser.Struct_specifierContext struct = index.structs().get(type);
         if (struct == null) return type + "(0)";
         final StringBuilder out = new StringBuilder(type).append('(');
