@@ -1,5 +1,3 @@
-import java.time.Duration
-
 plugins {
     `java-library`
     `maven-publish`
@@ -125,11 +123,7 @@ val glesTest by tasks.registering(Test::class) {
     description = "Boots GLSM on the LWJGL3 GL backend in a real OpenGL ES 3.2 context."
     group = "verification"
     testClassesDirs = sourceSets["test"].output.classesDirs
-    classpath = glsmLwjgl2Stubs.plus(
-        sourceSets["test"].runtimeClasspath.filter { file ->
-            !file.name.startsWith("lwjgl-2.") && !file.name.startsWith("lwjgl_util-") && !file.name.startsWith("lwjgl-platform-")
-        }
-    )
+    classpath = glsmLwjgl2Stubs.plus(sourceSets["test"].runtimeClasspath.withoutLwjgl2())
     useJUnitPlatform {
         includeTags(glesTag)
     }
@@ -137,9 +131,7 @@ val glesTest by tasks.registering(Test::class) {
     javaAgent(glsmRedirectAgent)
     loadLwjgl3NativesFrom(unpackLwjgl3Natives)
     outputs.cacheIf { false }
-    timeout = Duration.ofMinutes(5)
-    systemProperty("junit.jupiter.execution.timeout.default", "60s")
-    systemProperty("junit.jupiter.execution.timeout.threaddump.enabled", "true")
+    limitRunTime()
     testLogging {
         events("passed", "skipped", "failed")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL

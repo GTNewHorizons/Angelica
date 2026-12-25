@@ -3,34 +3,59 @@ package com.gtnewhorizons.angelica.sdlgpu.shader;
 import com.gtnewhorizons.angelica.glsm.hooks.PerFrameUniformBlock;
 import com.gtnewhorizons.angelica.glsm.hooks.PerFrameUniformBlock.Member;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderCacheIO;
+import com.gtnewhorizons.angelica.glsm.shader.ShaderDiskCache;
 import com.gtnewhorizons.angelica.glsm.shader.UniformType;
+import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
+import com.gtnewhorizons.angelica.sdlgpu.device.Device;
 import com.gtnewhorizons.angelica.spirv.prewarm.PrewarmCache;
 import com.gtnewhorizons.angelica.spirv.transform.PerFrameBlockInjector;
 import com.gtnewhorizons.angelica.spirv.transform.ShaderTransform;
 import com.gtnewhorizons.angelica.spirv.transform.ShaderTransformChain;
 import com.gtnewhorizons.angelica.spirv.reflect.StageReflection;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL32;
 import org.lwjgl.util.shaderc.Shaderc;
 
 import java.nio.ByteBuffer;
-import java.util.Arrays;
-import java.util.LinkedHashSet;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import static com.gtnewhorizons.angelica.spirv.SpirvTestShaders.assertReflectionEquals;
 import static com.gtnewhorizons.angelica.spirv.SpirvTestShaders.compileOrFail;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.lwjgl.system.MemoryUtil.memFree;
 
-class ShaderStageSerializerTest {
+class SdlStageStoreTest {
+
+    private static final SdlStageStore STORE = new SdlStageStore(ShaderTransformChain.SDL_OPTIONS, Device::new);
+
+    @TempDir Path dir;
+
+    @BeforeEach
+    void openCache() {
+        ShaderDiskCache.configure(dir, "t");
+    }
+
+    @AfterEach
+    void closeCache() {
+        Reflect.setStatic(ShaderDiskCache.class, "root", null);
+    }
+
+    private static PrewarmCache.Stage<ShaderManager.GraphicsBindingMap> stored(Staged s, Set<String> bools, Map<String, int[]> defaults, String source) {
+        final ShaderDiskCache.Key key = STORE.stageKey(source, GL20.GL_VERTEX_SHADER, false);
+        STORE.save(key, s.spirv(), s.reflection(), s.map(), bools, defaults, source);
+        return STORE.load(key, GL20.GL_VERTEX_SHADER);
+    }
 
     private static final PerFrameUniformBlock BLOCK = new PerFrameUniformBlock(List.of(
         new Member("cameraPosition", UniformType.VEC3),
@@ -102,14 +127,6 @@ class ShaderStageSerializerTest {
         }
     }
 
-    private static void assertReflectionEquals(StageReflection e, StageReflection a) {
-        assertNotNull(a);
-        assertArrayEquals(e.blocks(), a.blocks());
-        assertEquals(e, new StageReflection(a.counts(), a.samplerNames(), a.unusedSamplerNames(), a.extraUniformNames(), a.storageImageNames(), a.uboSize(), a.uboMembers(),
-            a.inputs(), a.outputs(), a.maxOutputLocation(), a.numReadonlyStorageBuffers(), a.numReadwriteStorageBuffers(), a.numReadonlyStorageTextures(),
-            a.numReadwriteStorageTextures(), e.blocks(), a.bufferTextureNames(), a.hasFlatInputs()));
-    }
-
     private static void assertBindingMapEquals(ShaderManager.GraphicsBindingMap e, ShaderManager.GraphicsBindingMap a) {
         assertNotNull(a);
         assertArrayEquals(e.roStorageTextureGlSlots(), a.roStorageTextureGlSlots());
@@ -123,12 +140,6 @@ class ShaderStageSerializerTest {
         assertArrayEquals(new int[] {1, 2, 3}, defaults.get("u_weights"));
     }
 
-    private static byte[] encodedVertex() {
-        final String src = ShaderTransformChain.inject(VERTEX, BLOCK, null);
-        final Staged s = stage(src, Shaderc.shaderc_vertex_shader, GL20.GL_VERTEX_SHADER);
-        return ShaderStageSerializer.encode(s.spirv(), s.reflection(), s.map(), Set.of("b"), Map.of("u_scale", new int[] {5}), src);
-    }
-
     @Test
     void vertexStageRoundTrips() {
         final String src = ShaderTransformChain.inject(VERTEX, BLOCK, null);
@@ -138,8 +149,7 @@ class ShaderStageSerializerTest {
         assertTrue(s.reflection().uboMembers().stream().anyMatch(m -> m.arrayLen() > 1), "needs an array member");
         assertFalse(s.reflection().blocks()[PerFrameBlockInjector.BLOCK_PER_FRAME].members().isEmpty(), "needs the per-frame block");
 
-        final byte[] enc = ShaderStageSerializer.encode(s.spirv(), s.reflection(), s.map(), Set.of("u_flag", "u_other"), Map.of("u_scale", new int[] {-1}, "u_weights", new int[] {1, 2, 3}), src);
-        final PrewarmCache.Stage<ShaderManager.GraphicsBindingMap> d = ShaderStageSerializer.decode(enc);
+        final PrewarmCache.Stage<ShaderManager.GraphicsBindingMap> d = stored(s, Set.of("u_flag", "u_other"), Map.of("u_scale", new int[] {-1}, "u_weights", new int[] {1, 2, 3}), src);
         assertNotNull(d);
         assertArrayEquals(s.spirv(), d.spirv());
         assertReflectionEquals(s.reflection(), d.reflection());
@@ -159,7 +169,7 @@ class ShaderStageSerializerTest {
         assertEquals(List.of("", "u_Records"), s.reflection().bufferTextureNames(), "the list index is the slot in the block name");
         assertEquals(1, s.reflection().maxOutputLocation());
 
-        final PrewarmCache.Stage<ShaderManager.GraphicsBindingMap> d = ShaderStageSerializer.decode(ShaderStageSerializer.encode(s.spirv(), s.reflection(), s.map(), Set.of(), Map.of(), FRAGMENT));
+        final PrewarmCache.Stage<ShaderManager.GraphicsBindingMap> d = stored(s, Set.of(), Map.of(), FRAGMENT);
         assertNotNull(d);
         assertArrayEquals(s.spirv(), d.spirv());
         assertReflectionEquals(s.reflection(), d.reflection());
@@ -174,80 +184,8 @@ class ShaderStageSerializerTest {
         assertTrue(s.reflection().outputs().stream().anyMatch(v -> v.locationCount() > 1), "needs an array output");
         assertTrue(s.reflection().hasFlatInputs(), "needs a flat input");
 
-        final PrewarmCache.Stage<ShaderManager.GraphicsBindingMap> d = ShaderStageSerializer.decode(ShaderStageSerializer.encode(s.spirv(), s.reflection(), s.map(), Set.of(), Map.of(), GEOMETRY));
+        final PrewarmCache.Stage<ShaderManager.GraphicsBindingMap> d = stored(s, Set.of(), Map.of(), GEOMETRY);
         assertNotNull(d);
         assertReflectionEquals(s.reflection(), d.reflection());
-    }
-
-    @Test
-    void otherFormatVersionIsRejected() {
-        final byte[] stage = encodedVertex();
-        final byte[] transform = ShaderStageSerializer.encodeTransform(FRAGMENT, Set.of("a"), Map.of());
-        for (int version : new int[] {2, ShaderStageSerializer.FORMAT_VERSION + 1}) {
-            ByteBuffer.wrap(stage).putInt(0, version);
-            ByteBuffer.wrap(transform).putInt(0, version);
-            assertNull(ShaderStageSerializer.decode(stage), "stage of version " + version);
-            assertNull(ShaderStageSerializer.decodeTransform(transform), "transform of version " + version);
-        }
-    }
-
-    @Test
-    void nullableFieldsSurvive() {
-        final byte[] spirv = {1, 2, 3, 4};
-        final PrewarmCache.Stage<ShaderManager.GraphicsBindingMap> d = ShaderStageSerializer.decode(ShaderStageSerializer.encode(spirv, StageReflection.EMPTY, ShaderManager.GraphicsBindingMap.EMPTY, null, null, null));
-        assertNotNull(d);
-        assertArrayEquals(spirv, d.spirv());
-        assertReflectionEquals(StageReflection.EMPTY, d.reflection());
-        assertBindingMapEquals(ShaderManager.GraphicsBindingMap.EMPTY, d.bindingMap());
-        assertNull(d.source());
-        assertTrue(d.boolUniforms().isEmpty());
-        assertTrue(d.uniformDefaults().isEmpty());
-    }
-
-    @Test
-    void boolUniformOrderDoesNotChangeTheBytes() {
-        final byte[] spirv = {1, 2, 3, 4};
-        final Set<String> forward = new LinkedHashSet<>(List.of("a", "b", "c", "d"));
-        final Set<String> backward = new LinkedHashSet<>(List.of("d", "c", "b", "a"));
-        final byte[] forwardBytes = ShaderStageSerializer.encode(spirv, StageReflection.EMPTY, ShaderManager.GraphicsBindingMap.EMPTY, forward, null, "s");
-        final byte[] backwardBytes = ShaderStageSerializer.encode(spirv, StageReflection.EMPTY, ShaderManager.GraphicsBindingMap.EMPTY, backward, null, "s");
-        assertArrayEquals(forwardBytes, backwardBytes);
-    }
-
-    @Test
-    void transformRoundTripsAndSortsBools() {
-        final Set<String> forward = new LinkedHashSet<>(List.of("a", "b", "c"));
-        final Set<String> backward = new LinkedHashSet<>(List.of("c", "b", "a"));
-        final byte[] enc = ShaderStageSerializer.encodeTransform(FRAGMENT, forward, Map.of("u_scale", new int[] {-1}, "u_weights", new int[] {1, 2, 3}));
-        assertArrayEquals(enc, ShaderStageSerializer.encodeTransform(FRAGMENT, backward, Map.of("u_weights", new int[] {1, 2, 3}, "u_scale", new int[] {-1})));
-        final ShaderTransform.Transformed d = ShaderStageSerializer.decodeTransform(enc);
-        assertNotNull(d);
-        assertEquals(FRAGMENT, d.source());
-        assertEquals(Set.of("a", "b", "c"), d.boolUniforms());
-        assertDefaults(d.uniformDefaults());
-        assertTrue(ShaderStageSerializer.decodeTransform(ShaderStageSerializer.encodeTransform("", null, null)).boolUniforms().isEmpty());
-    }
-
-    @Test
-    void truncatedPayloadsAreRejected() {
-        final byte[] enc = encodedVertex();
-        for (int len = 0; len < enc.length; len++) {
-            assertNull(ShaderStageSerializer.decode(Arrays.copyOf(enc, len)), "prefix of " + len + " bytes decoded");
-        }
-        final byte[] transform = ShaderStageSerializer.encodeTransform(FRAGMENT, Set.of("a", "b"), Map.of("u_scale", new int[] {5}));
-        for (int len = 0; len < transform.length; len++) {
-            assertNull(ShaderStageSerializer.decodeTransform(Arrays.copyOf(transform, len)), "prefix of " + len + " bytes decoded");
-        }
-    }
-
-    @Test
-    void hugeLengthPrefixIsRejectedWithoutAllocating() {
-        final byte[] enc = encodedVertex();
-        final byte[] bad = enc.clone();
-        bad[4] = 0x7f;
-        bad[5] = (byte) 0xff;
-        bad[6] = (byte) 0xff;
-        bad[7] = (byte) 0xff;
-        assertNull(ShaderStageSerializer.decode(bad));
     }
 }

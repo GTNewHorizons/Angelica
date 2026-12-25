@@ -58,12 +58,14 @@ repositories {
 
 dependencies {
     api(project(":glsm"))
+    implementation(project(":spirv-shader"))
 
     compileOnly(libs.lwjgl3ify) { artifact { classifier = "dev" }; isTransitive = false }
     compileOnly(libs.retrofuturabootstrap) { isTransitive = false }
     compileOnly(libs.celeritas.common) { isTransitive = false }
 
     compileOnly(libs.lwjgl3.opengl)
+    compileOnly(libs.lwjgl3.sdl)
 
     implementation(libs.lwjgl3)
     runtimeOnly(libs.lwjgl3) { artifact { classifier = lwjglNatives } }
@@ -74,9 +76,12 @@ dependencies {
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testImplementation(testFixtures(project(":glsm")))
+    testImplementation(testFixtures(project(":spirv-shader")))
+    testImplementation(libs.bundles.lwjgl3.spirv)
     testImplementation(project(":glsm")) {
         capabilities { requireCapability("${project.group}:glsm-stubs") }
     }
+    testImplementation(libs.celeritas.common) { isTransitive = false }
     testImplementation(libs.lwjgl3.opengl)
     // Test scope only: a root-level runtimeOnly collides with lwjgl3Bindings.
     testRuntimeOnly(libs.lwjgl3.opengl) { artifact { classifier = lwjglNatives } }

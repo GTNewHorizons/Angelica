@@ -17,9 +17,9 @@ import java.util.concurrent.locks.LockSupport;
 import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
 import com.gtnewhorizons.angelica.glsm.profiling.DebugCounters;
 import com.gtnewhorizons.angelica.glsm.profiling.TracyBackend;
+import com.gtnewhorizons.angelica.gpu.GpuDeviceLostError;
 import com.gtnewhorizons.angelica.sdlgpu.device.Device;
 import com.gtnewhorizons.angelica.sdlgpu.device.Submits;
-import com.gtnewhorizons.angelica.sdlgpu.device.GpuDeviceLostException;
 import com.gtnewhorizons.angelica.sdlgpu.resource.ResourceManager;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import org.lwjgl.system.MemoryUtil;
@@ -289,7 +289,7 @@ public final class TransferThread {
                 }
             }
             if (openCB != 0) flushOpenCB();
-        } catch (GpuDeviceLostException e) {
+        } catch (GpuDeviceLostError e) {
             LOG.error("Transfer thread stopping: {}", e.getMessage());
         } finally {
             synchronized (submittedLock) {

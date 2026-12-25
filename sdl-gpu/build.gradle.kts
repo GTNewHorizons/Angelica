@@ -1,5 +1,3 @@
-import java.time.Duration
-
 plugins {
     `java-library`
     `maven-publish`
@@ -160,9 +158,7 @@ val glsmSdlTest by tasks.registering(Test::class) {
     group = "verification"
     testClassesDirs = sourceSets["test"].output.classesDirs
     classpath = glsmSdlStubs.output.classesDirs.plus(glsmLwjgl2Stubs).plus(
-        sourceSets["test"].runtimeClasspath.filter { file ->
-            !file.name.startsWith("lwjgl-2.") && !file.name.startsWith("lwjgl_util-") && !file.name.startsWith("lwjgl-platform-")
-        }
+        sourceSets["test"].runtimeClasspath.withoutLwjgl2()
     ).plus(files(rootProject.file("src/main/resources")))
     useJUnitPlatform {
         includeTags(glsmSdlTag)
@@ -186,9 +182,7 @@ val deviceTests = listOf(glsmSdlTest, sdlGpuDeviceTest)
 deviceTests.forEach {
     it.configure {
         outputs.cacheIf { false }
-        timeout = Duration.ofMinutes(5)
-        systemProperty("junit.jupiter.execution.timeout.default", "60s")
-        systemProperty("junit.jupiter.execution.timeout.threaddump.enabled", "true")
+        limitRunTime()
     }
 }
 

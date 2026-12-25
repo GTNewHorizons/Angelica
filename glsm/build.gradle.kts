@@ -372,10 +372,8 @@ val spirvTest by tasks.registering(Test::class) {
     }
 
     testClassesDirs = sourceSets["test"].output.classesDirs
-    classpath = sourceSets["test"].runtimeClasspath.filter { file ->
-        // Strip the LWJGL2 jars - they collide with LWJGL3's sealed org.lwjgl package.
-        !file.name.startsWith("lwjgl-2.") && !file.name.startsWith("lwjgl_util-") && !file.name.startsWith("lwjgl-platform-")
-    }.plus(spirvTestRuntime)
+    // Strip the LWJGL2 jars - they collide with LWJGL3's sealed org.lwjgl package.
+    classpath = sourceSets["test"].runtimeClasspath.withoutLwjgl2().plus(spirvTestRuntime)
 
     filter {
         includeTestsMatching("com.gtnewhorizons.angelica.glsm.shader.SpirvShaderTranslator*Test")

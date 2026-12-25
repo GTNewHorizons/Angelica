@@ -105,6 +105,18 @@ public final class MacVulkanDriver {
         return KOSMICKRISP_SUPPORTED;
     }
 
+    public static String icdToExport(Located vk) {
+        return icdToExport(vk, System.getenv("VK_DRIVER_FILES"), System.getenv("VK_ICD_FILENAMES"));
+    }
+
+    static String icdToExport(Located vk, String driverFiles, String icdFilenames) {
+        return isEmpty(driverFiles) && isEmpty(icdFilenames) ? vk.icd() : null;
+    }
+
+    private static boolean isEmpty(String value) {
+        return value == null || value.isEmpty();
+    }
+
     private static List<Located> candidates() {
         final boolean macos = System.getProperty("os.name", "").toLowerCase().contains("mac");
         return candidates(macos, System.getenv(ENV_VULKAN_LIBRARY), BackendOptions.configMacVulkanDriver(), KOSMICKRISP_SUPPORTED,

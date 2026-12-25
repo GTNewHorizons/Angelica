@@ -1,4 +1,4 @@
-package com.gtnewhorizons.angelica.sdlgpu.shader;
+package com.gtnewhorizons.angelica.gpu.shader;
 
 import com.gtnewhorizons.angelica.glsm.GlslTransformUtils;
 import com.gtnewhorizons.angelica.glsm.shader.ConstantInts;
@@ -20,7 +20,7 @@ public final class LogicOpLowering {
     public static final String DST_SAMPLER_PREFIX = "angelica_LogicOpDst";
 
     private static final String MAIN_RENAME = "angelica_logicOpMain";
-    private static final String SNIPPET = ShaderLoader.getShaderSource("angelica:sdlgpu/logic_op.glsl");
+    private static final String SNIPPET = ShaderLoader.getShaderSource("angelica:gpu/logic_op.glsl");
 
     private record Output(String name, int location, int arrayLen, int vecSize) {}
 
@@ -53,19 +53,19 @@ public final class LogicOpLowering {
         final int[] sizeByLoc = new int[MAX_LOCATIONS];
         resolveLocations(outputs, exprByLoc, sizeByLoc, program);
 
-        final int op = LogicOpFormats.opOf(key);
+        final int op = LogicOpKey.opOf(key);
         final StringBuilder sb = new StringBuilder(applyEdits(preprocessedFragmentSource, edits));
         sb.append("\n#define ANGELICA_LOGIC_OP ").append(op).append("u\n");
         sb.append(SNIPPET).append('\n');
         for (int loc = 0; loc < MAX_LOCATIONS; loc++) {
-            if (LogicOpFormats.classAt(key, loc) == 0) continue;
+            if (LogicOpKey.classAt(key, loc) == 0) continue;
             if (exprByLoc[loc] == null) continue;
             if (sizeByLoc[loc] == 0) throw new IllegalStateException("glLogicOp lowering: program " + program + " output at location " + loc + " is not a float vector");
             sb.append("uniform sampler2D ").append(DST_SAMPLER_PREFIX).append(loc).append(";\n");
         }
         sb.append("void main() {\n    ").append(MAIN_RENAME).append("();\n");
         for (int loc = 0; loc < MAX_LOCATIONS; loc++) {
-            final int cls = LogicOpFormats.classAt(key, loc);
+            final int cls = LogicOpKey.classAt(key, loc);
             if (cls == 0 || exprByLoc[loc] == null) continue;
             final String out = exprByLoc[loc];
             final int n = sizeByLoc[loc];
@@ -73,7 +73,7 @@ public final class LogicOpLowering {
             sb.append("angelica_logicOp(").append(widen(out, n)).append(", ").append(DST_SAMPLER_PREFIX).append(loc).append(", vec4(");
             for (int c = 0; c < 4; c++) {
                 if (c > 0) sb.append(", ");
-                sb.append(LogicOpFormats.channelMax(cls, c));
+                sb.append(LogicOpKey.channelMax(cls, c));
             }
             sb.append("))").append(narrow(n)).append(";\n");
         }

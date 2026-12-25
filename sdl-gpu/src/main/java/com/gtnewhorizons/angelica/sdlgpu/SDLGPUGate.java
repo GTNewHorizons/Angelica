@@ -8,6 +8,8 @@ import com.gtnewhorizons.angelica.glsm.backend.BackendStartGuard;
 import com.gtnewhorizons.angelica.glsm.backend.RenderBackend;
 import com.gtnewhorizons.angelica.glsm.loading.DependencyVerifier;
 import com.gtnewhorizons.angelica.glsm.loading.DependencyVerifier.Check;
+import com.gtnewhorizons.angelica.gpu.compat.Lwjgl3ifyChecks;
+import com.gtnewhorizons.angelica.gpu.display.WindowTakeover;
 import com.gtnewhorizons.angelica.sdlgpu.device.Device;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -15,13 +17,9 @@ import org.lwjgl.sdl.SDLLog;
 import org.lwjgl.sdl.SDLProperties;
 import org.lwjgl.system.Platform;
 import org.lwjglx.Sys;
-import org.lwjglx.input.Mouse;
 import org.lwjglx.opengl.ContextAttribs;
-import org.lwjglx.opengl.Display;
 import org.lwjglx.opengl.PixelFormat;
 
-import me.eigenraven.lwjgl3ify.api.DisplayEvents;
-import me.eigenraven.lwjgl3ify.api.DisplayWindowContext;
 import me.eigenraven.lwjgl3ify.api.SwapchainInvalidatingChange;
 import me.eigenraven.lwjgl3ify.client.MainThreadExec;
 
@@ -31,7 +29,8 @@ import java.util.function.Consumer;
 
 public final class SDLGPUGate {
 
-    private static final Logger LOG = LogManager.getLogger("Angelica/SDLGPU");
+    private static final String LOGGER = "Angelica/SDLGPU";
+    private static final Logger LOG = LogManager.getLogger(LOGGER);
 
     private SDLGPUGate() {}
 
@@ -39,13 +38,14 @@ public final class SDLGPUGate {
 
     private static volatile Boolean deviceReady;
     private static volatile boolean engaged;
-    private static volatile boolean disarmed;
-    private static volatile Throwable initFailure;
-    private static boolean listenersRegistered;
-    private static ByteBuffer[] windowIcons;
+
+    // Window: kept apart to let the gate initialize without LWJGL3
+    private static final class Window {
+        static final WindowTakeover TAKEOVER = new WindowTakeover(LOGGER, "SDL GPU", Platform.get() == Platform.MACOSX ? SDLGPUGate::requestMetal : null, SDLGPUGate::take);
+    }
 
     public static void rememberIcons(ByteBuffer[] icons) {
-        windowIcons = icons;
+        Window.TAKEOVER.rememberIcons(icons);
     }
 
     public static synchronized Device device() {
@@ -53,20 +53,15 @@ public final class SDLGPUGate {
         return device;
     }
 
-    public static final String LWJGL3IFY_MIN_VERSION = "3.0.25";
     public static final int REQUIREMENTS_REVISION = 2;
 
     private static final List<Check> REQUIREMENTS = List.of(
         new Check("/org/lwjgl/sdl/SDLGPU.class", "no lwjgl-sdl on the classpath"),
-        new Check("/me/eigenraven/lwjgl3ify/api/DisplayEvents.class", "lwjgl3ify older than " + LWJGL3IFY_MIN_VERSION + ", update the mod: https://modrinth.com/mod/lwjgl3ify"),
-        new Check("/org/lwjgl/util/shaderc/Shaderc.class", staleInstanceLibraries("lwjgl-shaderc")),
-        new Check("/org/lwjgl/util/spvc/Spvc.class", staleInstanceLibraries("lwjgl-spvc")));
+        Lwjgl3ifyChecks.EVENTS,
+        Lwjgl3ifyChecks.SHADERC,
+        Lwjgl3ifyChecks.SPVC);
 
     private static final Check MISSING_REQUIREMENT = DependencyVerifier.firstMissing(SDLGPUGate.class, REQUIREMENTS);
-
-    private static String staleInstanceLibraries(String artifact) {
-        return "no " + artifact + " on the classpath; the launcher instance library list predates lwjgl3ify " + LWJGL3IFY_MIN_VERSION + ", re-apply lwjgl3ify-<version>-multimc.zip (overwrites mmc-pack.json)";
-    }
 
     public static String missingRequirement() {
         return MISSING_REQUIREMENT == null ? null : MISSING_REQUIREMENT.errorMessage();
@@ -125,45 +120,18 @@ public final class SDLGPUGate {
 
     public static boolean createSDLGPUDisplay(Object format, Object attribs) {
         if (!isDeviceReady()) return false;
-
-        initFailure = null;
-        disarmed = false;
-        registerListeners();
-
-        DisplayEvents.setCreateGLContext(false);
-        Display.create((PixelFormat) format, (ContextAttribs) attribs, /*sharedWindow*/ 0L);
-
-        final Throwable failure = initFailure;
-        if (failure != null) {
-            initFailure = null;
-            LOG.error("SDL GPU could not take the window", failure);
-            return false;
-        }
-        return engaged;
+        return Window.TAKEOVER.createWindow((PixelFormat) format, (ContextAttribs) attribs) && engaged;
     }
 
-    private static void registerListeners() {
-        if (listenersRegistered) return;
-        listenersRegistered = true;
+    private static void requestMetal(int windowProperties) {
+        Sys.checkSdl(SDLProperties.SDL_SetBooleanProperty(windowProperties, SDL_PROP_WINDOW_CREATE_METAL_BOOLEAN, true));
+    }
 
-        if (Platform.get() == Platform.MACOSX) {
-            DisplayEvents.addPreWindowCreateListener((DisplayWindowContext ctx) -> {
-                if (disarmed) return;
-                Sys.checkSdl(SDLProperties.SDL_SetBooleanProperty(ctx.props(), SDL_PROP_WINDOW_CREATE_METAL_BOOLEAN, true));
-            });
-        }
-
-        DisplayEvents.addPostWindowCreateListener((DisplayWindowContext ctx) -> {
-            if (disarmed) return;
-            try {
-                device().claimWindow(ctx.window());
-                engaged = true;
-                SDLGPULWJGLService.bind();
-                BackendManager.RENDER_BACKEND.onPostWindowCreate(ctx.window());
-            } catch (Throwable t) {
-                initFailure = t;
-            }
-        });
+    private static void take(long window) {
+        device().claimWindow(window);
+        engaged = true;
+        SDLGPULWJGLService.bind();
+        BackendManager.RENDER_BACKEND.onPostWindowCreate(window);
     }
 
     public static void fallBackToGL() {
@@ -173,23 +141,13 @@ public final class SDLGPUGate {
         SDLGPULWJGLService.unbind();
         if (device().storageLimitProbeFinished()) BackendStartGuard.disarm();
         else BackendStartGuard.strike();
-        disarmed = true;
         engaged = false;
         deviceReady = false;
 
-        device().destroyDevice();
-        resetSdlLogging();
-
-        Mouse.setGrabbed(false);
-
-        DisplayEvents.setCreateGLContext(true);
-        if (Display.isCreated()) {
-            Display.destroy();
-        }
-        Display.isCloseRequested();
-        if (windowIcons != null) {
-            Display.setIcon(windowIcons);
-        }
+        Window.TAKEOVER.fallBack(() -> {
+            device().destroyDevice();
+            resetSdlLogging();
+        });
     }
 
     private static void resetSdlLogging() {
