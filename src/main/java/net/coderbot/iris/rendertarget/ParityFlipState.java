@@ -59,6 +59,10 @@ public final class ParityFlipState {
 		}
 	}
 
+	public void startNextFrameEven() {
+		odd = enabled;
+	}
+
 	public void reset() {
 		odd = false;
 	}

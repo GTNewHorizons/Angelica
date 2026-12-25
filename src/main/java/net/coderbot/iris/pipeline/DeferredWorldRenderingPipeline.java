@@ -682,23 +682,12 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 			this.clearPassesFull = ClearPassCreator.createClearPasses(renderTargets, true, programs.getPackDirectives().getRenderTargetDirectives());
 			this.clearPasses = ClearPassCreator.createClearPasses(renderTargets, false, programs.getPackDirectives().getRenderTargetDirectives());
 
-			boolean hasSetup = false;
-			for (ComputeProgram program : setup) {
-				if (program != null) {
-					if (!hasSetup) {
-						hasSetup = true;
-						renderTargets.onFullClear();
-						final Vector4f fogColor = new Vector4f(1.0F, 1.0F, 1.0F, 1.0F);
-						clearPassesFull.forEach(clearPass -> clearPass.execute(fogColor));
-					}
-					program.use();
-					customUniforms.push(program);
-					program.dispatch(1, 1);
-				}
-			}
-			if (hasSetup) {
-				ComputeProgram.unbind();
-				RenderSystem.memoryBarrier(GL42.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL42.GL_TEXTURE_FETCH_BARRIER_BIT | GL43.GL_SHADER_STORAGE_BARRIER_BIT);
+			if (Stream.of(setup).anyMatch(Objects::nonNull)) {
+				renderTargets.onFullClear();
+				final Vector4f fogColor = new Vector4f(1.0F, 1.0F, 1.0F, 1.0F);
+				clearPassesFull.forEach(clearPass -> clearPass.execute(fogColor));
+				runSetupPrograms();
+				parityState.startNextFrameEven();
 			}
 
 			// Terrain pipeline sampler/image factory setup follows.
@@ -1999,7 +1988,23 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 		});
 	}
 
-	private void prepareRenderTargets() {
+	private void runSetupPrograms() {
+		boolean ran = false;
+		for (ComputeProgram program : setup) {
+			if (program != null) {
+				ran = true;
+				program.use();
+				customUniforms.push(program);
+				program.dispatch(1, 1);
+			}
+		}
+		if (ran) {
+			ComputeProgram.unbind();
+			RenderSystem.memoryBarrier(GL42.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL42.GL_TEXTURE_FETCH_BARRIER_BIT | GL43.GL_SHADER_STORAGE_BARRIER_BIT);
+		}
+	}
+
+	private boolean prepareRenderTargets() {
 		parityState.onFrameStart();
 		// Make sure we're using texture unit 0 for this.
 		GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
@@ -2075,21 +2080,6 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 			if (ssboHolder != null) {
 				ssboHolder.hasResizedScreen(main.framebufferWidth, main.framebufferHeight);
 			}
-
-			// Re-run setup computes after resize (SETUP dispatches with 1,1 workgroups)
-			boolean ranSetup = false;
-			for (ComputeProgram program : setup) {
-				if (program != null) {
-					ranSetup = true;
-					program.use();
-					customUniforms.push(program);
-					program.dispatch(1, 1);
-				}
-			}
-			if (ranSetup) {
-				ComputeProgram.unbind();
-				RenderSystem.memoryBarrier(GL42.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL42.GL_TEXTURE_FETCH_BARRIER_BIT | GL43.GL_SHADER_STORAGE_BARRIER_BIT);
-			}
 			profiler.endSection();
 		}
 
@@ -2116,6 +2106,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 		// Reset framebuffer and viewport
         Minecraft.getMinecraft().getFramebuffer().bindFramebuffer(true);
 		profiler.endSection();
+		return changed;
 	}
 
 	@Nullable
@@ -2134,7 +2125,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 		}
 		CommonUniforms.addDynamicUniforms(builder, FogMode.PER_VERTEX);
 		this.customUniforms.assignTo(builder);
-		final Supplier<ImmutableSet<Integer>> flipped = () -> flippedBeforeShadow;
+		final Supplier<ImmutableSet<Integer>> flipped = flippedBeforeShadowResolved;
 		final TextureStage textureStage = TextureStage.GBUFFERS_AND_SHADOW;
 		final ProgramSamplers.CustomTextureSamplerInterceptor customTextureSamplerInterceptor =
 			ProgramSamplers.customTextureSamplerInterceptor(builder, customTextureManager.getCustomTextureIdMap(textureStage));
@@ -2475,7 +2466,8 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 		profiler.endSection();
 
 		// Get ready for world rendering
-		prepareRenderTargets();
+		final boolean resized = prepareRenderTargets();
+		if (resized) runSetupPrograms();
 
 		// Clear custom images that need clearing each frame
 		if (imagesToClear.length > 0) {
