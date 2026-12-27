@@ -508,9 +508,9 @@ class AttributeTransformerInstancedTest {
 
     private static final String[] CLIP_NAMES = {"gl_ClipDistance", "angelica_ClipDist", "angelica_ClipPlane"};
 
-    private static Map<PatchShaderType, String> clipStages(boolean emulated, boolean clipDiscard) {
+    private static Map<PatchShaderType, String> clipStages(String geometry, boolean emulated, boolean clipDiscard) {
         try (var ignored = ClipTestSupport.emulation(emulated)) {
-            final Map<PatchShaderType, String> result = TransformPatcher.patchAttributesInstanced(VERTEX, null, null, null, FRAGMENT, TEX_LM, false, Instancing.NONE, clipDiscard);
+            final Map<PatchShaderType, String> result = TransformPatcher.patchAttributesInstanced(VERTEX, geometry, null, null, FRAGMENT, TEX_LM, false, Instancing.NONE, clipDiscard);
             assertNotNull(result);
             for (String stage : result.values()) {
                 if (stage != null) ShaderParser.parseShader(stage);
@@ -521,15 +521,30 @@ class AttributeTransformerInstancedTest {
 
     @Test
     void nativeClipDistancesWrittenByTheVertexStage() {
-        final Map<PatchShaderType, String> result = clipStages(false, false);
+        final Map<PatchShaderType, String> result = clipStages(null, false, false);
         assertHas(result.get(PatchShaderType.VERTEX), "gl_ClipDistance[7] = dot(angelica_ClipPlane[7], _cp_ep);");
         assertLacks(result.get(PatchShaderType.VERTEX), "angelica_ClipDist0");
         assertLacks(result.get(PatchShaderType.FRAGMENT), "angelica_ClipDist0");
     }
 
     @Test
+    void nativeClipDistancesSkippedBeforeAGeometryStage() {
+        final String geometry = """
+            #version 330 compatibility
+            layout(triangles) in;
+            layout(triangle_strip, max_vertices = 3) out;
+            void main() {
+                gl_Position = gl_in[0].gl_Position;
+                EmitVertex();
+            }
+            """;
+        final String v = clipStages(geometry, false, false).get(PatchShaderType.VERTEX);
+        for (String name : CLIP_NAMES) assertLacks(v, name);
+    }
+
+    @Test
     void emulatedUnclippedVariantCarriesNoClipCode() {
-        final Map<PatchShaderType, String> result = clipStages(true, false);
+        final Map<PatchShaderType, String> result = clipStages(null, true, false);
         for (String stage : result.values()) {
             if (stage == null) continue;
             for (String name : CLIP_NAMES) assertLacks(stage, name);
@@ -538,7 +553,7 @@ class AttributeTransformerInstancedTest {
 
     @Test
     void emulatedClippedVariantDiscardsFirstInFragmentMain() {
-        final Map<PatchShaderType, String> result = clipStages(true, true);
+        final Map<PatchShaderType, String> result = clipStages(null, true, true);
         final String v = result.get(PatchShaderType.VERTEX);
         assertHas(v, "uniform vec4 angelica_ClipPlane[8];");
         assertHas(v, "out vec4 angelica_ClipDist0;");

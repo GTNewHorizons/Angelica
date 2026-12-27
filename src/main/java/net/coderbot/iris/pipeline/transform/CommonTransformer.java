@@ -129,7 +129,7 @@ public class CommonTransformer {
 
 		if (parameters.patch == Patch.ATTRIBUTES && RenderSystem.isClipDistanceEmulated()) {
 			injectClipDiscard(root, (AttributeParameters) parameters);
-		} else if (parameters.patch == Patch.ATTRIBUTES && parameters.type == ShaderType.VERTEX) {
+		} else if (parameters.type == ShaderType.VERTEX && parameters instanceof AttributeParameters attributes && !attributes.hasGeometry && !attributes.hasTesselation) {
 			root.injectVariable("uniform bool angelica_ClipPlanesEnabled;");
 			root.injectVariable("uniform vec4 angelica_ClipPlane[8];");
 			root.appendMain(
