@@ -3521,7 +3521,9 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
             drainMappedWrites(cs, glId);
             if (target == GL43.GL_SHADER_STORAGE_BUFFER) {
                 if (frameManager.getCommandBuffer() != 0) {
-                    resourceManager.uploadToBuffer(frameManager.ensureCopyPass(), data, handle, offset, true);
+                    // Cycling leaves everything outside the write undefined
+                    final boolean cycle = offset == 0 && data.remaining() == resourceManager.getBufferSize(glId);
+                    resourceManager.uploadToBuffer(frameManager.ensureCopyPass(), data, handle, offset, cycle);
                     cs.frameUses.add(handle);
                 } else {
                     FrameManager.warnDroppedOutsideFrame(droppedSsboWriteWarned, "bufferSubData(GL_SHADER_STORAGE_BUFFER)");

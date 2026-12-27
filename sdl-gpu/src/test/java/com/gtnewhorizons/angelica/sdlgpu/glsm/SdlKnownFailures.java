@@ -66,8 +66,6 @@ final class SdlKnownFailures {
             "FramebufferSuite.aDeletedAttachmentOfAnUnboundFramebufferIsStillWritten[renderbuffer: true, read before: false]",
             "FramebufferSuite.aDeletedAttachmentOfAnUnboundFramebufferIsStillWritten[renderbuffer: true, read before: true]",
             "FramebufferSuite.aDeletedRenderbufferLeavesOnlyTheBoundFramebuffers");
-        failures.bug("a write into a part of a storage buffer loses the rest",
-            "ReadbackSuite.getBufferSubDataSeesTheWriteBeforeIt[storage, all of it: false]");
         failures.bug("a uniform buffer has only what was written through its own target",
             "BufferSuite.aUniformBufferIsFilledThroughAnyTarget",
             "BufferSuite.eachDrawSeesTheWriteBeforeIt[UNIFORM, NAMED_DATA]",
