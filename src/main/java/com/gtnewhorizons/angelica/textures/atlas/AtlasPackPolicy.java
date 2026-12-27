@@ -34,6 +34,7 @@ public final class AtlasPackPolicy {
         "com.mitchej123.hodgepodge.mixins.hooks.IC2ResourcePack",
         "ganymedes01.etfuturum.client.BuiltInResourcePack$BuiltInFileResourcePack",
         "ganymedes01.etfuturum.client.BuiltInResourcePack$BuiltInFolderResourcePack",
+        "ganymedes01.etfuturum.client.MojangAssetsResourcePack",
         "ganymedes01.etfuturum.client.GrayscaleWaterResourcePack",
         "ganymedes01.etfuturum.client.DynamicSoundsResourcePack");
 
