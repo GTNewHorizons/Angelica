@@ -26,6 +26,7 @@ import net.coderbot.iris.texture.pbr.PBRType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.client.renderer.texture.ITextureObject;
+import net.minecraft.client.renderer.texture.SimpleTexture;
 import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.client.renderer.texture.TextureUtil;
 import net.minecraft.util.ResourceLocation;
@@ -169,11 +170,17 @@ public class CustomTextureManager {
 			}
 			final PBRType pbrType = PBRType.fromFileLocation(withoutExtension);
 
+			if (pbrType != null) {
+				location = location.substring(0, extensionIndex - pbrType.getSuffix().length()) + location.substring(extensionIndex);
+			}
+
 			final TextureManager textureManager = Minecraft.getMinecraft().getTextureManager();
+			final ResourceLocation textureLocation = new ResourceLocation(namespace, location);
+			if (textureManager.getTexture(textureLocation) == null) {
+				textureManager.loadTexture(textureLocation, new SimpleTexture(textureLocation));
+			}
 
 			if (pbrType == null) {
-				final ResourceLocation textureLocation = new ResourceLocation(namespace, location);
-
 				// NB: We have to re-query the TextureManager for the texture object every time. This is because the
 				//     AbstractTexture object could be removed / deleted from the TextureManager on resource reloads,
 				//     and we could end up holding on to a deleted texture unless we added special code to handle resource
@@ -184,9 +191,6 @@ public class CustomTextureManager {
 					return texture != null ? texture.getGlTextureId() : TextureUtil.missingTexture.getGlTextureId();
 				}, TextureType.TEXTURE_2D);
 			} else {
-				location = location.substring(0, extensionIndex - pbrType.getSuffix().length()) + location.substring(extensionIndex);
-				final ResourceLocation textureLocation = new ResourceLocation(namespace, location);
-
 				return new TextureWrapper(() -> {
 					final ITextureObject texture = textureManager.getTexture(textureLocation);
 
