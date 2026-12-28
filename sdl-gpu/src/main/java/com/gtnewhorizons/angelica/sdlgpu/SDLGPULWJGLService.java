@@ -3,6 +3,7 @@ package com.gtnewhorizons.angelica.sdlgpu;
 import com.gtnewhorizons.angelica.config.SystemProperties;
 import com.gtnewhorizons.angelica.glsm.backend.BackendManager;
 import com.gtnewhorizons.angelica.gpu.lwjgl.GpuLWJGLService;
+import org.lwjgl.opengl.GL15;
 import org.taumc.celeritas.lwjgl.DebugMessageHandler;
 import org.taumc.celeritas.lwjgl.GLExtension;
 
@@ -66,6 +67,7 @@ public final class SDLGPULWJGLService extends GpuLWJGLService {
         activeQueryId = -1;
     }
     @Override public long glGetQueryObjectui64(int id, int pname) {
+        if (pname == GL15.GL_QUERY_RESULT_AVAILABLE) return 1;
         if (id >= 0 && id < queryElapsed.length) return queryElapsed[id];
         return 0;
     }
