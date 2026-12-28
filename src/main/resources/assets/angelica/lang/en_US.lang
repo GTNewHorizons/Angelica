@@ -172,6 +172,7 @@ iris.shaders.loadFailed.corrupt=the file is damaged, please try downloading it a
 iris.shaders.loadFailed.noShadersFolder=it has no "shaders" folder
 iris.shaders.loadFailed.invalidName=its name contains characters that are not allowed
 iris.shaders.missingFeatures=%s needs features that are not supported, so parts of it may not work: %s
+iris.shaders.noDistantHorizons=%s doesn't support Distant Horizons, so distant chunks won't show up. Pick another shader pack to see them.
 
 key.category.iris.keybinds=Iris Keybinds
 iris.keybind.reload=Reload Shaders

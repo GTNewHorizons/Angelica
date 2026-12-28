@@ -1,11 +1,13 @@
 package net.coderbot.iris.gui;
 
+import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
 import net.coderbot.iris.gl.shader.ShaderCompileException;
 import org.embeddedt.embeddium.impl.gl.shader.GlProgram;
 import org.embeddedt.embeddium.impl.gl.shader.GlShader;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -51,5 +53,18 @@ class ShaderLoadFailureTest {
     void errorsWithoutAMessageGiveTheirType() {
         assertFailure(null, "java.lang.NullPointerException", new RuntimeException("wrapper", new NullPointerException()));
         assertFailure("final.fsh", "net.coderbot.iris.gl.shader.ShaderCompileException", new ShaderCompileException("final.fsh", ""));
+    }
+
+    @Test
+    void missingDistantHorizonsSupportIsReportedOncePerPackLoad() {
+        final List<?> notices = Reflect.getStatic(ShaderLoadFailure.class, "notices");
+        ShaderLoadFailure.clear();
+        ShaderLoadFailure.reportNoDistantHorizons("pack");
+        ShaderLoadFailure.reportNoDistantHorizons("pack");
+        assertEquals(1, notices.size());
+        ShaderLoadFailure.clear();
+        ShaderLoadFailure.reportNoDistantHorizons("pack");
+        assertEquals(1, notices.size());
+        ShaderLoadFailure.clear();
     }
 }

@@ -112,6 +112,7 @@ public final class ProgramBinaryCache {
     }
 
     private static boolean saveBinary(Key key, int program) {
+        if (keysInUse != null && keysInUse.contains(key.diskKey.hex())) return true;
         final int length = GLSMPrograms.glGetProgrami(program, GL41.GL_PROGRAM_BINARY_LENGTH);
         if (length <= 0) return false;
         final ByteBuffer data = MemoryUtilities.memAlloc(length);

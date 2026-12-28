@@ -15,6 +15,7 @@ import org.embeddedt.embeddium.impl.gl.shader.GlProgram;
 import org.embeddedt.embeddium.impl.gl.shader.GlShader;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /** Holds chat components, not translated text: packs first load before the language files do. */
@@ -22,7 +23,8 @@ public record ShaderLoadFailure(String pack, @Nullable String file, IChatCompone
     private static ShaderLoadFailure last;
     private static boolean unannounced;
     private static boolean screenRequested;
-    private static IChatComponent missingFeatures;
+    private static final List<IChatComponent> notices = new ArrayList<>();
+    private static boolean noDistantHorizonsReported;
 
     public static void report(String pack, Throwable error) {
         report(of(pack, error));
@@ -38,13 +40,24 @@ public record ShaderLoadFailure(String pack, @Nullable String file, IChatCompone
     }
 
     public static void reportMissingFeatures(String pack, List<String> features) {
-        missingFeatures = new ChatComponentTranslation("iris.shaders.missingFeatures", pack, String.join(", ", features));
-        missingFeatures.getChatStyle().setColor(EnumChatFormatting.YELLOW);
+        addNotice(new ChatComponentTranslation("iris.shaders.missingFeatures", pack, String.join(", ", features)));
+    }
+
+    public static void reportNoDistantHorizons(String pack) {
+        if (noDistantHorizonsReported) return;
+        noDistantHorizonsReported = true;
+        addNotice(new ChatComponentTranslation("iris.shaders.noDistantHorizons", pack));
+    }
+
+    private static void addNotice(IChatComponent notice) {
+        notice.getChatStyle().setColor(EnumChatFormatting.YELLOW);
+        notices.add(notice);
     }
 
     public static void clear() {
         resolved();
-        missingFeatures = null;
+        notices.clear();
+        noDistantHorizonsReported = false;
     }
 
     public static void resolved() {
@@ -79,9 +92,9 @@ public record ShaderLoadFailure(String pack, @Nullable String file, IChatCompone
             unannounced = false;
             mc.thePlayer.addChatMessage(last.chatLine());
         }
-        if (missingFeatures != null) {
-            mc.thePlayer.addChatMessage(missingFeatures);
-            missingFeatures = null;
+        if (!notices.isEmpty()) {
+            notices.forEach(mc.thePlayer::addChatMessage);
+            notices.clear();
         }
     }
 

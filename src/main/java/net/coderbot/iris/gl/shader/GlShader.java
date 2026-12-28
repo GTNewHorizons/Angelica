@@ -48,6 +48,7 @@ public class GlShader extends GlResource {
 		int result = GLSMPrograms.glGetShaderi(handle, GL20.GL_COMPILE_STATUS);
 
 		if (result != GL11.GL_TRUE) {
+			GLSMPrograms.glDeleteShader(handle);
 			throw new ShaderCompileException(name, log);
 		}
 

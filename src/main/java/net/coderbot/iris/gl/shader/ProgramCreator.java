@@ -9,12 +9,16 @@ import com.gtnewhorizons.angelica.glsm.ffp.InstancedAttribs;
 import com.gtnewhorizons.angelica.glsm.ffp.ParticleInstancedAttribs;
 import com.gtnewhorizons.angelica.glsm.hooks.ImmediateExtendedAttribHandler;
 import com.gtnewhorizons.angelica.glsm.shader.ProgramBinaryCache;
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.KHRDebug;
+
+import java.util.ArrayList;
+import java.util.List;
 
 public class ProgramCreator {
 
@@ -52,10 +56,33 @@ public class ProgramCreator {
 	}
 
 	public static int create(String name, @Nullable ProgramBinaryCache.Key cacheKey, GlShader... shaders) {
+		return link(name, cacheKey, List.of(shaders));
+	}
+
+	/** Extra attributes are bound to consecutive locations from 0. */
+	public static int create(String name, @Nullable ProgramBinaryCache.Key cacheKey, String vertex, @Nullable String geometry,
+							 @Nullable String tessControl, @Nullable String tessEval, String fragment, String... extraAttributes) {
+		final List<GlShader> shaders = new ArrayList<>(5);
+		try {
+			shaders.add(new GlShader(ShaderType.VERTEX, name + ".vsh", vertex));
+			if (geometry != null) shaders.add(new GlShader(ShaderType.GEOMETRY, name + ".gsh", geometry));
+			if (tessControl != null) shaders.add(new GlShader(ShaderType.TESSELATION_CONTROL, name + ".tcs", tessControl));
+			if (tessEval != null) shaders.add(new GlShader(ShaderType.TESSELATION_EVAL, name + ".tes", tessEval));
+			shaders.add(new GlShader(ShaderType.FRAGMENT, name + ".fsh", fragment));
+			return link(name, cacheKey, shaders, extraAttributes);
+		} finally {
+			shaders.forEach(GlShader::destroy);
+		}
+	}
+
+	private static int link(String name, @Nullable ProgramBinaryCache.Key cacheKey, List<GlShader> shaders, String... extraAttributes) {
 		int program = GLSMPrograms.glCreateProgram();
 
 		for (int i = 0; i < ATTRIBUTE_NAMES.length; i++) {
 			RenderSystem.bindAttributeLocation(program, ATTRIBUTE_LOCATIONS[i], ATTRIBUTE_NAMES[i]);
+		}
+		for (int i = 0; i < extraAttributes.length; i++) {
+			RenderSystem.bindAttributeLocation(program, i, extraAttributes[i]);
 		}
 
 		for (GlShader shader : shaders) {
@@ -80,6 +107,7 @@ public class ProgramCreator {
 		int result = GLSMPrograms.glGetProgrami(program, GL20.GL_LINK_STATUS);
 
 		if (result != GL11.GL_TRUE) {
+			GLSMPrograms.glDeleteProgram(program);
 			throw new ShaderCompileException(name, log);
 		}
 

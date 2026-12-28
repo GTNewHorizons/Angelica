@@ -15,7 +15,6 @@ import java.lang.reflect.InvocationTargetException;
 
 public class DHCompat {
     private static boolean dhPresent;
-    private static boolean lastIncompatible;
     private DHCompatInternal compatInternalInstance;
     private final static Matrix4f tempProj = new Matrix4f();
 
@@ -26,10 +25,8 @@ public class DHCompat {
         try {
             if (dhPresent) {
                 compatInternalInstance = new DHCompatInternal(pipeline, renderDHShadow);
-                lastIncompatible = compatInternalInstance.incompatiblePack();
             }
         } catch (Throwable e) {
-            lastIncompatible = false;
             if (e instanceof InvocationTargetException ite) {
                 throw new RuntimeException("Unknown error loading Distant Horizons compatibility.", ite.getCause());
             } else {
@@ -68,10 +65,6 @@ public class DHCompat {
                 throw new RuntimeException("DH found, but one or more API methods are missing. Iris requires DH [2.0.4] or DH API version [1.1.0] or newer. Please make sure you are on the latest version of DH and Iris.", e);
             }
         }
-    }
-
-    public static boolean lastPackIncompatible() {
-        return dhPresent && hasRenderingEnabled() && lastIncompatible;
     }
 
     public static boolean isPresent() {
