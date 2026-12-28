@@ -2,6 +2,7 @@ package com.gtnewhorizons.angelica.sdlgpu;
 
 import com.gtnewhorizons.angelica.config.SystemProperties;
 import org.junit.jupiter.api.Test;
+import org.lwjgl.opengl.GL15;
 import org.taumc.celeritas.lwjgl.GLExtension;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -17,6 +18,7 @@ class SDLGPULWJGLServiceGatingTest {
         final SDLGPULWJGLService service = new SDLGPULWJGLService();
         assertFalse(service.isExtensionSupported(GLExtension.ARB_timer_query));
         assertTrue(service.isExtensionSupported(GLExtension.ARB_sync));
+        assertEquals(1, service.glGetQueryObjectui64(1, GL15.GL_QUERY_RESULT_AVAILABLE));
     }
 
     @Test
