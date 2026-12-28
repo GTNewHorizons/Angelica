@@ -419,7 +419,9 @@ public final class TesrBatchRenderer {
     }
 
     void drawOpaque() {
-        if (activePass >= 0) bufferSource.endBatchWithType(TransparencyType.OPAQUE, retained[activePass]);
+        if (activePass < 0) return;
+        bufferSource.endBatchWithType(TransparencyType.OPAQUE, retained[activePass]);
+        bufferSource.pauseBatch();
     }
 
     boolean beginPeel() {
