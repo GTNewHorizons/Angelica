@@ -61,7 +61,6 @@ public abstract class MixinEntityRenderer implements IResourceManagerReloadListe
     private void iris$beginRender(float partialTicks, long startTime, CallbackInfo ci) {
         mc.mcProfiler.endStartSection("iris_begin");
         DHCompat.checkFrame();
-        Iris.tryLoadShaderpackWhenPossible();
 
         CapturedRenderingState.INSTANCE.setTickDelta(partialTicks);
         ThaumometerScreen.discard();

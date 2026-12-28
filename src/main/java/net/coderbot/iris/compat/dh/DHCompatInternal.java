@@ -1,6 +1,7 @@
 package net.coderbot.iris.compat.dh;
 
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
+import com.gtnewhorizons.angelica.glsm.shader.ProgramBinaryCache;
 import com.seibel.distanthorizons.api.DhApi;
 import com.seibel.distanthorizons.api.interfaces.override.rendering.IDhApiFramebuffer;
 import com.seibel.distanthorizons.api.interfaces.override.rendering.IDhApiGenericObjectShaderProgram;
@@ -10,6 +11,7 @@ import net.coderbot.iris.Iris;
 import net.coderbot.iris.gl.framebuffer.GlFramebuffer;
 import com.gtnewhorizons.angelica.glsm.texture.DepthBufferFormat;
 import net.coderbot.iris.gl.texture.DepthCopyStrategy;
+import net.coderbot.iris.gui.ShaderLoadFailure;
 import net.coderbot.iris.pipeline.DeferredWorldRenderingPipeline;
 import net.coderbot.iris.rendertarget.DepthTexture;
 import net.coderbot.iris.rendertarget.IRenderTargetExt;
@@ -44,7 +46,6 @@ public class DHCompatInternal {
     private DepthTexture depthTexNoTranslucent;
     private boolean translucentDepthDirty;
     private int storedDepthTex = -1;
-    private boolean incompatible = false;
     private int cachedVersion;
 
     public DHCompatInternal(DeferredWorldRenderingPipeline pipeline, boolean dhShadowEnabled) {
@@ -56,10 +57,19 @@ public class DHCompatInternal {
 
         if (pipeline.getDHTerrainShader().isEmpty() && pipeline.getDHWaterShader().isEmpty()) {
             Iris.logger.warn("No DH shader found in this pack.");
-            incompatible = true;
+            if (!ProgramBinaryCache.isFullCompileRunning()) ShaderLoadFailure.reportNoDistantHorizons(Iris.getCurrentPackName());
             return;
         }
 
+        try {
+            build(dhShadowEnabled);
+        } catch (Throwable failure) {
+            clear();
+            throw failure;
+        }
+    }
+
+    private void build(boolean dhShadowEnabled) {
         cachedVersion = ((IRenderTargetExt) Minecraft.getMinecraft().getFramebuffer()).iris$getDepthBufferVersion();
 
         createDepthTex(Minecraft.getMinecraft().getFramebuffer().framebufferWidth, Minecraft.getMinecraft().getFramebuffer().framebufferHeight);
@@ -156,10 +166,6 @@ public class DHCompatInternal {
         return dhEnabled;
     }
 
-    public boolean incompatiblePack() {
-        return incompatible;
-    }
-
     public void reconnectDHTextures(int depthTex) {
         if (((IRenderTargetExt) Minecraft.getMinecraft().getFramebuffer()).iris$getDepthBufferVersion() != cachedVersion) {
             cachedVersion = ((IRenderTargetExt) Minecraft.getMinecraft().getFramebuffer()).iris$getDepthBufferVersion();
@@ -207,6 +213,10 @@ public class DHCompatInternal {
         }
         if (genericShadowShader != null) {
             genericShadowShader.free();
+        }
+        if (depthTexNoTranslucent != null) {
+            depthTexNoTranslucent.destroy();
+            depthTexNoTranslucent = null;
         }
         shouldOverrideShadow = false;
         shouldOverride = false;

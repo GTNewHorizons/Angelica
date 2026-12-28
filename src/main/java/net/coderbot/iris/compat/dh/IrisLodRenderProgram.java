@@ -13,8 +13,7 @@ import net.coderbot.iris.gl.blending.BufferBlendOverride;
 import net.coderbot.iris.gl.program.ProgramImages;
 import net.coderbot.iris.gl.program.ProgramSamplers;
 import net.coderbot.iris.gl.program.ProgramUniforms;
-import net.coderbot.iris.gl.shader.GlShader;
-import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
+import net.coderbot.iris.gl.shader.ProgramCreator;
 import net.coderbot.iris.gl.state.FogMode;
 import com.gtnewhorizons.angelica.glsm.texture.TextureType;
 import net.coderbot.iris.pipeline.DeferredWorldRenderingPipeline;
@@ -31,7 +30,6 @@ import net.minecraft.client.renderer.texture.DynamicTexture;
 import org.joml.Matrix4fc;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
-import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL32;
 
 import java.util.ArrayList;
@@ -56,56 +54,9 @@ public class IrisLodRenderProgram {
     private final BufferBlendOverride[] bufferBlendOverrides;
 
     // This will bind  AbstractVertexAttribute
-    private IrisLodRenderProgram(String name, boolean isShadowPass, boolean translucent, BlendModeOverride override, BufferBlendOverride[] bufferBlendOverrides, String vertex, String tessControl, String tessEval, String geometry, String fragment, CustomUniforms customUniforms, DeferredWorldRenderingPipeline pipeline) {
-        id = GLSMPrograms.glCreateProgram();
-
-        GLSMPrograms.glBindAttribLocation(this.id, 0, "vPosition");
-        GLSMPrograms.glBindAttribLocation(this.id, 1, "iris_color");
-        GLSMPrograms.glBindAttribLocation(this.id, 2, "irisExtra");
-
+    private IrisLodRenderProgram(int id, String name, boolean isShadowPass, boolean translucent, BlendModeOverride override, BufferBlendOverride[] bufferBlendOverrides, CustomUniforms customUniforms, DeferredWorldRenderingPipeline pipeline) {
+        this.id = id;
         this.bufferBlendOverrides = bufferBlendOverrides;
-
-        GlShader vert = new GlShader(ShaderType.VERTEX, name + ".vsh", vertex);
-        GLSMPrograms.glAttachShader(id, vert.getHandle());
-
-        GlShader tessCont = null;
-        if (tessControl != null) {
-            tessCont = new GlShader(ShaderType.TESSELATION_CONTROL, name + ".tcs", tessControl);
-            GLSMPrograms.glAttachShader(id, tessCont.getHandle());
-        }
-
-        GlShader tessE = null;
-        if (tessEval != null) {
-            tessE = new GlShader(ShaderType.TESSELATION_EVAL, name + ".tes", tessEval);
-            GLSMPrograms.glAttachShader(id, tessE.getHandle());
-        }
-
-        GlShader geom = null;
-        if (geometry != null) {
-            geom = new GlShader(ShaderType.GEOMETRY, name + ".gsh", geometry);
-            GLSMPrograms.glAttachShader(id, geom.getHandle());
-        }
-
-        GlShader frag = new GlShader(ShaderType.FRAGMENT, name + ".fsh", fragment);
-        GLSMPrograms.glAttachShader(id, frag.getHandle());
-
-        GLSMPrograms.glLinkProgram(this.id);
-        int status = GLSMPrograms.glGetProgrami(this.id, GL20.GL_LINK_STATUS);
-        if (status != 1) {
-            String message = "Shader link error in Iris DH program! Details: " + GLSMPrograms.glGetProgramInfoLog(this.id, 9999);
-            this.free();
-            throw new RuntimeException(message);
-        } else {
-            GLSMPrograms.glUseProgram(this.id);
-        }
-
-        vert.destroy();
-        frag.destroy();
-
-        if (tessCont != null) tessCont.destroy();
-        if (tessE != null) tessE.destroy();
-        if (geom != null) geom.destroy();
-
         blend = override;
         ProgramUniforms.Builder uniformBuilder = ProgramUniforms.builder(name, id);
         ProgramSamplers.Builder samplerBuilder = ProgramSamplers.builder(id, IrisSamplers.WORLD_RESERVED_TEXTURE_UNITS);
@@ -157,7 +108,13 @@ public class IrisLodRenderProgram {
             }
         });
 
-        return new IrisLodRenderProgram(name, isShadowPass, translucent, source.getDirectives().getBlendModeOverride().orElse(null), bufferOverrides.toArray(BufferBlendOverride[]::new), vertex, tessControl, tessEval, geometry, fragment, uniforms, pipeline);
+        final int id = ProgramCreator.create(name, null, vertex, geometry, tessControl, tessEval, fragment, "vPosition", "iris_color", "irisExtra");
+        try {
+            return new IrisLodRenderProgram(id, name, isShadowPass, translucent, source.getDirectives().getBlendModeOverride().orElse(null), bufferOverrides.toArray(BufferBlendOverride[]::new), uniforms, pipeline);
+        } catch (Throwable failure) {
+            GLSMPrograms.glDeleteProgram(id);
+            throw failure;
+        }
     }
 
     // Noise Uniforms

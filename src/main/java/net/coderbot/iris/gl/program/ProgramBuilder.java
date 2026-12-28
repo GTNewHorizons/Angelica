@@ -72,25 +72,8 @@ public class ProgramBuilder extends ProgramUniforms.Builder implements SamplerHo
 			}
 		}
 
-		GlShader vertex = buildShader(ShaderType.VERTEX, name + ".vsh", vertexSource);
-		GlShader geometry = geometrySource != null ? buildShader(ShaderType.GEOMETRY, name + ".gsh", geometrySource) : null;
-		GlShader tessControl = tessControlSource != null ? buildShader(ShaderType.TESSELATION_CONTROL, name + ".tcs", tessControlSource) : null;
-		GlShader tessEval = tessEvalSource != null ? buildShader(ShaderType.TESSELATION_EVAL, name + ".tes", tessEvalSource) : null;
-		GlShader fragment = buildShader(ShaderType.FRAGMENT, name + ".fsh", fragmentSource);
-
-		java.util.List<GlShader> shaders = new java.util.ArrayList<>();
-		shaders.add(vertex);
-		if (geometry != null) shaders.add(geometry);
-		if (tessControl != null) shaders.add(tessControl);
-		if (tessEval != null) shaders.add(tessEval);
-		shaders.add(fragment);
-
-		int programId = ProgramCreator.create(name, cacheKey, shaders.toArray(new GlShader[0]));
+		int programId = ProgramCreator.create(name, cacheKey, vertexSource, geometrySource, tessControlSource, tessEvalSource, fragmentSource);
 		initializeFallbackUniforms(programId);
-
-		for (GlShader shader : shaders) {
-			shader.destroy();
-		}
 
 		return new ProgramBuilder(name, programId, reservedTextureUnits).retainAs(sources);
 	}
@@ -156,13 +139,12 @@ public class ProgramBuilder extends ProgramUniforms.Builder implements SamplerHo
 			}
 		}
 
-		GlShader compute = buildShader(ShaderType.COMPUTE, name + ".csh", source);
-
-		int programId = ProgramCreator.create(name, cacheKey, compute);
-
-		compute.destroy();
-
-		return new ProgramBuilder(name, programId, reservedTextureUnits).retainAs(sources);
+		final GlShader compute = new GlShader(ShaderType.COMPUTE, name + ".csh", source);
+		try {
+			return new ProgramBuilder(name, ProgramCreator.create(name, cacheKey, compute), reservedTextureUnits).retainAs(sources);
+		} finally {
+			compute.destroy();
+		}
 	}
 
 	private ProgramBuilder retainAs(RetainedPrograms.Sources sources) {
@@ -176,14 +158,6 @@ public class ProgramBuilder extends ProgramUniforms.Builder implements SamplerHo
 
 	public ComputeProgram buildCompute() {
 		return new ComputeProgram(program, sources, super.buildUniforms(), this.samplers.build(), this.images.build());
-	}
-
-	private static GlShader buildShader(ShaderType shaderType, String name, @Nullable String source) {
-		try {
-			return new GlShader(shaderType, name, source);
-		} catch (RuntimeException e) {
-			throw new RuntimeException("Failed to compile " + shaderType + " shader for program " + name, e);
-		}
 	}
 
 	@Override
