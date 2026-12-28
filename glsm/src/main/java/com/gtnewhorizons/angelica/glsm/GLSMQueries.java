@@ -592,8 +592,8 @@ public final class GLSMQueries {
     }
 
     public static int glGetError() {
-        rejectExitCapture();
         if (!RENDER_BACKEND.hasContext()) return 0;
+        rejectExitCapture();
         if (initConfig.isNoErrorChecks()) return 0;
         if (ImmediateModeRecorder.isInsideBegin()) {
             recordError(GL11.GL_INVALID_OPERATION);
@@ -614,14 +614,14 @@ public final class GLSMQueries {
     }
 
     public static String glGetString(int pname) {
-        rejectExitCapture();
         if (!RENDER_BACKEND.hasContext()) return "no valid GL/render context";
+        rejectExitCapture();
         return RENDER_BACKEND.getString(pname);
     }
 
     public static String glGetStringi(int name, int index) {
-        rejectExitCapture();
         if (!RENDER_BACKEND.hasContext()) return "no valid GL/render context";
+        rejectExitCapture();
         return RENDER_BACKEND.getStringi(name, index);
     }
     public static boolean glIsQuery(int query) { rejectExitCapture(); return RENDER_BACKEND.isQuery(query); }
