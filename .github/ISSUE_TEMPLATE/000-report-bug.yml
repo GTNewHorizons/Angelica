@@ -3,7 +3,7 @@ description: "Report a bug."
 body:
   - type: markdown
     attributes:
-      value: "A bug/crash report with sufficient information and logs to reproduce and track down."
+      value: "Found a bug? First try the [newest Angelica](https://github.com/GTNewHorizons/Angelica/releases/latest). You can update it without updating your modpack, and your bug may already be fixed. Then fill this in as best you can."
   - type: input
     id: discord
     attributes:
@@ -13,90 +13,108 @@ body:
   - type: input
     id: version
     attributes:
-      label: Mod Version
-      description: "What version of the Mod are you using?"
-      placeholder: "Example: 1.0.0-alpha1"
+      label: Angelica Version
+      description: "Look in your `mods` folder for the file starting with `angelica-`. For `angelica-2.2.61.jar`, write 2.2.61. This is not your modpack version."
+      placeholder: "Example: 2.2.61"
     validations:
       required: true
   - type: textarea
     id: report
     attributes:
-      label: Bug Report
-      description: "Relevant information, as well as relevant logs attached such as `logs/fml-client-latest.log."
-      placeholder: "Example: https://mclo.gs/ OR submit the file to github by dragging it to this textbox."
+      label: What went wrong?
+      description: "What did you see, and what should it look like instead? How can we make it happen ourselves? Pictures alone are not enough."
     validations:
       required: true
-  - type: dropdown
-    id: java
+  - type: input
+    id: last-working
     attributes:
-      label: Java Version
-      description: What Java version are you using? It's worth mentioning that if you play on Java9+ you should try update to latest minor release (e.g. prefer Java 17.0.6 over 17.0.2) of that version.
+      label: Did it work in an older version?
+      description: "If you know, tell us the last Angelica version without this bug."
+      placeholder: "Example: 2.2.43"
+  - type: upload
+    id: log
+    attributes:
+      label: Log File
+      description: "Play until the bug happens, close the game, then add `fml-client-latest.log` here. It is in the `logs` folder inside your Minecraft folder. If it is over 25 MB, zip it first. If the game crashed, also paste the crash report above."
+    validations:
+      required: true
+      accept: ".log,.txt,.zip,.gz"
+  - type: upload
+    id: screenshots
+    attributes:
+      label: Screenshots or Video
+      description: "If you can see the bug, please show us."
+    validations:
+      required: false
+      accept: ".png,.jpg,.jpeg,.gif,.webp,.mp4,.mov,.webm"
+  - type: dropdown
+    id: shaders
+    attributes:
+      label: Does it happen with shaders turned off?
       options:
-        - Java 8
-        - Java 9
-        - Java 11
-        - Java 17
-        - Java 19
-        - Java 20
-        - Java 21
-        - Java 25
-        - Other (Please Specify)
+        - "Yes, shaders on or off"
+        - "No, only with shaders on"
+        - "Only with shaders off"
+        - "Not sure"
+    validations:
+      required: true
+  - type: input
+    id: shaderpack
+    attributes:
+      label: Shader Pack
+      description: "Name and version. If you changed its settings, list what you changed."
+      placeholder: "Example: Complementary Unbound r5.9.3"
+  - type: dropdown
+    id: renderer
+    attributes:
+      label: Renderer
+      description: "Find it in Video Settings > Renderer. If you never changed it, it is OpenGL."
+      options:
+        - "OpenGL"
+        - "SDL GPU"
+        - "Happens on both"
+        - "Not sure"
     validations:
       required: true
   - type: dropdown
     id: graphics
     attributes:
-      label: Graphics Card Vendor
-      description: What graphics card vendor are you using?
+      label: Graphics Card
       options:
-        - Other (Please Specify)
-        - NVidia
-        - AMD/ATI
-        - Intel iGPU
-        - AMD iGPU
-        - Mesa/Software
-    validations:
-      required: true
-  - type: dropdown
-    id: shaders
-    attributes:
-      label: Shaders
-      description: Do you have a shaderpack enabled?
-      options:
-        - "No"
-        - "Yes: Please put relevant information about shaderpack in the report(what shaderpack, any special settings of note, etc)"
-    validations:
-      required: true
-  - type: dropdown
-    id: mcpf
-    attributes:
-      label: MCPF or other features disabled by default
-      description: Do you have MCPF or any other features that are disabled by default enabled?
-      options:
-        - "No: Go ahead and create an issue"
-        - "Yes: I will not create an issue"
-        - "Yes: I don't read and shouldn't be creating an issue"
+        - "NVIDIA"
+        - "AMD"
+        - "Intel"
+        - "Apple (Mac)"
+        - "Android phone or tablet"
+        - "Other or not sure"
     validations:
       required: true
   - type: textarea
     id: modlist
     attributes:
-      label: Mod List or GTNH Pack Version
-      description: "List of mods, ideally a minimal reproducible set (can be retrieved from latest.log).  If using GTNH please indicate pack version and any changed mods, not the entire modlist."
-      placeholder: "List of mods or GTNH Pack version goes here"
+      label: Modpack
+      description: "Playing GTNH? Give the pack version and any mods you added, removed or updated. Otherwise, name your modpack or write 'custom'. No need to list every mod."
+      placeholder: "Example: GTNH 2.9.3, updated Angelica to 2.2.61"
     validations:
       required: true
+  - type: textarea
+    id: performance
+    attributes:
+      label: Is the game slow or stuttering?
+      description: "If you have the spark mod: type `/sparkc profiler start`, play through the slow part for a minute, type `/sparkc profiler stop`, and paste the link here."
+  - type: textarea
+    id: extra
+    attributes:
+      label: Extra Files
+      description: "Skip this unless we ask for it or you already know how: a [RenderDoc](https://github.com/baldurk/renderdoc) capture ([RenderNurse](https://github.com/neoforged/RenderNurse) or [these steps](https://shaderlabs.org/wiki/Attaching_Graphics_Debuggers_to_Minecraft)), a Tracy capture ([angelica-tracy](https://github.com/GTNewHorizons/Angelica/releases/tag/tracy-v0.14.1-1)), or a JFR. Zip them. Over 25 MB, share a link."
   - type: checkboxes
     id: final
     attributes:
-      label: Final Checklist
-      description: Certify that you read things
+      label: Before You Submit
       options:
-        - label: "I have searched the issues and haven't found a similar issue."
+        - label: "I searched the existing issues and did not find this bug."
           required: true
-        - label: "I have read the known incompatibilities and this is not related to one of those."
+        - label: "It still happens on the newest Angelica."
           required: true
-        - label: "I am running an officially released version.  (Or, if I've compiled it myself I plan to fix the issue)"
+        - label: "It still happens **without** these mods, which do not work with Angelica: OptiFine, FastCraft, BetterFPS, OptimizationsAndTweaks, Neodymium, SmoothFont. Add-ons that claim to make them work, such as `angelicafastcraftcompat`, are not supported either."
           required: true
-
-

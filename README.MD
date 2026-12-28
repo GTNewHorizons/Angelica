@@ -67,7 +67,7 @@ Targets GL 3.3+ core profile
 
 # Permanent Incompatibilities
 * OptiFine [Disabled, won't fix]
-* FastCraft [Disabled, won't fix]
+* FastCraft [Disabled, won't fix] - `angelicafastcraftcompat` is not supported either
 * BetterFPS [Disabled, won't fix]
 * OptimizationsAndTweaks [Disabled, won't fix]
 * Neodymium - Untested, but unlikely to be compatible. (Chunk Meshing is definitely incompatible, other features might work depending on config)
