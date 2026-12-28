@@ -14,6 +14,7 @@ import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.MathHelper;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.file.FileSystems;
@@ -44,11 +45,11 @@ public class ShaderPackSelectionList extends IrisGuiSlot {
     private final WatchKey key;
     private boolean keyValid;
 
-    public ShaderPackSelectionList(ShaderPackScreen screen, Minecraft client, int width, int height, int top, int bottom, int left, int right) {
+    public ShaderPackSelectionList(ShaderPackScreen screen, Minecraft client, int width, int height, int top, int bottom, int left, int right, @Nullable ShaderPackSelectionList previous) {
         super(client, width, height, top, bottom, 20);
 
         this.screen = screen;
-        this.topButtonRow = new TopButtonRowEntry(this, Iris.getIrisConfig().areShadersEnabled());
+        this.topButtonRow = new TopButtonRowEntry(this, previous != null ? previous.topButtonRow.shadersEnabled : Iris.getIrisConfig().areShadersEnabled());
 
         WatchService watcher1;
         WatchKey key1;
@@ -68,7 +69,14 @@ public class ShaderPackSelectionList extends IrisGuiSlot {
         this.watcher = watcher1;
         this.key = key1;
 
+        if (previous != null) {
+            this.selected = previous.selected;
+            this.amountScrolled = previous.amountScrolled;
+        }
         refresh();
+        if (previous == null) {
+            Iris.getIrisConfig().getShaderPackName().ifPresent(name -> scrollToIndex(indexOf(name)));
+        }
     }
 
     // Poll for new shaderpacks
@@ -140,27 +148,27 @@ public class ShaderPackSelectionList extends IrisGuiSlot {
         // Only allow the enable/disable shaders button if the user has added a shader pack. Otherwise, the button will be disabled.
         topButtonRow.allowEnableShadersButton = !names.isEmpty();
 
-        int index = 0;
-        String selectedName = Iris.getIrisConfig().getShaderPackName().orElse(null);
-        int targetSelectionIndex = -1;
+        final String configuredName = Iris.getIrisConfig().getShaderPackName().orElse(null);
+        final String selectedName = this.selected != null && names.contains(this.selected.getPackName()) ? this.selected.getPackName() : configuredName;
+        ShaderPackEntry newSelected = null;
 
         for (String name : names) {
-            this.addPackEntry(index, name);
-            if (name.equals(selectedName)) {
-                targetSelectionIndex = index;
+            final ShaderPackEntry entry = new ShaderPackEntry(this, name);
+            this.entries.add(entry);
+            if (name.equals(configuredName)) {
+                setApplied(entry);
             }
-            index++;
+            if (name.equals(selectedName)) {
+                newSelected = entry;
+            }
         }
+        setSelected(newSelected);
 
         // Try not to gaslight users in case they swap back and forth from lwjgl2 and lwjgl3
         final String footerKey = ShaderPackScreen.FILE_DROP
             ? "pack.iris.list.label"
             : "pack.iris.list.label.lwjgl2";
         addLabelEntries(EnumChatFormatting.GRAY.toString() + EnumChatFormatting.ITALIC + I18n.format(footerKey));
-
-        if (targetSelectionIndex != -1) {
-            scrollToIndex(targetSelectionIndex);
-        }
     }
 
     /**
@@ -180,19 +188,6 @@ public class ShaderPackSelectionList extends IrisGuiSlot {
         float maxScroll = (float) this.func_148135_f();
 
         this.amountScrolled = MathHelper.clamp_float(targetScroll, 0.0F, maxScroll);
-    }
-
-    public void addPackEntry(int index, String name) {
-        final ShaderPackEntry entry = new ShaderPackEntry(this, name);
-
-        Iris.getIrisConfig().getShaderPackName().ifPresent(currentPackName -> {
-            if (name.equals(currentPackName)) {
-                setSelected(entry);
-                setApplied(entry);
-            }
-        });
-
-        this.entries.add(entry);
     }
 
     public void addLabelEntries(String ... lines) {
