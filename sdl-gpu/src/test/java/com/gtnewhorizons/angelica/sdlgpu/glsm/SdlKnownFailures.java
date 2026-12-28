@@ -269,7 +269,6 @@ final class SdlKnownFailures {
             "ProgramSuite.aProgramAnswersFromItsShaders[names without a location]");
         failures.bug("a program does not tell the layout of its stages",
             "ProgramSuite.aProgramAnswersFromItsShaders[geometry]",
-            "ProgramSuite.aProgramAnswersFromItsShaders[group size]",
             "ProgramSuite.aProgramAnswersFromItsShaders[tessellation by default]",
             "ProgramSuite.aProgramAnswersFromItsShaders[tessellation]");
         failures.bug("every linked program is valid",

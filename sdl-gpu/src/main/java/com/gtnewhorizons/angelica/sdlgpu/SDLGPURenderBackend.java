@@ -137,6 +137,7 @@ import com.gtnewhorizons.angelica.spirv.util.GlReturns;
 import com.gtnewhorizons.angelica.spirv.link.UniformMemberInfo;
 import com.gtnewhorizons.angelica.spirv.link.UniformNames;
 import com.gtnewhorizons.angelica.spirv.object.ShaderObject;
+import com.gtnewhorizons.angelica.spirv.patch.SpirvPatcher;
 import me.eigenraven.lwjgl3ify.api.GLCapabilitiesOverride;
 
 import static org.lwjgl.sdl.SDLGPU.*;
@@ -2817,6 +2818,11 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
         return maxLength > 0 && src.length() > maxLength ? src.substring(0, maxLength) : src;
     }
     @Override public void getProgramiv(int program, int pname, IntBuffer params) {
+        if (pname == GL43.GL_COMPUTE_WORK_GROUP_SIZE) {
+            final ShaderManager.ProgramObject prog = shaderManager.getProgram(program);
+            if (prog != null && prog.linked && prog.compute.spirv != null) params.duplicate().put(SpirvPatcher.parseLocalSize(prog.compute.spirv));
+            return;
+        }
         if (params.remaining() > 0) params.put(0, getProgrami(program, pname));
     }
     @Override public String getActiveUniform(int program, int index, int maxLength, IntBuffer sizeType) {
