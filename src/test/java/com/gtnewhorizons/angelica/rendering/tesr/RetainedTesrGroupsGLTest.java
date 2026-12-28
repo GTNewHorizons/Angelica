@@ -83,6 +83,7 @@ import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 
 import static com.gtnewhorizons.angelica.rendering.tesr.RetainedTesrTestSupport.SCOPE;
@@ -374,6 +375,21 @@ class RetainedTesrGroupsGLTest {
         GLSMTextures.disableTexture();
         GLSMEnable.glDisable(GL11.GL_SCISSOR_TEST);
         FfpFixture.clear();
+        try {
+            withBothBatchers(tesrGroups -> {
+                groups.queue(SCOPE, capturedQuad(0.5), translucentLayer, BAKED_TRANSLUCENT, new Matrix4f(), 0, 0x80FF0000, 0, 0L, 1, null);
+                tesrGroups.queue(SCOPE, capturedQuad(0.5), opaqueLayer, opaque, new Matrix4f().translation(0f, 0f, 0.5f), 0, COLOR_ABGR, 0, 0L, 2, null);
+                GLSMBlend.enableBlend();
+                ImmediateDrawOrder.flush();
+                final int[] pixel = FfpFixture.readPixel(400, 300);
+                assertTrue(pixel[0] > 50 && pixel[2] > 50, "the near translucent part must blend over the far opaque one, got " + pixel[0] + "," + pixel[1] + "," + pixel[2]);
+            });
+        } finally {
+            GLSMBlend.disableBlend();
+        }
+    }
+
+    private void withBothBatchers(Consumer<RetainedTesrGroups> body) {
         final AngelicaBufferSource tesrSource = new AngelicaBufferSource();
         final RetainedTesrGroups tesrGroups = new RetainedTesrGroups(tesrSource, () -> clock[0]);
         final TesrBatchRenderer renderer = TesrBatchRenderer.INSTANCE;
@@ -382,22 +398,51 @@ class RetainedTesrGroupsGLTest {
         retained[0] = tesrGroups;
         try {
             groups.beginPass(new Matrix4f(), 0, 0, 0);
-            groups.queue(SCOPE, capturedQuad(0.5), translucentLayer, BAKED_TRANSLUCENT, new Matrix4f(), 0, 0x80FF0000, 0, 0L, 1, null);
             tesrGroups.beginPass(new Matrix4f(), 0, 0, 0);
-            tesrGroups.queue(SCOPE, capturedQuad(0.5), opaqueLayer, opaque, new Matrix4f().translation(0f, 0f, 0.5f), 0, COLOR_ABGR, 0, 0L, 2, null);
-            withBatcherFields(renderer, () -> withBatcherFields(ModelPartBatcher.INSTANCE, () -> {
-                GLSMBlend.enableBlend();
-                ImmediateDrawOrder.flush();
-                final int[] pixel = FfpFixture.readPixel(400, 300);
-                assertTrue(pixel[0] > 50 && pixel[2] > 50, "the near translucent part must blend over the far opaque one, got " + pixel[0] + "," + pixel[1] + "," + pixel[2]);
-            }, "activeSource", source, "activeGroups", groups, "active", true, "mode", ModelPartBatcher.Mode.BLOCK_ENTITIES, "shadow", false),
+            withBatcherFields(renderer, () -> withBatcherFields(ModelPartBatcher.INSTANCE, () -> body.accept(tesrGroups),
+                "activeSource", source, "activeGroups", groups, "active", true, "mode", ModelPartBatcher.Mode.BLOCK_ENTITIES, "shadow", false),
                 "bufferSource", tesrSource, "activePass", 0);
         } finally {
             retained[0] = oldGroups;
             tesrSource.discard();
             tesrGroups.clear();
-            GLSMBlend.disableBlend();
         }
+    }
+
+    static Stream<Arguments> midPassFlushes() {
+        return Stream.of(Arguments.of("blended draw", (Runnable) ImmediateDrawOrder::flush), Arguments.of("uncaptured state change", (Runnable) BatchStateGuard::beforeChange));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("midPassFlushes")
+    void midPassFlushOfBothBatchersKeepsTheCallersState(String name, Runnable flush) {
+        final TesrMaterial opaque = TesrMaterial.builder().build();
+        final RenderLayer opaqueLayer = RetainedTesrTestSupport.layerFor(opaque);
+        final RenderLayer unlitTranslucentLayer = RetainedTesrTestSupport.layerFor(BAKED_TRANSLUCENT);
+        GLSMAttribStack.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT);
+        try {
+            withBothBatchers(tesrGroups -> {
+                groups.queue(SCOPE, capturedQuad(0.5), opaqueLayer, opaque, new Matrix4f(), 0, COLOR_ABGR, 0, 0L, 1, null);
+                tesrGroups.queue(SCOPE, capturedQuad(0.5), opaqueLayer, opaque, new Matrix4f(), 0, COLOR_ABGR, 0, 0L, 2, null);
+                tesrGroups.queue(SCOPE, capturedQuad(0.5), unlitTranslucentLayer, BAKED_TRANSLUCENT, new Matrix4f(), 0, COLOR_ABGR, 0, 0L, 2, null);
+                GLSMLighting.enableLighting();
+                GLSMRasterizer.enableCull();
+                GLSMBlend.enableBlend();
+                GLSMBlend.glBlendFunc(GL11.GL_ONE, GL11.GL_ONE);
+                GLSMDepthStencilAlpha.glDepthMask(false);
+                final String before = batchedState();
+                flush.run();
+                assertEquals(before, batchedState());
+            });
+        } finally {
+            GLSMAttribStack.glPopAttrib();
+        }
+    }
+
+    private static String batchedState() {
+        return "attribDepth=" + GLSMAttribStack.getAttribDepth() + " lighting=" + GLSMLighting.getLightingState().isEnabled() + " cull=" + GLSMRasterizer.getCullState().isEnabled()
+            + " blend=" + GLSMBlend.getBlendMode().isEnabled() + " srcRgb=" + GLSMBlend.getBlendState().getSrcRgb() + " dstRgb=" + GLSMBlend.getBlendState().getDstRgb()
+            + " depthTest=" + GLSMDepthStencilAlpha.getDepthTest().isEnabled() + " depthMask=" + GLSMDepthStencilAlpha.isEffectiveDepthMaskEnabled();
     }
 
     static Stream<Arguments> nonOpaqueMaterials() {
