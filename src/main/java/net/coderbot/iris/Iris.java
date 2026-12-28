@@ -573,7 +573,7 @@ public class Iris {
         if (Files.isDirectory(shaderPackRoot)) {
             return new PreparedPack(settings, parsePack(shaderPackRoot.resolve("shaders"), changedConfigs, environmentDefines));
         }
-        try (FileSystem zipSystem = FileSystems.newFileSystem(shaderPackRoot, Iris.class.getClassLoader())) {
+        try (FileSystem zipSystem = openZip(shaderPackRoot)) {
             final Optional<Path> shadersDirectory = findShadersDirectory(zipSystem);
             if (shadersDirectory.isEmpty()) return null;
             return new PreparedPack(settings, parsePack(shadersDirectory.get(), changedConfigs, environmentDefines));
@@ -612,8 +612,16 @@ public class Iris {
         return properties;
     }
 
+    private static FileSystem openZip(Path zip) throws IOException {
+        try {
+            return FileSystems.newFileSystem(zip, Iris.class.getClassLoader());
+        } catch (InternalError e) {
+            throw (ZipException) new ZipException(e.getMessage()).initCause(e);
+        }
+    }
+
     private static Optional<Path> loadExternalZipShaderpack(Path shaderpackPath) throws IOException {
-        final FileSystem zipSystem = FileSystems.newFileSystem(shaderpackPath, Iris.class.getClassLoader());
+        final FileSystem zipSystem = openZip(shaderpackPath);
         zipFileSystem = zipSystem;
         return findShadersDirectory(zipSystem);
     }
@@ -699,7 +707,7 @@ public class Iris {
         }
 
         if (pack.toString().endsWith(".zip")) {
-            try (FileSystem zipSystem = FileSystems.newFileSystem(pack, Iris.class.getClassLoader())) {
+            try (FileSystem zipSystem = openZip(pack)) {
                 final Path root = zipSystem.getRootDirectories().iterator().next();
                 try (Stream<Path> stream = Files.walk(root)) {
                     return stream.filter(Files::isDirectory).anyMatch(path -> path.endsWith("shaders"));
