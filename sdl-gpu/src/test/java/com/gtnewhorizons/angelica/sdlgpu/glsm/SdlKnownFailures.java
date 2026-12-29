@@ -226,6 +226,7 @@ final class SdlKnownFailures {
             "BufferSuite.aRefusedCallChangesNothing[map with an unknown bit]",
             "BufferSuite.aRefusedCallChangesNothing[sub data into a mapped range]",
             "BufferSuite.aRefusedCallChangesNothing[sub data into static storage]",
+            "BufferSuite.theCopyIsWhatTheBufferHolds[sub data into storage without flags]",
             "ClearSuite.anErrorClearsNothing",
             "DrawSuite.anErrorDrawsNothing",
             "FramebufferSuite.anErrorChangesNothing",
@@ -293,8 +294,6 @@ final class SdlKnownFailures {
             "FramebufferSuite.aNameIsAnObjectFromItsFirstBind",
             "QuerySuite.aNameIsAQueryOnceItWasUsed",
             "TextureSuite.aNameIsATextureFromItsFirstBindUntilItsDelete");
-        failures.bug("a uniform buffer keeps its size when it gets empty data",
-            "BufferSuite.emptyDataIsNoError[UNIFORM_BUFFER]");
     }
 
     private static void missingFeatures(KnownFailures failures) {
@@ -483,6 +482,7 @@ final class SdlKnownFailures {
             "BufferSuite.aRefusedCallChangesNothing[sub data past the end]",
             "BufferSuite.aRefusedCallRaisesAnError[sub data before the start]",
             "BufferSuite.aRefusedCallRaisesAnError[sub data past the end]",
+            "BufferSuite.theCopyIsWhatTheBufferHolds[sub data past the end]",
             "ReadbackSuite.anErrorOfThePackBufferReadsNothing[past the end]",
             "TextureSuite.anErrorChangesNothing[a part past the edge]");
         failures.unsafe("group counts that are too large, or that a mapped write has not brought yet, reach the driver, which can hang or lose the device",

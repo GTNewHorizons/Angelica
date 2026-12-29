@@ -293,7 +293,8 @@ public class IrisGLSMBridge {
         });
 
         GLSMHooks.PROGRAM_CHANGE.addListener(event -> {
-            if (Iris.enabled && event.postBind) {
+            // The loading screen's thread binds its font program while the pack compiles on the main thread.
+            if (Iris.enabled && event.postBind && GLStateManager.isMainThread()) {
                 ImmediateExtendedAttribs.onProgramBound(event.newProgram);
             }
         });
@@ -301,7 +302,7 @@ public class IrisGLSMBridge {
         GLSMHooks.PROGRAM_DELETE.addListener(event -> ImmediateExtendedAttribs.onProgramDeleted(event.program));
 
         GLSMHooks.PROGRAM_CHANGE.addListener(event -> {
-            if (!Iris.enabled) return;
+            if (!Iris.enabled || !GLStateManager.isMainThread()) return;
             if (event.postBind) return;
             ProgramUniforms.clearActiveUniforms();
         });

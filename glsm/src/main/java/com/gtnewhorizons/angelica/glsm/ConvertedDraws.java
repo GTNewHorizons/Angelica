@@ -197,7 +197,7 @@ final class ConvertedDraws {
         final Scratch s = glCtx.convertedDraws;
         final int bytes = count * GLTypes.sizeBytes(type);
         s.src = scratch(s.src, bytes);
-        if (!ProvokingVertexEmulation.copyElements(glCtx.vaos.boundEBO, offset, s.src)) {
+        if (!BufferContents.read(glCtx.vaos.boundEBO, offset, s.src) && !ProvokingVertexEmulation.copyElements(glCtx.vaos.boundEBO, offset, s.src)) {
             RENDER_BACKEND.getBufferSubData(GL15.GL_ELEMENT_ARRAY_BUFFER, offset, s.src);
             GLSMDraws.convertReadbackBytes += bytes;
         }

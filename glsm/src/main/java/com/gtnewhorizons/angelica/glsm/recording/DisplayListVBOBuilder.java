@@ -1,6 +1,5 @@
 package com.gtnewhorizons.angelica.glsm.recording;
 
-import com.gtnewhorizon.gtnhlib.client.renderer.vao.BaseVAO;
 import com.gtnewhorizon.gtnhlib.client.renderer.vao.IVertexArrayObject;
 import com.gtnewhorizon.gtnhlib.client.renderer.vao.IndexBuffer;
 import com.gtnewhorizon.gtnhlib.client.renderer.vao.IndexedVAO;
@@ -9,16 +8,15 @@ import com.gtnewhorizon.gtnhlib.client.renderer.vbo.IVertexBuffer;
 import com.gtnewhorizon.gtnhlib.client.renderer.vertex.DefaultVertexFormat;
 import com.gtnewhorizon.gtnhlib.client.renderer.vertex.VertexFlags;
 import com.gtnewhorizon.gtnhlib.client.renderer.vertex.VertexFormat;
-import com.gtnewhorizons.angelica.glsm.GLSMBuffers;
 import com.gtnewhorizons.angelica.glsm.GLSMRasterizer;
 import com.gtnewhorizons.angelica.glsm.GLStateManager;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMConfig;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMHooks;
 import com.gtnewhorizons.angelica.glsm.hooks.ImmediateExtendedAttribHandler;
+import com.gtnewhorizons.angelica.glsm.streaming.ExtendedVertexFormats;
 import com.gtnewhorizons.angelica.glsm.streaming.LineQuads;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL15;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -26,7 +24,6 @@ import java.util.List;
 
 import static com.gtnewhorizon.gtnhlib.bytebuf.MemoryUtilities.memAddress0;
 import static com.gtnewhorizon.gtnhlib.bytebuf.MemoryUtilities.memAlloc;
-import static com.gtnewhorizon.gtnhlib.bytebuf.MemoryUtilities.memCalloc;
 import static com.gtnewhorizon.gtnhlib.bytebuf.MemoryUtilities.memCopy;
 import static com.gtnewhorizon.gtnhlib.bytebuf.MemoryUtilities.memFree;
 import static com.gtnewhorizon.gtnhlib.bytebuf.MemoryUtilities.nmemFree;
@@ -62,7 +59,6 @@ public final class DisplayListVBOBuilder {
         final ImmediateExtendedAttribHandler extHandler = GLSMHooks.immediateExtendedHandler;
         final DisplayListVBO.SubVBO[] vbos = new DisplayListVBO.SubVBO[count];
         final ArrayList<ByteBuffer> allBuffers = new ArrayList<>();
-        final IntArrayList extVbos = new IntArrayList();
         for (int i = 0; i < VertexFlags.BITSET_SIZE; i++) {
             List<FormatData> formatData = formats[i];
             if (formatData == null) continue;
@@ -72,15 +68,11 @@ public final class DisplayListVBOBuilder {
                 GLStateManager.warnOnce("dl-ext-no-handler",
                     "Textured display list compiled before the immediate ext-attribute handler was installed! POM data will be missing for this geometry.");
             }
+            final VertexFormat storedFormat = wantExt ? ExtendedVertexFormats.of(format) : format;
             int start = 0;
-            final IVertexArrayObject vao = VAOManager.createStorageVAO(format, -1, 0); // drawMode will be ignored
+            final IVertexArrayObject vao = VAOManager.createStorageVAO(storedFormat, -1, 0); // drawMode will be ignored
             final IVertexBuffer vbo = vao.getVBO();
 
-            // SubVBO slots that need the ext attributes attached on their first draw.
-            final IntArrayList extDrawIndexes = wantExt ? new IntArrayList() : null;
-            final IntArrayList extStarts = wantExt ? new IntArrayList() : null;
-            final IntArrayList extCounts = wantExt ? new IntArrayList() : null;
-            final IntArrayList extPrims = wantExt ? new IntArrayList() : null;
             // drawIndex, start, vertexCount, drawMode for each line draw
             final IntArrayList lineDraws = GLSMRasterizer.wideLineEmulationEnabled || GLSMHooks.lineDrawHandler != null ? new IntArrayList() : null;
 
@@ -99,27 +91,13 @@ public final class DisplayListVBOBuilder {
                     }
                     vertexCount = format.getVertexCount(size);
                 }
+                data.vertexCount = vertexCount;
                 final int flags = format.getVertexFlags();
                 if (data.drawMode == GL11.GL_QUADS) {
                     final IVertexArrayObject indexedVAO = new IndexedVAO(vbo, IndexBuffer.convertQuadsToTrigs(start, start + vertexCount));
                     vbos[data.drawIndex] = new DisplayListVBO.SubVBO(indexedVAO, GL11.GL_TRIANGLES, 0, vertexCount / 4 * 6, flags);
-                    if (wantExt) {
-                        extDrawIndexes.add(data.drawIndex);
-                        extStarts.add(start);
-                        extCounts.add(vertexCount);
-                        extPrims.add(4);
-                    }
                 } else if (data.drawMode == GL11.GL_TRIANGLES) {
-                    if (wantExt) {
-                        final IVertexArrayObject triVao = new BaseVAO(vbo);
-                        vbos[data.drawIndex] = new DisplayListVBO.SubVBO(triVao, GL11.GL_TRIANGLES, start, vertexCount, flags);
-                        extDrawIndexes.add(data.drawIndex);
-                        extStarts.add(start);
-                        extCounts.add(vertexCount);
-                        extPrims.add(3);
-                    } else {
-                        vbos[data.drawIndex] = new DisplayListVBO.SubVBO(vao, GL11.GL_TRIANGLES, start, vertexCount, flags);
-                    }
+                    vbos[data.drawIndex] = new DisplayListVBO.SubVBO(vao, GL11.GL_TRIANGLES, start, vertexCount, flags);
                 } else if (data.drawMode == GL11.GL_QUAD_STRIP) {
                     // GL_QUAD_STRIP is removed in core profile; an even-length GL_TRIANGLE_STRIP produces the same quads
                     vbos[data.drawIndex] = new DisplayListVBO.SubVBO(vao, GL11.GL_TRIANGLE_STRIP, start, vertexCount & ~1, flags);
@@ -139,27 +117,23 @@ public final class DisplayListVBOBuilder {
 
                 start += vertexCount;
             }
-            ByteBuffer bigBuffer = mergeAndDelete(allBuffers);
-            vbo.allocate(bigBuffer, start);
+            final ByteBuffer bigBuffer = mergeAndDelete(allBuffers);
+            if (wantExt) {
+                final ByteBuffer extended = extend(format, bigBuffer, formatData, start);
+                vbo.allocate(extended, start);
+                memFree(extended);
+            } else {
+                vbo.allocate(bigBuffer, start);
+            }
             if (lineDraws != null && !lineDraws.isEmpty()) {
                 attachLineQuads(vbos, format, bigBuffer, lineDraws);
-            }
-
-            if (wantExt && !extDrawIndexes.isEmpty()) {
-                final int extVbo = buildExt(extHandler, format, bigBuffer, extStarts, extCounts, extPrims);
-                if (extVbo != 0) {
-                    extVbos.add(extVbo);
-                    for (int e = 0; e < extDrawIndexes.size(); e++) {
-                        vbos[extDrawIndexes.getInt(e)].setPendingExtVbo(extVbo);
-                    }
-                }
             }
 
             memFree(bigBuffer);
 
             allBuffers.clear();
         }
-        return new DisplayListVBO(vbos, extVbos.toIntArray());
+        return new DisplayListVBO(vbos);
     }
 
     // The line width is only known at playback, so lines keep their own draw and also get quads to widen
@@ -192,37 +166,17 @@ public final class DisplayListVBOBuilder {
         memFree(quads);
     }
 
-    private static int buildExt(ImmediateExtendedAttribHandler handler, VertexFormat format, ByteBuffer bigBuffer,
-                                IntArrayList extStarts, IntArrayList extCounts, IntArrayList extPrims) {
-        final int extStride = ImmediateExtendedAttribHandler.EXT_STRIDE;
-        final int stride = format.getVertexSize();
-        final int posOffset = 0;
-        final int texOffset = ImmediateExtendedAttribHandler.texOffset(format);
-        final int normalOffset = ImmediateExtendedAttribHandler.normalOffset(format);
-
-        int extVerts = 0;
-        for (int q = 0; q < extStarts.size(); q++) {
-            extVerts = Math.max(extVerts, extStarts.getInt(q) + extCounts.getInt(q));
+    private static ByteBuffer extend(VertexFormat format, ByteBuffer packed, List<FormatData> draws, int vertexCount) {
+        final VertexFormat extendedFormat = ExtendedVertexFormats.of(format);
+        final int stride = extendedFormat.getVertexSize();
+        final ByteBuffer extended = memAlloc(vertexCount * stride);
+        long address = memAddress0(extended);
+        ExtendedVertexFormats.widen(format, memAddress0(packed), address, vertexCount);
+        for (FormatData data : draws) {
+            ExtendedVertexFormats.writeExtras(extendedFormat, address, data.vertexCount, data.drawMode, true);
+            address += (long) data.vertexCount * stride;
         }
-
-        final ByteBuffer ext = memCalloc(extVerts, extStride);
-        final long extAddr = memAddress0(ext);
-        final long srcBase = memAddress0(bigBuffer);
-        for (int q = 0; q < extStarts.size(); q++) {
-            final int rStart = extStarts.getInt(q);
-            final int rCount = extCounts.getInt(q);
-            final int rPrim = extPrims.getInt(q);
-            handler.buildPacked(srcBase + (long) rStart * stride, stride, posOffset, texOffset, normalOffset, rCount, rPrim,
-                extAddr + (long) rStart * extStride, extStride);
-        }
-
-        final int extVbo = GLSMBuffers.glGenBuffers();
-        GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, extVbo);
-        ext.position(0).limit(extVerts * extStride);
-        GLSMBuffers.glBufferData(GL15.GL_ARRAY_BUFFER, ext, GL15.GL_STATIC_DRAW);
-        GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
-        memFree(ext);
-        return extVbo;
+        return extended;
     }
 
     private static ByteBuffer mergeAndDelete(List<ByteBuffer> buffers) {
@@ -255,6 +209,7 @@ public final class DisplayListVBOBuilder {
         private final List<ByteBuffer> buffers;
         private final int drawMode;
         private final int drawIndex;
+        private int vertexCount;
 
         public FormatData(List<ByteBuffer> buffers, int drawMode, int drawIndex) {
             this.buffers = buffers;

@@ -25,11 +25,11 @@ import com.gtnewhorizons.angelica.glsm.hooks.GLSMConfig;
 import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
 import com.gtnewhorizons.angelica.glsm.states.Color4;
 import com.gtnewhorizons.angelica.glsm.states.PolygonState;
+import com.gtnewhorizons.angelica.glsm.streaming.ExtendedVertexFormats;
 import com.gtnewhorizons.angelica.shadercompat.ShaderGlint;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.coderbot.batchedentityrendering.impl.AngelicaBufferSource;
-import net.coderbot.batchedentityrendering.impl.SegmentedBufferBuilder;
 import net.coderbot.batchedentityrendering.impl.TransparencyType;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.layer.GbufferPrograms;
@@ -646,7 +646,7 @@ public final class TesrBatchRenderer {
     private void drawImmediate(TemplateBuffer template, ResourceLocation texture, TesrMaterial material, int packedLight, int colorABGR) {
         final int vertexCount = template.vertexCount;
         if (vertexCount == 0) return;
-        final VertexFormat format = SegmentedBufferBuilder.FORMAT;
+        final VertexFormat format = ExtendedVertexFormats.batch();
         final int bytes = format.getVertexSize() * vertexCount;
         immediateScratch = MeshBuffer.ensureCapacity(immediateScratch, bytes, false);
         immediateScratch.clear();

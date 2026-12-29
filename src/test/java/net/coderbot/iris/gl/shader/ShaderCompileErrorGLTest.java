@@ -49,7 +49,7 @@ class ShaderCompileErrorGLTest {
 
     @Test
     void extraAttributesTakeLocationsInTheOrderGiven() {
-        final int program = ProgramCreator.create("final", null, "#version 330 core\nin vec4 second;\nin vec4 first;\nvoid main() { gl_Position = first + second; }", null, null, null, "#version 330 core\nout vec4 color;\nvoid main() { color = vec4(1.0); }", "first", "second");
+        final int program = ProgramCreator.create("final", "#version 330 core\nin vec4 second;\nin vec4 first;\nvoid main() { gl_Position = first + second; }", null, null, null, "#version 330 core\nout vec4 color;\nvoid main() { color = vec4(1.0); }", "first", "second");
         assertEquals(0, GLSMPrograms.glGetAttribLocation(program, "first"));
         assertEquals(1, GLSMPrograms.glGetAttribLocation(program, "second"));
         GLSMPrograms.glDeleteProgram(program);

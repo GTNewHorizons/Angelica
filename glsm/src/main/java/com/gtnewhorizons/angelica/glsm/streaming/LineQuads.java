@@ -155,7 +155,7 @@ public final class LineQuads {
         return out;
     }
 
-    private static int offsetOf(VertexFormat format, VertexFormatElement element) {
+    static int offsetOf(VertexFormat format, VertexFormatElement element) {
         int offset = 0;
         for (VertexFormatElement candidate : format.elementsArray) {
             if (candidate == element) {

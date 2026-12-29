@@ -4,11 +4,9 @@ import com.gtnewhorizons.angelica.glsm.GLCoreTest;
 import com.gtnewhorizons.angelica.glsm.GLSMBuffers;
 import com.gtnewhorizons.angelica.glsm.GLStateManager;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
-import com.gtnewhorizons.angelica.glsm.ffp.FfpExtendedAttribs;
 import com.gtnewhorizons.angelica.glsm.streaming.StreamingUploader.UploadStrategy;
 import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
 import it.unimi.dsi.fastutil.ints.Int2IntMap;
-import it.unimi.dsi.fastutil.ints.IntSet;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -23,7 +21,6 @@ import static com.gtnewhorizon.gtnhlib.bytebuf.MemoryUtilities.memFree;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 @GLCoreTest
@@ -85,7 +82,7 @@ class StreamingBindingCacheGLTest {
     }
 
     @Test
-    void persistentRingMarksItsOwnBufferAndLeavesTheCacheMatchingTheDriver() {
+    void persistentRingLeavesTheCacheMatchingTheDriver() {
         assumeTrue(RenderSystem.supportsBufferStorage(), "GL4.4+ required");
         final int other = GLSMBuffers.glGenBuffers();
         PersistentStreamingBuffer ring = null;
@@ -93,9 +90,6 @@ class StreamingBindingCacheGLTest {
             GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, other);
             ring = PersistentStreamingBuffer.createOrNull(4096, false);
             assertNotNull(ring);
-            final IntSet persistent = Reflect.getStatic(FfpExtendedAttribs.class, "persistentSources");
-            assertTrue(persistent.contains(ring.getBufferId()), "the ring buffer is the persistent source");
-            assertFalse(persistent.contains(other), "the previously bound buffer is not persistent");
             assertEquals(GL11.glGetInteger(GL15.GL_ARRAY_BUFFER_BINDING), GLSMBuffers.getBoundVBO());
         } finally {
             if (ring != null) ring.destroy();

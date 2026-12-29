@@ -81,7 +81,7 @@ public class IrisCeleritasShaderProvider implements IrisShaderProvider {
         if (pipeline == null) return;
         final IrisCeleritasChunkProgramOverrides scratch = new IrisCeleritasChunkProgramOverrides();
         try {
-            scratch.createShaders(pipeline, TerrainVertexFormats.forShaders());
+            scratch.createShaders(pipeline);
         } finally {
             scratch.deleteShaders();
         }

@@ -1,6 +1,8 @@
 package net.coderbot.iris.celeritas;
 
 import com.gtnewhorizons.angelica.glsm.GLCoreTest;
+import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
+import com.gtnewhorizons.angelica.glsm.GlTestSupport;
 import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
 import com.gtnewhorizons.angelica.proxy.ClientProxy;
 import com.gtnewhorizons.angelica.rendering.celeritas.TerrainVertexFormats;
@@ -11,8 +13,12 @@ import me.jellysquid.mods.sodium.client.gui.SodiumGameOptions;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.block_rendering.BlockRenderingSettings;
 import net.coderbot.iris.gl.program.ProgramSamplers;
+import net.coderbot.iris.gl.program.ProgramUniforms;
+import net.coderbot.iris.gl.program.RetainedPrograms;
 import net.coderbot.iris.pipeline.PipelineManager;
 import net.coderbot.iris.pipeline.WorldRenderingPipeline;
+import net.coderbot.iris.pipeline.transform.PatchShaderType;
+import net.coderbot.iris.uniforms.custom.CustomUniforms;
 import org.embeddedt.embeddium.impl.gl.shader.GlProgram;
 import org.embeddedt.embeddium.impl.render.chunk.compile.sorting.QuadPrimitiveType;
 import org.embeddedt.embeddium.impl.render.chunk.terrain.TerrainRenderPass;
@@ -22,15 +28,21 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.EnumMap;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -103,7 +115,7 @@ class IrisCeleritasChunkProgramOverridesTest {
     }
 
     @Test
-    void aNewPipelineBuildsItsTerrainPrograms() {
+    void aPipelineBuildsItsTerrainProgramsAndDeletesThemWithItself() {
         final IrisShaderProvider savedProvider = IrisShaderProviderHolder.getProvider();
         final IrisCeleritasShaderProvider provider = mock(IrisCeleritasShaderProvider.class);
         final WorldRenderingPipeline world = mock(WorldRenderingPipeline.class);
@@ -113,11 +125,59 @@ class IrisCeleritasChunkProgramOverridesTest {
         IrisShaderProviderHolder.setProvider(provider);
         try {
             manager.preparePipeline("Overworld");
+            verify(provider, never()).deleteShaders();
+            manager.destroyPipeline();
         } finally {
             IrisShaderProviderHolder.setProvider(savedProvider);
         }
 
         verify(provider).prepareTerrainPrograms(pipeline);
+        verify(provider).deleteShaders();
+    }
+
+    private void useSources() {
+        final Map<PatchShaderType, Optional<String>> sources = pipeline.getPassInfo(IrisTerrainPass.SHADOW).sources();
+        sources.put(PatchShaderType.VERTEX, Optional.of(GlTestSupport.TRIVIAL_VS));
+        sources.put(PatchShaderType.FRAGMENT, Optional.of(GlTestSupport.TRIVIAL_FS));
+        when(pipeline.hasShadowPass()).thenReturn(true);
+        when(pipeline.getCustomUniforms()).thenReturn(mock(CustomUniforms.class));
+        when(pipeline.initUniforms(anyInt())).thenAnswer(call -> ProgramUniforms.builder("terrain", call.getArgument(0)));
+    }
+
+    private static Map<IrisTerrainPass, Integer> handles(IrisCeleritasChunkProgramOverrides overrides) {
+        final Map<IrisTerrainPass, Integer> handles = new EnumMap<>(IrisTerrainPass.class);
+        Reflect.<Map<IrisTerrainPass, GlProgram<?>>>get(overrides, "programs").forEach((pass, program) -> handles.put(pass, program.handle()));
+        return handles;
+    }
+
+    @Test
+    void terrainProgramsAreKeptForTheNextPipelineAndDeletedAfterTwoWithoutThem() {
+        useSources();
+        final IrisCeleritasShaderProvider provider = new IrisCeleritasShaderProvider();
+        final IrisCeleritasChunkProgramOverrides used = provider.getOverrides();
+        try {
+            overrides.prepareShaders(pipeline);
+            final Map<IrisTerrainPass, Integer> loadingScreen = handles(overrides);
+            assertEquals(IrisTerrainPass.VALUES.length, Set.copyOf(loadingScreen.values()).size());
+            overrides.deleteShaders();
+            RetainedPrograms.afterPipelineBuilt();
+
+            for (int i = 0; i < 2; i++) {
+                provider.prepareTerrainPrograms(pipeline);
+                RetainedPrograms.afterPipelineBuilt();
+                assertEquals(loadingScreen, handles(used));
+            }
+
+            used.deleteShaders();
+            RetainedPrograms.afterPipelineBuilt();
+            for (int program : loadingScreen.values()) assertTrue(GLSMPrograms.glIsProgram(program));
+            RetainedPrograms.afterPipelineBuilt();
+            for (int program : loadingScreen.values()) assertFalse(GLSMPrograms.glIsProgram(program));
+        } finally {
+            overrides.deleteShaders();
+            used.deleteShaders();
+            RetainedPrograms.useConfiguration(null);
+        }
     }
 
     private void assertLeftToTheFirstDraw() {

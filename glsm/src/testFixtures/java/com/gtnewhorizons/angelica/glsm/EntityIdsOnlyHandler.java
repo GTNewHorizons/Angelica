@@ -18,7 +18,7 @@ public final class EntityIdsOnlyHandler implements ImmediateExtendedAttribHandle
     @Override public boolean wantsExtendedCapture() { return false; }
     @Override public boolean wantsFaceNormals() { return false; }
     @Override public void writeFaceNormals(int[] rawBuffer, int vertexCount) {}
-    @Override public void build(int[] rawBuffer, int vertexCount, int vertsPerPrim, int normalIntIndex, long dstAddr, int dstStride) {}
+    @Override public void build(int[] rawBuffer, int vertexCount, int vertsPerPrim, int normalIntIndex, long dstAddr, int dstStride, boolean reusable) {}
     @Override public void buildPacked(long srcBase, int stride, int posOffset, int texOffset, int normalOffset,
-                                      int vertexCount, int vertsPerPrim, long dstAddr, int dstStride) {}
+                                      int vertexCount, int vertsPerPrim, long dstAddr, int dstStride, boolean reusable) {}
 }

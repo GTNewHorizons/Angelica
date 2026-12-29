@@ -129,6 +129,66 @@ public class GLSM_DeferredTextureDelete_GLTest {
         assertEquals(GL11.GL_NO_ERROR, GL11.glGetError());
     }
 
+    private static int volumeTexture() {
+        final int tex = GLSMTextures.glGenTextures();
+        RenderSystem.texImage3D(tex, GL12.GL_TEXTURE_3D, 0, GL11.GL_RGBA8, SIZE, SIZE, SIZE, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (ByteBuffer) null);
+        GLSMTextures.glBindTexture(GL12.GL_TEXTURE_3D, 0);
+        return tex;
+    }
+
+    private static int volumeWidth(int tex) {
+        final int previous = GL11.glGetInteger(GL12.GL_TEXTURE_BINDING_3D);
+        GL11.glBindTexture(GL12.GL_TEXTURE_3D, tex);
+        final int width = GL11.glGetTexLevelParameteri(GL12.GL_TEXTURE_3D, 0, GL11.GL_TEXTURE_WIDTH);
+        GL11.glBindTexture(GL12.GL_TEXTURE_3D, previous);
+        return width;
+    }
+
+    @Test
+    void capturedDeletesReleaseTheirStorageAtOnceAndNoOthers() {
+        framesPass(RELEASE_DELAY_FRAMES);
+        final int before = GLSMTextureLifetime.deferredTexturesAwaitingRelease();
+        final int bound = mipmappedTexture();
+        final int earlier = mipmappedTexture();
+        final int plain = mipmappedTexture();
+        final int volume = volumeTexture();
+        final int detached = mipmappedTexture();
+        final int attached = mipmappedTexture();
+        final int rescued = mipmappedTexture();
+        final int later = mipmappedTexture();
+        final int deletedFbo = Attachment.FRAMEBUFFER.attach(detached);
+        final int liveFbo = Attachment.FRAMEBUFFER.attach(attached);
+        try {
+            GLSMTextures.glDeleteTextures(earlier);
+            GLSMTextureLifetime.captureDeletes();
+            GLSMTextures.glDeleteTextures(new int[] {plain, volume, detached, attached, rescued});
+            GLSMFramebuffer.glDeleteFramebuffers(deletedFbo);
+            GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, rescued);
+            GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, SIZE, SIZE, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (ByteBuffer) null);
+            GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, bound);
+
+            GLSMTextureLifetime.releaseCapturedDeletes();
+            GLSMTextures.glDeleteTextures(later);
+
+            for (int level = 0; level < LEVELS; level++) assertEquals(0, levelWidth(plain, level), "level " + level);
+            assertEquals(0, volumeWidth(volume), "3D texture");
+            assertEquals(0, levelWidth(detached, 0), "texture of a framebuffer deleted in the same capture");
+            assertEquals(SIZE, levelWidth(attached, 0), "an attached texture keeps its storage");
+            assertEquals(SIZE, levelWidth(rescued, 0), "a rescued texture is in use again");
+            assertEquals(SIZE, levelWidth(earlier, 0), "deleted before the capture");
+            assertEquals(SIZE, levelWidth(later, 0), "deleted after the capture");
+            assertEquals(before + 3, GLSMTextureLifetime.deferredTexturesAwaitingRelease());
+            assertEquals(bound, GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D), "driver binding");
+            assertEquals(bound, cachedBinding(0), "cached binding");
+            assertEquals(GL11.GL_NO_ERROR, GL11.glGetError());
+        } finally {
+            GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, 0);
+            GLSMFramebuffer.glDeleteFramebuffers(liveFbo);
+            GLSMTextures.glDeleteTextures(new int[] {bound, rescued});
+            framesPass(RELEASE_DELAY_FRAMES);
+        }
+    }
+
     enum Rejection { ATTACH, BIND_TEXTURE_UNIT }
 
     @ParameterizedTest

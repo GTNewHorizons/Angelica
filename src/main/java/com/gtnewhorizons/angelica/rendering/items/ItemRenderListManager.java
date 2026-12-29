@@ -33,25 +33,21 @@ import com.gtnewhorizon.gtnhlib.client.renderer.vao.VAOManager;
 import com.gtnewhorizon.gtnhlib.client.renderer.vertex.DefaultVertexFormat;
 import com.gtnewhorizon.gtnhlib.client.renderer.vertex.VertexFormat;
 import com.gtnewhorizons.angelica.config.AngelicaConfig;
-import com.gtnewhorizons.angelica.glsm.GLSMBuffers;
-import com.gtnewhorizons.angelica.glsm.GLSMVertexInput;
-import com.gtnewhorizons.angelica.glsm.hooks.GLSMHooks;
-import com.gtnewhorizons.angelica.glsm.hooks.ImmediateExtendedAttribHandler;
+import com.gtnewhorizons.angelica.glsm.streaming.ExtendedVertexFormats;
+import com.gtnewhorizons.angelica.rendering.tesr.MeshBuffer;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.IReloadableResourceManager;
 import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL15;
 
 import java.nio.ByteBuffer;
 
 import static com.gtnewhorizon.gtnhlib.bytebuf.MemoryUtilities.memAddress0;
-import static com.gtnewhorizon.gtnhlib.bytebuf.MemoryUtilities.memCalloc;
-import static com.gtnewhorizon.gtnhlib.bytebuf.MemoryUtilities.memFree;
 
 public class ItemRenderListManager {
 
     private static final ItemPropCache<CachedVBO> vboCache = new ItemPropCache<>(() -> AngelicaConfig.itemRendererCacheSize, CachedVBO::new, CachedVBO::delete);
+    private static ByteBuffer widened;
 
     public static CachedVBO pre(float minU, float minV, float maxU, float maxV, int widthSubdivisions, int heightSubdivisions, float thickness) {
         final CachedVBO hit = vboCache.get(minU, minV, maxU, maxV, widthSubdivisions, heightSubdivisions, thickness);
@@ -79,74 +75,31 @@ public class ItemRenderListManager {
     }
 
     public static final class CachedVBO {
+        private final VertexFormat format;
         private final IVertexArrayObject vertexBuffer;
         private final IndexBuffer ebo;
-        private int extVbo = 0;
 
         public CachedVBO() {
+            this.format = ExtendedVertexFormats.captured(DefaultVertexFormat.POSITION_TEXTURE_NORMAL);
             this.ebo = new IndexBuffer();
-            this.vertexBuffer = VAOManager.createMutableVAO(
-                DefaultVertexFormat.POSITION_TEXTURE_NORMAL,
-                GL11.GL_TRIANGLES,
-                ebo
-            );
+            this.vertexBuffer = VAOManager.createMutableVAO(format, GL11.GL_TRIANGLES, ebo);
         }
 
         private void allocate(DirectTessellator tessellator) {
-            tessellator.allocateToVBO(vertexBuffer, ebo);
-            attachExtAttribs(tessellator);
-        }
-
-        private void attachExtAttribs(DirectTessellator tessellator) {
-            final ImmediateExtendedAttribHandler handler = GLSMHooks.immediateExtendedHandler;
-            final VertexFormat format = tessellator.getVertexFormat();
-            final int vertexCount = tessellator.getVertexCount();
-            final int extPrim = handler == null ? 0 : ImmediateExtendedAttribHandler.extPrimVerts(tessellator.getDrawMode(), vertexCount);
-            final boolean capture = handler != null && format != null && format.hasTexture()
-                && extPrim != 0
-                && (extVbo != 0 || handler.wantsExtendedCapture());
-            if (!capture) {
-                detachExtAttribs();
+            if (format == DefaultVertexFormat.POSITION_TEXTURE_NORMAL) {
+                tessellator.allocateToVBO(vertexBuffer, ebo);
                 return;
             }
-
-            final int extStride = ImmediateExtendedAttribHandler.EXT_STRIDE;
-            final int stride = format.getVertexSize();
-            final int texOffset = ImmediateExtendedAttribHandler.texOffset(format);
-            final int normalOffset = ImmediateExtendedAttribHandler.normalOffset(format);
+            final int vertexCount = tessellator.getVertexCount();
             final ByteBuffer packed = tessellator.getWriteBuffer();
-            final long srcBase = memAddress0(packed) + packed.position();
-
-            final ByteBuffer ext = memCalloc(vertexCount, extStride);
-            handler.buildPacked(srcBase, stride, 0, texOffset, normalOffset, vertexCount, extPrim, memAddress0(ext), extStride);
-
-            final boolean firstAttach = extVbo == 0;
-            if (firstAttach) {
-                extVbo = GLSMBuffers.glGenBuffers();
-            }
-            GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, extVbo);
-            ext.position(0).limit(vertexCount * extStride);
-            GLSMBuffers.glBufferData(GL15.GL_ARRAY_BUFFER, ext, GL15.GL_STATIC_DRAW);
-            GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
-            memFree(ext);
-
-            if (firstAttach) {
-                vertexBuffer.bind();
-                GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, extVbo);
-                ImmediateExtendedAttribHandler.setupExtAttribPointers(0L, extStride);
-                GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
-                vertexBuffer.unbind();
-            }
-        }
-
-        private void detachExtAttribs() {
-            if (extVbo == 0) return;
-            vertexBuffer.bind();
-            GLSMVertexInput.glDisableVertexAttribArray(ImmediateExtendedAttribHandler.LOC_MID_TEX);
-            GLSMVertexInput.glDisableVertexAttribArray(ImmediateExtendedAttribHandler.LOC_TANGENT);
-            vertexBuffer.unbind();
-            GLSMBuffers.glDeleteBuffers(extVbo);
-            extVbo = 0;
+            final int bytes = vertexCount * format.getVertexSize();
+            widened = MeshBuffer.ensureCapacity(widened, bytes, false);
+            widened.clear().limit(bytes);
+            final long address = memAddress0(widened);
+            ExtendedVertexFormats.widen(DefaultVertexFormat.POSITION_TEXTURE_NORMAL, memAddress0(packed) + packed.position(), address, vertexCount);
+            ExtendedVertexFormats.writeExtras(format, address, vertexCount, tessellator.getDrawMode(), true);
+            vertexBuffer.getVBO().allocate(widened, vertexCount / 4 * 6);
+            ebo.upload(vertexCount);
         }
 
         private void render() {
@@ -154,12 +107,8 @@ public class ItemRenderListManager {
         }
 
         private void delete() {
-            vertexBuffer.delete();
             // EBO gets deleted by vertexBuffer.delete()
-            if (extVbo != 0) {
-                GLSMBuffers.glDeleteBuffers(extVbo);
-                extVbo = 0;
-            }
+            vertexBuffer.delete();
         }
     }
 

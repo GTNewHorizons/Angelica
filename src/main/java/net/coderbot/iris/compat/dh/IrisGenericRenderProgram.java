@@ -129,7 +129,7 @@ public class IrisGenericRenderProgram implements IDhApiGenericObjectShaderProgra
             }
         });
 
-        final int id = ProgramCreator.create(name, null, vertex, geometry, tessControl, tessEval, fragment, "vPosition", "iris_color", "aScale", "aTranslateChunk", "aTranslateSubChunk", "aMaterial");
+        final int id = ProgramCreator.create(name, vertex, geometry, tessControl, tessEval, fragment, "vPosition", "iris_color", "aScale", "aTranslateChunk", "aTranslateSubChunk", "aMaterial");
         try {
             return new IrisGenericRenderProgram(id, name, isShadowPass, translucent, source.getDirectives().getBlendModeOverride().orElse(null), bufferOverrides.toArray(BufferBlendOverride[]::new), uniforms, pipeline);
         } catch (Throwable failure) {

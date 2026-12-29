@@ -16,13 +16,9 @@ import java.nio.IntBuffer;
 import static com.gtnewhorizon.gtnhlib.bytebuf.MemoryStack.stackPush;
 
 public class TextureManipulationUtil {
-	private static int colorFillFBO = -1;
-
 	public static void fillWithColor(int textureId, int maxLevel, int rgba) {
         try(final MemoryStack stack = stackPush()) {
-            if (colorFillFBO == -1) {
-                colorFillFBO = OpenGlHelper.func_153165_e/*glGenFramebuffers*/();
-            }
+            final int colorFillFBO = OpenGlHelper.func_153165_e/*glGenFramebuffers*/();
 
             final int previousFramebufferId = GLSMQueries.glGetInteger(GL30.GL_FRAMEBUFFER_BINDING);
             final FloatBuffer previousClearColorBuffer = stack.mallocFloat(4);
@@ -59,6 +55,7 @@ public class TextureManipulationUtil {
             }
 
             OpenGlHelper.func_153171_g/*glBindFramebuffer*/(GL30.GL_FRAMEBUFFER, previousFramebufferId);
+            GLSMFramebuffer.glDeleteFramebuffers(colorFillFBO);
             GLSMBlend.glClearColor(
                 previousClearColorBuffer.get(0),
                 previousClearColorBuffer.get(1),

@@ -34,6 +34,7 @@ public class ModStatus {
     public static boolean isCubicChunksLoaded;
     public static boolean isBOPLoaded;
     public static boolean isEtFuturumLoaded;
+    public static boolean isBetterLoadingScreenLoaded;
 
     public static void preInit() {
         if (Loader.isModLoaded("backhand")) {
@@ -55,6 +56,7 @@ public class ModStatus {
         isLiquidLoggedLoaded = Loader.isModLoaded("liquidlogged");
         isCubicChunksLoaded = Loader.isModLoaded("cubicchunks");
         isEtFuturumLoaded = Loader.isModLoaded("etfuturum");
+        isBetterLoadingScreenLoaded = Loader.isModLoaded("betterloadingscreen");
 
         isHoloInventoryLoaded = Loader.isModLoaded("holoinventory");
         isBOPLoaded = Loader.isModLoaded("BiomesOPlenty");

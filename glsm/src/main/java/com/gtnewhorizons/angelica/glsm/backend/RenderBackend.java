@@ -685,6 +685,7 @@ public abstract class RenderBackend {
     public abstract void attachShader(int program, int shader);
     public abstract void detachShader(int program, int shader);
     public abstract void linkProgram(int program);
+    public boolean useCompilerThreads(int count) { return false; }
     public abstract void useProgram(int program);
     public abstract String getShaderInfoLog(int shader, int maxLength);
     public String getShaderInfoLog(int shader) {

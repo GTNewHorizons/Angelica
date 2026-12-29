@@ -32,7 +32,6 @@ import java.nio.ByteBuffer;
 import static com.gtnewhorizon.gtnhlib.bytebuf.MemoryUtilities.memAddress0;
 import static org.joml.Math.clamp;
 import static com.gtnewhorizon.gtnhlib.bytebuf.MemoryUtilities.memAlloc;
-import static com.gtnewhorizon.gtnhlib.bytebuf.MemoryUtilities.memCopy;
 import static com.gtnewhorizon.gtnhlib.bytebuf.MemoryUtilities.memFree;
 
 /**
@@ -119,21 +118,13 @@ public class TessellatorStreamingDrawer {
             effectiveFlags = flags;
         }
         final VertexFormat format = DefaultVertexFormat.ALL_FORMATS[effectiveFlags];
-        final int vertexSize = format.getVertexSize();
 
-        final int requiredBytes = vertexCount * vertexSize;
         final boolean locked = GLStateManager.acquireDrawLock();
         try {
-            ensureRepackCapacity(requiredBytes);
-
-            final long writePtr = format.writeToBuffer0(repackAddress, tess.rawBuffer, tess.rawBufferIndex);
-            repackBuffer.position(0);
-            repackBuffer.limit((int)(writePtr - repackAddress));
-
             final ImmediateExtendedAttribHandler extHandler = GLSMHooks.immediateExtendedHandler;
             final int extPrim = extHandler == null ? 0 : ImmediateExtendedAttribHandler.extPrimVerts(tess.drawMode, vertexCount);
             final boolean wantsExt = extHandler != null && extHandler.wantsExtended();
-            final boolean doExt = extPrim != 0 && tess.hasTexture && wantsExt;
+            final boolean doExt = tess.hasTexture && wantsExt && !LineQuads.isLineMode(tess.drawMode);
             final int idRuns = TessellatorEntityIds.runsFor(tess, vertexCount);
             final boolean doIds = idRuns > 1 && extHandler != null && extHandler.wantsEntityIds() && !LineQuads.isLineMode(tess.drawMode);
             final GLContextState swappedCtx = idRuns >= 1 && !doIds ? GLStateManager.ctx() : null;
@@ -141,23 +132,31 @@ public class TessellatorStreamingDrawer {
             try {
                 if (doExt || doIds) {
                     final int layout = (doExt ? StreamingVaos.MID_TEX_AND_TANGENT : 0) | (doIds ? StreamingVaos.ENTITY_IDS : 0);
-                    final int combinedStride = combinedStride(format, layout);
+                    final VertexFormat drawnFormat = doExt ? ExtendedVertexFormats.of(format) : format;
+                    final int drawnSize = drawnFormat.getVertexSize();
+                    final int combinedStride = combinedStride(drawnFormat, layout);
                     final int combinedBytes = vertexCount * combinedStride;
                     ensureExtScratch(combinedBytes);
-                    interleaveBase(repackAddress, extScratchAddress, vertexCount, vertexSize, combinedStride);
-                    long extAddress = extScratchAddress + vertexSize;
-                    if (doExt) {
+                    writeVertices(drawnFormat, tess.rawBuffer, vertexCount, extScratchAddress, combinedStride);
+                    final long extras = extScratchAddress + drawnSize - ImmediateExtendedAttribHandler.EXT_STRIDE;
+                    if (doExt && extPrim == 0) {
+                        ExtendedVertexFormats.writeNeutral(extras, combinedStride, vertexCount);
+                    } else if (doExt) {
                         // format expansion backfills a normal into rawBuffer, so trust effectiveFlags rather than tess.hasNormals
                         final int normalIndex = (effectiveFlags & VertexFlags.NORMAL_BIT) != 0 ? ImmediateExtendedAttribHandler.RAW_NORMAL_INDEX : -1;
-                        extHandler.build(tess.rawBuffer, vertexCount, extPrim, normalIndex, extAddress, combinedStride);
-                        extAddress += ImmediateExtendedAttribHandler.EXT_STRIDE;
+                        extHandler.build(tess.rawBuffer, vertexCount, extPrim, normalIndex, extras, combinedStride, false);
                     }
-                    if (doIds) TessellatorEntityIds.write(extAddress, combinedStride, vertexCount, idRuns);
+                    if (doIds) TessellatorEntityIds.write(extScratchAddress + drawnSize, combinedStride, vertexCount, idRuns);
                     extScratch.position(0);
                     extScratch.limit(combinedBytes);
-                    uploadAndDrawExtended(extScratch, effectiveFlags, format, layout, combinedStride, tess.drawMode, vertexCount);
+                    uploadAndDrawExtended(extScratch, effectiveFlags, drawnFormat, layout, combinedStride, tess.drawMode, vertexCount);
                     shrinkExtScratchIfOversized(combinedBytes);
                 } else {
+                    final int vertexSize = format.getVertexSize();
+                    ensureRepackCapacity(vertexCount * vertexSize);
+                    final long writePtr = format.writeToBuffer0(repackAddress, tess.rawBuffer, tess.rawBufferIndex);
+                    repackBuffer.position(0);
+                    repackBuffer.limit((int)(writePtr - repackAddress));
                     uploadAndDraw(repackBuffer, effectiveFlags, format, vertexSize, tess.drawMode, vertexCount);
                 }
             } finally {
@@ -245,7 +244,7 @@ public class TessellatorStreamingDrawer {
         final ByteBuffer buffer = dt.getWriteBuffer();
         final int vertexSize = format.getVertexSize();
 
-        if (tryExtendedPacked(buffer, flags, format, vertexSize, drawMode, vertexCount)) return;
+        if (tryExtendedPacked(buffer, flags, format, drawMode, vertexCount)) return;
         uploadAndDraw(buffer, flags, format, vertexSize, drawMode, vertexCount);
     }
 
@@ -259,29 +258,26 @@ public class TessellatorStreamingDrawer {
     public static void drawPacked(ByteBuffer packedData, int drawMode, int flags, int vertexCount) {
         final VertexFormat format = DefaultVertexFormat.ALL_FORMATS[flags];
         final int vertexSize = format.getVertexSize();
-        if (tryExtendedPacked(packedData, flags, format, vertexSize, drawMode, vertexCount)) return;
+        if (tryExtendedPacked(packedData, flags, format, drawMode, vertexCount)) return;
         uploadAndDraw(packedData, flags, format, vertexSize, drawMode, vertexCount);
     }
 
-    private static boolean tryExtendedPacked(ByteBuffer packed, int flags, VertexFormat format, int vertexSize, int drawMode, int vertexCount) {
+    private static boolean tryExtendedPacked(ByteBuffer packed, int flags, VertexFormat format, int drawMode, int vertexCount) {
         final ImmediateExtendedAttribHandler extHandler = GLSMHooks.immediateExtendedHandler;
         if (extHandler == null || !extHandler.wantsExtended()) return false;
-        final int extPrim = ImmediateExtendedAttribHandler.extPrimVerts(drawMode, vertexCount);
-        if (extPrim == 0 || !format.hasTexture()) return false;
+        if (!format.hasTexture() || LineQuads.isLineMode(drawMode)) return false;
 
-        final long srcBase = memAddress0(packed) + packed.position();
-        final int texOffset = ImmediateExtendedAttribHandler.texOffset(format);
-        final int normalOffset = ImmediateExtendedAttribHandler.normalOffset(format);
-        final int combinedStride = combinedStride(format, StreamingVaos.MID_TEX_AND_TANGENT);
-        final int combinedBytes = vertexCount * combinedStride;
+        final VertexFormat extended = ExtendedVertexFormats.of(format);
+        final int stride = extended.getVertexSize();
+        final int combinedBytes = vertexCount * stride;
         final boolean locked = GLStateManager.acquireDrawLock();
         try {
             ensureExtScratch(combinedBytes);
-            interleaveBase(srcBase, extScratchAddress, vertexCount, vertexSize, combinedStride);
-            extHandler.buildPacked(srcBase, vertexSize, 0, texOffset, normalOffset, vertexCount, extPrim, extScratchAddress + vertexSize, combinedStride);
+            ExtendedVertexFormats.widen(format, memAddress0(packed) + packed.position(), extScratchAddress, vertexCount);
+            ExtendedVertexFormats.writeExtras(extended, extScratchAddress, vertexCount, drawMode, false);
             extScratch.position(0);
             extScratch.limit(combinedBytes);
-            uploadAndDrawExtended(extScratch, flags, format, StreamingVaos.MID_TEX_AND_TANGENT, combinedStride, drawMode, vertexCount);
+            uploadAndDrawExtended(extScratch, flags, extended, StreamingVaos.MID_TEX_AND_TANGENT, stride, drawMode, vertexCount);
             shrinkExtScratchIfOversized(combinedBytes);
         } finally {
             if (locked) GLStateManager.releaseDrawLock();
@@ -289,9 +285,13 @@ public class TessellatorStreamingDrawer {
         return true;
     }
 
-    private static void interleaveBase(long src, long dst, int vertexCount, int vertexSize, int combinedStride) {
+    private static void writeVertices(VertexFormat format, int[] rawBuffer, int vertexCount, long dst, int stride) {
+        final VertexFormatElement[] elements = format.elementsArray;
         for (int i = 0; i < vertexCount; i++) {
-            memCopy(src + (long) i * vertexSize, dst + (long) i * combinedStride, vertexSize);
+            long pointer = dst + (long) i * stride;
+            for (final VertexFormatElement element : elements) {
+                pointer += element.getWriter().writeAttribute(pointer, rawBuffer, i * 8);
+            }
         }
     }
 
@@ -480,7 +480,7 @@ public class TessellatorStreamingDrawer {
     private static void uploadAndDrawExtended(ByteBuffer combined, int flags, VertexFormat format, int layout, int combinedStride, int drawMode, int vertexCount) {
         final GLContextState glCtx = GLStateManager.ctx();
         final StreamingVaos vaos = glCtx.streamingVaos;
-        ensureVAO(vaos.persistentVAOs, vaos.orphanVAOs, flags, format);
+        ensureBuffers(flags);
         ensureExtendedVAOs(vaos, flags, format, layout);
 
         int firstVertex = -1;
@@ -533,10 +533,7 @@ public class TessellatorStreamingDrawer {
     }
 
     private static int combinedStride(VertexFormat format, int layout) {
-        int stride = format.getVertexSize();
-        if ((layout & StreamingVaos.MID_TEX_AND_TANGENT) != 0) stride += ImmediateExtendedAttribHandler.EXT_STRIDE;
-        if ((layout & StreamingVaos.ENTITY_IDS) != 0) stride += ImmediateExtendedAttribHandler.ENTITY_IDS_STRIDE;
-        return stride;
+        return format.getVertexSize() + ((layout & StreamingVaos.ENTITY_IDS) != 0 ? ImmediateExtendedAttribHandler.ENTITY_IDS_STRIDE : 0);
     }
 
     private static void setupExtendedBufferState(VertexFormat format, int layout) {
@@ -545,10 +542,6 @@ public class TessellatorStreamingDrawer {
         for (final VertexFormatElement element : format.elementsArray) {
             element.setupBufferState(offset, combinedStride);
             offset += element.getByteSize();
-        }
-        if ((layout & StreamingVaos.MID_TEX_AND_TANGENT) != 0) {
-            ImmediateExtendedAttribHandler.setupExtAttribPointers(offset, combinedStride);
-            offset += ImmediateExtendedAttribHandler.EXT_STRIDE;
         }
         if ((layout & StreamingVaos.ENTITY_IDS) != 0) {
             ImmediateExtendedAttribHandler.setupEntityIdsPointer(offset, combinedStride);
@@ -605,9 +598,13 @@ public class TessellatorStreamingDrawer {
         return repackBuffer;
     }
 
-    private static void ensureVAO(int[] persistentVAOs, int[] orphanVAOs, int flags, VertexFormat format) {
+    private static void ensureBuffers(int flags) {
         init();
         if (orphanBuffers[flags] == null) orphanBuffers[flags] = new OrphanStreamingBuffer();
+    }
+
+    private static void ensureVAO(int[] persistentVAOs, int[] orphanVAOs, int flags, VertexFormat format) {
+        ensureBuffers(flags);
 
         if (orphanVAOs[flags] == 0) {
             orphanVAOs[flags] = GLSMVertexInput.glGenVertexArrays();

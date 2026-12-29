@@ -22,6 +22,7 @@ class GlSuiteTest {
     @Nested class Clear extends ClearSuite {}
     @Nested class Compute extends ComputeSuite {}
     @Nested class Draws extends DrawSuite {}
+    @Nested class ExtendedAttrib extends ExtendedAttribSuite {}
     @Nested class Ffp extends FfpSuite {}
     @Nested class Framebuffer extends FramebufferSuite {}
     @Nested class LogicOp extends LogicOpSuite {}

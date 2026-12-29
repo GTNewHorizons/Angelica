@@ -15,11 +15,14 @@ public class MixinMinecraft {
     @Unique
     private static boolean angelica$hasFirstInit;
 
-    @Inject(method = "startGame",
-        at = @At(value = "INVOKE",
-            remap = false,
-            shift = At.Shift.BEFORE,
-            target = "Lcpw/mods/fml/client/SplashProgress;clearVanillaResources(Lnet/minecraft/client/renderer/texture/TextureManager;Lnet/minecraft/util/ResourceLocation;)V"))
+    @Inject(method = "startGame", at = @At(value = "INVOKE", remap = false, shift = At.Shift.AFTER, target = "Lcpw/mods/fml/client/FMLClientHandler;finishMinecraftLoading()V"))
+    private void angelica$compileShadersDuringSplash(CallbackInfo ci) {
+        if (GLStateManager.isMainThread()) {
+            Iris.compileDuringSplash();
+        }
+    }
+
+    @Inject(method = "startGame", at = @At(value = "INVOKE", remap = false, shift = At.Shift.AFTER, target = "Lcpw/mods/fml/client/FMLClientHandler;onInitializationComplete()V"))
     public void angelica$shadersOnLoadingComplete(CallbackInfo ci) {
         if (!angelica$hasFirstInit && GLStateManager.isMainThread()) {
             angelica$hasFirstInit = true;

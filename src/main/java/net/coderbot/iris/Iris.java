@@ -3,8 +3,11 @@ package net.coderbot.iris;
 import com.google.common.base.Throwables;
 import com.gtnewhorizon.gtnhlib.client.renderer.TessellatorManager;
 import com.gtnewhorizons.angelica.Tags;
+import com.gtnewhorizons.angelica.client.StartupShaderProgress;
 import com.gtnewhorizons.angelica.config.AngelicaConfig;
 import com.gtnewhorizons.angelica.debug.screen.DebugScreen;
+import com.gtnewhorizons.angelica.glsm.GLSMTextureLifetime;
+import com.gtnewhorizons.angelica.glsm.GLStateManager;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMHooks;
 import com.gtnewhorizons.angelica.glsm.shader.GlslVulkanPreprocess;
@@ -148,6 +151,7 @@ public class Iris {
     @Getter
     private static boolean fallback;
     private static Exception terrainFailure;
+    private static boolean everyFolderCompiledDuringSplash;
 
     public static final class ShaderTransformExecutor {
         static {
@@ -307,8 +311,26 @@ public class Iris {
         }
     }
 
+    public static void compileDuringSplash() {
+        if (currentPack == null || GLStateManager.ctx() == GLStateManager.primaryContext()) return;
+
+        final long startTime = System.nanoTime();
+        StartupShaderProgress.open(currentPackName);
+        try {
+            compileEveryShaderFolder();
+            everyFolderCompiledDuringSplash = true;
+            awaitProgramSetWarmup();
+            compileShaderFolder(currentPack.getProgramSet("Overworld"));
+            logger.info("Compiled shaderpack '{}' during the loading screen: {} ms", currentPackName, String.format("%.1f", (System.nanoTime() - startTime) / 1_000_000.0));
+        } catch (Exception | LinkageError e) {
+            logger.warn("Failed to compile shaders during the loading screen, trying again once it has closed", e);
+        } finally {
+            StartupShaderProgress.close();
+        }
+    }
+
     /**
-     * Called when the title screen is initialized for the first time.
+     * Called once the loading screen has closed and the main context is current again.
      */
     public static void onLoadingComplete() {
         if (!initialized) {
@@ -327,7 +349,7 @@ public class Iris {
             } catch (IOException e) {
                 logger.error("Error during deferred shader reload", e);
             }
-        } else {
+        } else if (!everyFolderCompiledDuringSplash) {
             compileEveryShaderFolder();
         }
         Iris.getPipelineManager().preparePipeline("Overworld");
@@ -915,7 +937,7 @@ public class Iris {
         awaitProgramSetWarmup();
 
         final Map<String, ProgramSet> programSets = currentPack.getEveryProgramSet();
-        final LoadingScreenRenderer progress = Minecraft.getMinecraft().loadingScreen;
+        final LoadingScreenRenderer progress = StartupShaderProgress.isOpen() ? null : Minecraft.getMinecraft().loadingScreen;
         if (progress != null) progress.resetProgressAndMessage(I18n.format("options.iris.saveCompiledShaders.progress"));
         boolean everyFolderCompiled = true;
         boolean loopFinished = false;
@@ -929,30 +951,37 @@ public class Iris {
                     progress.setLoadingProgress(i * 100 / programSets.size());
                 }
                 i++;
-                final ProgramSet programs = entry.getValue();
                 try {
-                    shaderPackLoadId++;
-                    ShaderTransformExecutor.prepare();
-                    PerFrameUniformBlockHarvester.harvest(programs);
-                    final DeferredWorldRenderingPipeline pipeline = new DeferredWorldRenderingPipeline(programs);
-                    try {
-                        if (IrisShaderProviderHolder.getProvider() instanceof IrisCeleritasShaderProvider terrain) {
-                            terrain.compileTerrainPrograms(pipeline.getCeleritasTerrainPipeline());
-                        }
-                    } finally {
-                        getPipelineManager().discardPipeline(pipeline);
-                    }
+                    compileShaderFolder(entry.getValue());
                 } catch (Exception e) {
                     everyFolderCompiled = false;
                     logger.error("Failed to compile shader folder '{}' for saving", folder, e);
-                } finally {
-                    RetainedPrograms.afterPipelineBuilt();
                 }
             }
             loopFinished = true;
         } finally {
             ProgramBinaryCache.finishFullCompile(loopFinished && everyFolderCompiled ? currentPackSettings : null);
             PerFrameUniformBlockHarvester.clear();
+        }
+    }
+
+    private static void compileShaderFolder(ProgramSet programs) {
+        GLSMTextureLifetime.captureDeletes();
+        try {
+            shaderPackLoadId++;
+            ShaderTransformExecutor.prepare();
+            PerFrameUniformBlockHarvester.harvest(programs);
+            final DeferredWorldRenderingPipeline pipeline = new DeferredWorldRenderingPipeline(programs);
+            try {
+                if (IrisShaderProviderHolder.getProvider() instanceof IrisCeleritasShaderProvider terrain) {
+                    terrain.compileTerrainPrograms(pipeline.getCeleritasTerrainPipeline());
+                }
+            } finally {
+                getPipelineManager().discardPipeline(pipeline);
+            }
+        } finally {
+            GLSMTextureLifetime.releaseCapturedDeletes();
+            RetainedPrograms.afterPipelineBuilt();
         }
     }
 
@@ -1063,12 +1092,7 @@ public class Iris {
             ShaderTransformExecutor.prepare();
             PerFrameUniformBlockHarvester.harvest(programs);
             long startTime = System.nanoTime();
-            final WorldRenderingPipeline pipeline;
-            try {
-                pipeline = new DeferredWorldRenderingPipeline(programs);
-            } finally {
-                RetainedPrograms.afterPipelineBuilt();
-            }
+            final WorldRenderingPipeline pipeline = new DeferredWorldRenderingPipeline(programs);
             long endTime = System.nanoTime();
             logger.info("[Load #{}] Total shaderpack load time for '{}' in dimension '{}': {} ms", shaderPackLoadId, currentPackName, dimensionName, String.format("%.1f", (endTime - startTime) / 1_000_000.0));
             if (fallback) {

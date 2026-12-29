@@ -554,8 +554,8 @@ class GLSM_ExitState_GLTest {
         @Override public void writeFaceNormals(int[] data, int count) {
             for (int i = 0; i < count; i++) data[i * 8 + 6] = 0x7F;
         }
-        @Override public void build(int[] data, int count, int primitive, int normal, long destination, int stride) {}
+        @Override public void build(int[] data, int count, int primitive, int normal, long destination, int stride, boolean reusable) {}
         @Override public void buildPacked(long source, int stride, int position, int texture, int normal,
-            int count, int primitive, long destination, int destinationStride) {}
+            int count, int primitive, long destination, int destinationStride, boolean reusable) {}
     }
 }

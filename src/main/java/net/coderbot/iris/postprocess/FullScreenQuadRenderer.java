@@ -23,15 +23,17 @@ import java.nio.FloatBuffer;
  * Renders a full-screen textured quad to the screen. Used in composite / deferred rendering.
  */
 public class FullScreenQuadRenderer {
-	private final int quadBuffer;
-	private final int vao;
+	private int vao;
 
 	public static final FullScreenQuadRenderer INSTANCE = new FullScreenQuadRenderer();
 
-	private FullScreenQuadRenderer() {
+	private FullScreenQuadRenderer() {}
+
+	// Not in the constructor: that runs in the loading screen's context, which does not share vertex arrays
+	private void createVertexArray() {
 		this.vao = GLSMVertexInput.glGenVertexArrays();
 		GLSMVertexInput.glBindVertexArray(vao);
-		this.quadBuffer = createQuad();
+		final int quadBuffer = createQuad();
 		GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, quadBuffer);
 		DefaultVertexFormat.POSITION_TEXTURE.setupBufferState(0L);
 		GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
@@ -47,6 +49,8 @@ public class FullScreenQuadRenderer {
 	}
 
 	public void begin() {
+		if (vao == 0) createVertexArray();
+
         GLSMDepthStencilAlpha.disableDepthTest();
 
         GLSMMatrices.glMatrixMode(GL11.GL_PROJECTION);
