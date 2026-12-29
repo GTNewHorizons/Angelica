@@ -9,8 +9,6 @@ import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL31;
 import org.lwjgl.opengl.GL32;
 import org.lwjgl.opengl.GL40;
-import org.lwjgl.opengl.GL42;
-import org.lwjgl.opengl.GL43;
 
 import java.nio.ByteBuffer;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -677,12 +675,6 @@ final class ProvokingVertexEmulation {
     static void onGpuWritable(int buffer) {
         if (!ENABLED || buffer == 0 || stateKind(buffer) == WRITTEN_UNSEEN) return;
         markWrittenUnseen(buffer);
-    }
-
-    static void onIndexedBind(int target, int buffer) {
-        if (!ENABLED || buffer == 0) return;
-        if (target != GL43.GL_SHADER_STORAGE_BUFFER && target != GL30.GL_TRANSFORM_FEEDBACK_BUFFER && target != GL42.GL_ATOMIC_COUNTER_BUFFER) return;
-        if (stateKind(buffer) != WRITTEN_UNSEEN) markWrittenUnseen(buffer);
     }
 
     private static synchronized void markWrittenUnseen(int buffer) {

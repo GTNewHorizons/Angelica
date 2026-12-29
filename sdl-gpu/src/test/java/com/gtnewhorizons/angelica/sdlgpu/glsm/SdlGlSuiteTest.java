@@ -5,6 +5,7 @@ import com.gtnewhorizons.angelica.glsm.suite.BufferSuite;
 import com.gtnewhorizons.angelica.glsm.suite.ClearSuite;
 import com.gtnewhorizons.angelica.glsm.suite.ComputeSuite;
 import com.gtnewhorizons.angelica.glsm.suite.DrawSuite;
+import com.gtnewhorizons.angelica.glsm.suite.ExtendedAttribSuite;
 import com.gtnewhorizons.angelica.glsm.suite.FfpSuite;
 import com.gtnewhorizons.angelica.glsm.suite.FramebufferSuite;
 import com.gtnewhorizons.angelica.glsm.suite.LogicOpSuite;
@@ -31,6 +32,7 @@ class SdlGlSuiteTest {
     @Nested class Clear extends ClearSuite {}
     @Nested class Compute extends ComputeSuite {}
     @Nested class Draws extends DrawSuite {}
+    @Nested class ExtendedAttrib extends ExtendedAttribSuite {}
     @Nested class Ffp extends FfpSuite {}
     @Nested class Framebuffer extends FramebufferSuite {}
     @Nested class LogicOp extends LogicOpSuite {}

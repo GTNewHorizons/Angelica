@@ -201,18 +201,47 @@ public final class GLSMPrograms {
             }
         }
         final int generatedVertexShader = ShaderManager.isEnabled() ? generateVertexShaderIfNeeded(program) : 0;
-        if (ProgramBinaryCache.isEnabled()) {
-            ProgramBinaryCache.markRetrievable(program);
-        }
         try {
-            RENDER_BACKEND.linkProgram(program);
+            startLink(program);
         } finally {
             if (generatedVertexShader != 0) RENDER_BACKEND.detachShader(program, generatedVertexShader);
         }
+        final boolean linked = completeLink(program);
+        if (linked && !defaults.isEmpty()) GlesUniformDefaults.write(program, defaults);
+    }
+
+    /** Needs a vertex or compute shader, and its shaders attached until {@link #finishLink}. */
+    public static void requestLink(int program) {
+        rejectExitCapture();
+        if (!RenderSystem.isGLES()) startLink(program);
+    }
+
+    public static void finishLink(int program) {
+        if (RenderSystem.isGLES()) {
+            glLinkProgram(program);
+            return;
+        }
+        rejectExitCapture();
+        completeLink(program);
+    }
+
+    public static boolean useCompilerThreads(int count) {
+        rejectExitCapture();
+        return RENDER_BACKEND.useCompilerThreads(count);
+    }
+
+    private static void startLink(int program) {
+        if (ProgramBinaryCache.isEnabled()) {
+            ProgramBinaryCache.markRetrievable(program);
+        }
+        RENDER_BACKEND.linkProgram(program);
+    }
+
+    private static boolean completeLink(int program) {
         ProvokingVertexEmulation.onProgramLinked();
         final boolean linked = recordLinkStatus(program);
         if (!linked && ShaderManager.isEnabled()) LOGGER.warn("Program {} failed to link: {}", program, RENDER_BACKEND.getProgramInfoLog(program));
-        if (linked && !defaults.isEmpty()) GlesUniformDefaults.write(program, defaults);
+        return linked;
     }
 
     public static void glProgramParameteri(int program, int pname, int value) {

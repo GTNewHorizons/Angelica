@@ -3,12 +3,17 @@ package com.gtnewhorizons.angelica.rendering.tesr;
 import com.gtnewhorizon.gtnhlib.client.renderer.vbo.VertexBuffer;
 import com.gtnewhorizon.gtnhlib.client.renderer.vertex.VertexFormat;
 import com.gtnewhorizons.angelica.glsm.GLSMVertexInput;
+import com.gtnewhorizons.angelica.glsm.streaming.ExtendedVertexFormats;
 import org.lwjgl.BufferUtils;
 
 import java.nio.ByteBuffer;
 
+import static com.gtnewhorizon.gtnhlib.bytebuf.MemoryUtilities.memAddress0;
+
 /** Equivalent of modern's VertexBuffer: a mesh uploaded once and drawn many times */
 public final class MeshBuffer {
+
+    private static final VertexFormat EXTENDED_BATCH = ExtendedVertexFormats.of(ExtendedVertexFormats.BATCH);
 
     private VertexBuffer vbo;
     private int vao;
@@ -18,7 +23,10 @@ public final class MeshBuffer {
     }
 
     public void upload(VertexFormat format, int drawMode, ByteBuffer data, int vertexCount, boolean dynamic) {
-        if (vbo == null || vbo.getDrawMode() != drawMode) {
+        if (format == EXTENDED_BATCH) {
+            ExtendedVertexFormats.writeExtras(format, memAddress0(data) + data.position(), vertexCount, drawMode, true);
+        }
+        if (vbo == null || vbo.getDrawMode() != drawMode || vbo.getVertexFormat() != format) {
             if (vbo != null) vbo.delete();
             vbo = new VertexBuffer(format, drawMode);
         }

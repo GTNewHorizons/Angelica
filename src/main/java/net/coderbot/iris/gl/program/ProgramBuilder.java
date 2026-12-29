@@ -5,13 +5,9 @@ import com.gtnewhorizons.angelica.glsm.DisplayListManager;
 import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
 import com.gtnewhorizons.angelica.glsm.recording.CommandRecorder;
-import com.gtnewhorizons.angelica.glsm.shader.ProgramBinaryCache;
 import net.coderbot.iris.gl.image.ImageHolder;
 import net.coderbot.iris.gl.sampler.GlSampler;
 import net.coderbot.iris.gl.sampler.SamplerHolder;
-import net.coderbot.iris.gl.shader.GlShader;
-import net.coderbot.iris.gl.shader.ProgramCreator;
-import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import net.coderbot.iris.gl.state.ValueUpdateNotifier;
 import com.gtnewhorizons.angelica.glsm.texture.InternalTextureFormat;
 import com.gtnewhorizons.angelica.glsm.texture.TextureType;
@@ -47,35 +43,9 @@ public class ProgramBuilder extends ProgramUniforms.Builder implements SamplerHo
 									   @Nullable String tessControlSource, @Nullable String tessEvalSource,
 									   @Nullable String fragmentSource, ImmutableSet<Integer> reservedTextureUnits) {
 		final RetainedPrograms.Sources sources = new RetainedPrograms.Sources(vertexSource, geometrySource, tessControlSource, tessEvalSource, fragmentSource, null);
-		final int retained = RetainedPrograms.take(sources);
-		final ProgramBinaryCache.Key cacheKey = retained != 0 && !ProgramBinaryCache.isFullCompileRunning() ? null : ProgramCreator.cacheKey();
-		if (cacheKey != null) {
-			cacheKey.stage(ShaderType.VERTEX.id, vertexSource);
-			if (geometrySource != null) cacheKey.stage(ShaderType.GEOMETRY.id, geometrySource);
-			if (tessControlSource != null) cacheKey.stage(ShaderType.TESSELATION_CONTROL.id, tessControlSource);
-			if (tessEvalSource != null) cacheKey.stage(ShaderType.TESSELATION_EVAL.id, tessEvalSource);
-			cacheKey.stage(ShaderType.FRAGMENT.id, fragmentSource);
-		}
-		if (retained != 0) {
-			if (cacheKey == null || ProgramBinaryCache.saveRetained(cacheKey, retained)) {
-				initializeFallbackUniforms(retained);
-				return new ProgramBuilder(name, retained, reservedTextureUnits).retainAs(sources);
-			}
-			GLSMPrograms.glDeleteProgram(retained);
-		}
-
-		if (cacheKey != null) {
-			final int saved = ProgramCreator.load(name, cacheKey);
-			if (saved != 0) {
-				initializeFallbackUniforms(saved);
-				return new ProgramBuilder(name, saved, reservedTextureUnits).retainAs(sources);
-			}
-		}
-
-		int programId = ProgramCreator.create(name, cacheKey, vertexSource, geometrySource, tessControlSource, tessEvalSource, fragmentSource);
-		initializeFallbackUniforms(programId);
-
-		return new ProgramBuilder(name, programId, reservedTextureUnits).retainAs(sources);
+		final int program = ProgramRequests.finish(name, sources);
+		initializeFallbackUniforms(program);
+		return new ProgramBuilder(name, program, reservedTextureUnits).retainAs(sources);
 	}
 
 	/** Initialize alpha and color uniforms to neutral values until the first pass update. */
@@ -120,31 +90,8 @@ public class ProgramBuilder extends ProgramUniforms.Builder implements SamplerHo
 		}
 
 		final RetainedPrograms.Sources sources = new RetainedPrograms.Sources(null, null, null, null, null, source);
-		final int retained = RetainedPrograms.take(sources);
-		final ProgramBinaryCache.Key cacheKey = retained != 0 && !ProgramBinaryCache.isFullCompileRunning() ? null : ProgramCreator.cacheKey();
-		if (cacheKey != null) {
-			cacheKey.stage(ShaderType.COMPUTE.id, source);
-		}
-		if (retained != 0) {
-			if (cacheKey == null || ProgramBinaryCache.saveRetained(cacheKey, retained)) {
-				return new ProgramBuilder(name, retained, reservedTextureUnits).retainAs(sources);
-			}
-			GLSMPrograms.glDeleteProgram(retained);
-		}
-
-		if (cacheKey != null) {
-			final int saved = ProgramCreator.load(name, cacheKey);
-			if (saved != 0) {
-				return new ProgramBuilder(name, saved, reservedTextureUnits).retainAs(sources);
-			}
-		}
-
-		final GlShader compute = new GlShader(ShaderType.COMPUTE, name + ".csh", source);
-		try {
-			return new ProgramBuilder(name, ProgramCreator.create(name, cacheKey, compute), reservedTextureUnits).retainAs(sources);
-		} finally {
-			compute.destroy();
-		}
+		final int program = ProgramRequests.finish(name, sources);
+		return new ProgramBuilder(name, program, reservedTextureUnits).retainAs(sources);
 	}
 
 	private ProgramBuilder retainAs(RetainedPrograms.Sources sources) {

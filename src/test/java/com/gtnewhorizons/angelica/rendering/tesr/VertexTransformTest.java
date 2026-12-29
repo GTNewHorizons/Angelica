@@ -3,7 +3,7 @@ package com.gtnewhorizons.angelica.rendering.tesr;
 import com.gtnewhorizon.gtnhlib.client.renderer.cel.api.util.NormI8;
 import com.gtnewhorizon.gtnhlib.client.renderer.vertex.DefaultVertexFormat;
 import com.gtnewhorizon.gtnhlib.client.renderer.vertex.VertexFormat;
-import net.coderbot.batchedentityrendering.impl.BatchVertexFormats;
+import com.gtnewhorizons.angelica.glsm.streaming.ExtendedVertexFormats;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
@@ -34,7 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class VertexTransformTest {
 
     private static final float NORM_EPS = 1.5f / 127f;
-    private static final VertexFormat DEST = BatchVertexFormats.POSITION_COLOR_TEXTURE_LIGHTF_NORMAL;
+    private static final VertexFormat DEST = ExtendedVertexFormats.BATCH;
     private static final int OFF_POS = 0, OFF_COLOR = 12, OFF_TEX = 16, OFF_LIGHT = 24, OFF_NORMAL = 32;
 
     private static int[] oneVertexUp() {

@@ -755,7 +755,7 @@ public final class GLSMDraws {
     private static void drawLinesAsQuads(GLContextState glCtx, DirectTessellator lines) {
         if (lines == null) return;
         if (readsBufferObject(glCtx.vaos)) {
-            warnOnce("line-readback", "Wide GL_LINES drawn from a buffer object; widening them reads the buffer back, which waits for the GPU");
+            warnOnce("line-readback", "Wide GL_LINES drawn from a buffer object; widening them reads the buffer back, which can wait for the GPU");
         }
         final int vao = glCtx.boundVAO;
         final int vbo = glCtx.boundVBO;

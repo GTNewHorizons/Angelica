@@ -22,8 +22,6 @@ import static com.gtnewhorizon.gtnhlib.bytebuf.MemoryUtilities.memAddress0;
 
 public class SegmentedBufferBuilder {
 
-    public static final VertexFormat FORMAT = BatchVertexFormats.POSITION_COLOR_TEXTURE_LIGHTF_NORMAL;
-
     static final class LayerBuffer {
         final RenderLayer layer;
         ByteBuffer buffer;

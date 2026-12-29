@@ -1,5 +1,6 @@
 package net.coderbot.iris.pipeline;
 
+import com.gtnewhorizons.angelica.client.StartupShaderProgress;
 import com.gtnewhorizons.angelica.glsm.DisplayListManager;
 import com.gtnewhorizons.angelica.iris.IrisDisplayListState;
 
@@ -45,6 +46,7 @@ import net.coderbot.iris.Iris;
 import net.coderbot.iris.block_rendering.BlockMaterialMapping;
 import net.coderbot.iris.block_rendering.BlockRenderingSettings;
 import net.coderbot.iris.celeritas.CeleritasTerrainPipeline;
+import net.coderbot.iris.celeritas.IrisTerrainPass;
 import net.coderbot.iris.compat.dh.DHCompat;
 import net.coderbot.iris.features.FeatureFlags;
 import net.coderbot.iris.gbuffer_overrides.matching.InputAvailability;
@@ -67,6 +69,7 @@ import net.coderbot.iris.gl.program.ComputeProgram;
 import net.coderbot.iris.gl.program.Program;
 import net.coderbot.iris.gl.program.ProgramBuilder;
 import net.coderbot.iris.gl.program.ProgramImages;
+import net.coderbot.iris.gl.program.ProgramRequests;
 import net.coderbot.iris.gl.program.ProgramSamplers;
 import net.coderbot.iris.gl.sampler.GlSampler;
 import net.coderbot.iris.gl.sampler.SamplerHolder;
@@ -134,11 +137,13 @@ import org.taumc.glsl.ShaderParser;
 import org.taumc.glsl.Transformer;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -159,6 +164,8 @@ import java.util.stream.Stream;
 public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, RenderTargetStateListener, TesrInstancingPipeline, PendingProgramSelection {
 	private static final Tracy.ZoneId Z_CLIP_VARIANT = Tracy.zoneId("irisClipVariant", Tracy.COLOR_IRIS);
 	private static final Tracy.ZoneId Z_BUILD_DURING_PLAY = Tracy.zoneId("irisProgramBuildDuringPlay", Tracy.COLOR_IRIS);
+	private static final int COMPILER_THREADS = 10;
+	private static final String WIDE_LINES_SUFFIX = "_widelines";
 
 	private final RenderTargets renderTargets;
 
@@ -170,6 +177,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 	private final Supplier<ShadowRenderTargets> shadowTargetsSupplier;
 
 	private final ProgramTable<Pass> table;
+	private boolean shadowProgramsRequested;
 
 	private ImmutableList<ClearPass> clearPassesFull;
 	private ImmutableList<ClearPass> clearPasses;
@@ -344,6 +352,15 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 			final CompletableFuture<Map<PatchShaderType, String>> celeritasShadowTranslucentFuture = shadowTranslucentSource.map(terrainSubmit).orElse(null);
 
 			final Int2ObjectArrayMap<CompletableFuture<String>> setupComputeFutures = submitSetupComputeTransforms(programs.getSetup(), programs.getPackDirectives().getTextureMap());
+
+			if (StartupShaderProgress.isOpen()) {
+				final int terrainPrograms = (int) Arrays.stream(IrisTerrainPass.VALUES).filter(pass -> !pass.isShadow() || shadowSource.isPresent()).count();
+				int worldPrograms = worldPrograms(false, attributeTransformFutures, instancedTransformFutures, wideLineTransformFutures).size();
+				if (programs.getPackDirectives().getShadowDirectives().isShadowEnabled().orElse(true)) {
+					worldPrograms += worldPrograms(true, attributeTransformFutures, instancedTransformFutures, wideLineTransformFutures).size();
+				}
+				StartupShaderProgress.start(countScreenPrograms(programs) + worldPrograms + terrainPrograms);
+			}
 
 			this.cloudSetting = programs.getPackDirectives().getCloudSetting();
 			this.shouldRenderUnderwaterOverlay = programs.getPackDirectives().underwaterOverlay();
@@ -525,38 +542,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 			this.flippedAfterPrepareResolved = () -> parityState.resolve(flippedAfterPrepare);
 			this.flippedBeforeShadowResolved = () -> parityState.resolve(flippedBeforeShadow);
 
-			// [(textured=false,lightmap=false), (textured=true,lightmap=false), (textured=true,lightmap=true)]
-			final ProgramId[] ids = new ProgramId[] {
-					ProgramId.Basic, ProgramId.Textured, ProgramId.TexturedLit,
-					ProgramId.SkyBasic, ProgramId.SkyTextured, ProgramId.SkyTextured,
-					null, null, ProgramId.Terrain,
-					null, null, ProgramId.Water,
-					null, ProgramId.Clouds, ProgramId.Clouds,
-					null, ProgramId.DamagedBlock, ProgramId.DamagedBlock,
-					ProgramId.Block, ProgramId.Block, ProgramId.Block,
-					ProgramId.BlockTrans, ProgramId.BlockTrans, ProgramId.BlockTrans,
-					ProgramId.BeaconBeam, ProgramId.BeaconBeam, ProgramId.BeaconBeam,
-					ProgramId.Entities, ProgramId.Entities, ProgramId.Entities,
-					ProgramId.EntitiesTrans, ProgramId.EntitiesTrans, ProgramId.EntitiesTrans,
-					ProgramId.Particles, ProgramId.Particles, ProgramId.Particles,
-					ProgramId.ParticlesTrans, ProgramId.ParticlesTrans, ProgramId.ParticlesTrans,
-					null, ProgramId.ArmorGlint, ProgramId.ArmorGlint,
-					null, ProgramId.SpiderEyes, ProgramId.SpiderEyes,
-					ProgramId.Hand, ProgramId.Hand, ProgramId.Hand,
-					ProgramId.HandWater, ProgramId.HandWater, ProgramId.HandWater,
-					null, null, ProgramId.Weather,
-					// world border uses textured_lit even though it has no lightmap :/
-					null, ProgramId.TexturedLit, ProgramId.TexturedLit,
-					ProgramId.Lightning, ProgramId.Lightning, ProgramId.Lightning,
-					ProgramId.Line, ProgramId.Line, ProgramId.Line,
-					ProgramId.ShadowEntities, ProgramId.ShadowEntities, ProgramId.ShadowEntities,
-					ProgramId.ShadowLightning, ProgramId.ShadowLightning, ProgramId.ShadowLightning,
-					ProgramId.ShadowBlock, ProgramId.ShadowBlock, ProgramId.ShadowBlock,
-					ProgramId.ShadowWater, ProgramId.ShadowWater, ProgramId.ShadowWater,
-					ProgramId.Shadow, ProgramId.Shadow, ProgramId.Shadow
-			};
-
-			if (ids.length != RenderCondition.values().length * 3) {
+			if (WORLD_PROGRAM_IDS.length != RenderCondition.values().length * 3) {
 				throw new IllegalStateException("Program ID table length mismatch");
 			}
 
@@ -604,18 +590,27 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
 			final Map<SharedProgramKey, BuiltProgram> builtPrograms = new HashMap<>();
 
+			final boolean parallel = GLSMPrograms.useCompilerThreads(COMPILER_THREADS);
+			if (parallel && requestWorldPrograms(false) && shadowProgramsUsed()) {
+				requestWorldPrograms(true);
+			}
+
 			this.table = new ProgramTable<>((condition, requested) -> {
-				final InputAvailability availability = condition == RenderCondition.LINES ? LINE_INPUTS : condition.isShadow() ? SHADOW_INPUTS : requested;
-				final ProgramId finalId = gbufferProgramId(ids, condition, availability);
+				final InputAvailability availability = programInputs(condition, requested);
+				final ProgramId finalId = gbufferProgramId(condition, availability);
 
 				return cachedPasses.computeIfAbsent(Pair.of(finalId, availability), p -> {
 					final ProgramSource source = resolver.resolveNullable(p.getLeft());
 
 					if (condition.isShadow()) {
-						if (!shadowDirectives.isShadowEnabled().orElse(shadowRenderTargets != null)) {
+						if (!shadowProgramsUsed()) {
 							// shadow is not used
 							return null;
-						} else if (source == null) {
+						}
+						if (parallel && !shadowProgramsRequested) {
+							requestWorldPrograms(true);
+						}
+						if (source == null) {
 							// still need the custom framebuffer, viewport, and blend mode behavior
 							GlFramebuffer shadowFb = shadowTargetsSupplier.get().createShadowFramebuffer(shadowRenderTargets.snapshot(), new int[] {0});
 							return new Pass(null, shadowFb, shadowFb, null,
@@ -735,6 +730,8 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 				failure.addSuppressed(cleanupFailure);
 			}
 			throw failure;
+		} finally {
+			ProgramRequests.discardLeftovers();
 		}
 	}
 
@@ -1189,7 +1186,42 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 			null, Collections.emptyList(), false);
 	}
 
-	private static ProgramId gbufferProgramId(ProgramId[] ids, RenderCondition condition, InputAvailability availability) {
+	// [(textured=false,lightmap=false), (textured=true,lightmap=false), (textured=true,lightmap=true)]
+	private static final ProgramId[] WORLD_PROGRAM_IDS = {
+			ProgramId.Basic, ProgramId.Textured, ProgramId.TexturedLit,
+			ProgramId.SkyBasic, ProgramId.SkyTextured, ProgramId.SkyTextured,
+			null, null, ProgramId.Terrain,
+			null, null, ProgramId.Water,
+			null, ProgramId.Clouds, ProgramId.Clouds,
+			null, ProgramId.DamagedBlock, ProgramId.DamagedBlock,
+			ProgramId.Block, ProgramId.Block, ProgramId.Block,
+			ProgramId.BlockTrans, ProgramId.BlockTrans, ProgramId.BlockTrans,
+			ProgramId.BeaconBeam, ProgramId.BeaconBeam, ProgramId.BeaconBeam,
+			ProgramId.Entities, ProgramId.Entities, ProgramId.Entities,
+			ProgramId.EntitiesTrans, ProgramId.EntitiesTrans, ProgramId.EntitiesTrans,
+			ProgramId.Particles, ProgramId.Particles, ProgramId.Particles,
+			ProgramId.ParticlesTrans, ProgramId.ParticlesTrans, ProgramId.ParticlesTrans,
+			null, ProgramId.ArmorGlint, ProgramId.ArmorGlint,
+			null, ProgramId.SpiderEyes, ProgramId.SpiderEyes,
+			ProgramId.Hand, ProgramId.Hand, ProgramId.Hand,
+			ProgramId.HandWater, ProgramId.HandWater, ProgramId.HandWater,
+			null, null, ProgramId.Weather,
+			// world border uses textured_lit even though it has no lightmap :/
+			null, ProgramId.TexturedLit, ProgramId.TexturedLit,
+			ProgramId.Lightning, ProgramId.Lightning, ProgramId.Lightning,
+			ProgramId.Line, ProgramId.Line, ProgramId.Line,
+			ProgramId.ShadowEntities, ProgramId.ShadowEntities, ProgramId.ShadowEntities,
+			ProgramId.ShadowLightning, ProgramId.ShadowLightning, ProgramId.ShadowLightning,
+			ProgramId.ShadowBlock, ProgramId.ShadowBlock, ProgramId.ShadowBlock,
+			ProgramId.ShadowWater, ProgramId.ShadowWater, ProgramId.ShadowWater,
+			ProgramId.Shadow, ProgramId.Shadow, ProgramId.Shadow
+	};
+
+	private static InputAvailability programInputs(RenderCondition condition, InputAvailability requested) {
+		return condition == RenderCondition.LINES ? LINE_INPUTS : condition.isShadow() ? SHADOW_INPUTS : requested;
+	}
+
+	private static ProgramId gbufferProgramId(RenderCondition condition, InputAvailability availability) {
 		final int idx;
 
 		if (availability.texture && availability.lightmap) {
@@ -1200,8 +1232,66 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 			idx = 0;
 		}
 
-		final ProgramId id = ids[condition.ordinal() * 3 + idx];
-		return id != null ? id : ids[idx];
+		final ProgramId id = WORLD_PROGRAM_IDS[condition.ordinal() * 3 + idx];
+		return id != null ? id : WORLD_PROGRAM_IDS[idx];
+	}
+
+	// Can turn true while the table is built
+	private boolean shadowProgramsUsed() {
+		return packDirectives.getShadowDirectives().isShadowEnabled().orElse(shadowRenderTargets != null);
+	}
+
+	@Nullable
+	private Pair<String, InputAvailability> worldProgramKey(RenderCondition condition, InputAvailability requested) {
+		final InputAvailability availability = programInputs(condition, requested);
+		final ProgramSource source = resolver.resolveNullable(gbufferProgramId(condition, availability));
+		return source != null ? Pair.of(source.getName(), availability) : null;
+	}
+
+	private static int countScreenPrograms(ProgramSet programs) {
+		final long passes = Stream.of(programs.getBegin(), programs.getPrepare(), programs.getDeferred(), programs.getComposite(), programs.getShadowComposite())
+			.flatMap(Arrays::stream).filter(source -> source != null && source.isValid()).count() + programs.getCompositeFinal().filter(ProgramSource::isValid).stream().count();
+		final long computes = Stream.concat(Stream.of(programs.getSetup(), programs.getShadowCompute(), programs.getFinalCompute()),
+				Stream.of(programs.getBeginCompute(), programs.getPrepareCompute(), programs.getDeferredCompute(), programs.getCompositeCompute(), programs.getShadowCompCompute()).flatMap(Arrays::stream))
+			.flatMap(Arrays::stream).filter(source -> source != null && source.isValid()).count();
+		final int centerDepth = 1;
+		return (int) (passes + computes) + centerDepth;
+	}
+
+	private <T> List<Pair<String, T>> worldPrograms(boolean shadow, Map<Pair<String, InputAvailability>, T> attributes,
+			Map<Instancing, Map<Pair<String, InputAvailability>, T>> instanced, Map<Pair<String, InputAvailability>, T> wideLines) {
+		final Set<Pair<String, InputAvailability>> keys = new LinkedHashSet<>();
+		for (RenderCondition condition : RenderCondition.values()) {
+			if (condition.isShadow() != shadow) continue;
+			for (InputAvailability requested : InputAvailability.VALUES) {
+				final Pair<String, InputAvailability> key = worldProgramKey(condition, requested);
+				if (key != null) keys.add(key);
+			}
+		}
+		final List<Pair<String, T>> found = new ArrayList<>();
+		for (Pair<String, InputAvailability> key : keys) {
+			found.add(Pair.of(key.getLeft(), attributes.get(key)));
+		}
+		instanced.forEach((kind, variants) -> {
+			if (!supportsInstancing[kind.ordinal()]) return;
+			for (Pair<String, InputAvailability> key : keys) {
+				found.add(Pair.of(key.getLeft() + kind.variantSuffix, variants.get(key)));
+			}
+		});
+		final Pair<String, InputAvailability> lines = shadow ? worldProgramKey(RenderCondition.SHADOW, SHADOW_INPUTS) : worldProgramKey(RenderCondition.LINES, LINE_INPUTS);
+		if (lines != null) found.add(Pair.of(lines.getLeft() + WIDE_LINES_SUFFIX, wideLines.get(lines)));
+		found.removeIf(program -> program.getRight() == null);
+		return found;
+	}
+
+	private boolean requestWorldPrograms(boolean shadow) {
+		if (shadow) shadowProgramsRequested = true;
+		for (Pair<String, Map<PatchShaderType, String>> program : worldPrograms(shadow, attributeTransforms, instancedAttributeTransforms, wideLineTransforms)) {
+			final Map<PatchShaderType, String> stages = program.getRight();
+			if (!ProgramRequests.request(program.getLeft(), stages.get(PatchShaderType.VERTEX), stages.get(PatchShaderType.GEOMETRY),
+				stages.get(PatchShaderType.TESS_CONTROL), stages.get(PatchShaderType.TESS_EVAL), stages.get(PatchShaderType.FRAGMENT))) return false;
+		}
+		return true;
 	}
 
 	private record SharedProgramKey(String sourceName, InputAvailability availability, boolean shadow) {}
@@ -1767,7 +1857,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 	private WideLineProgram sharedWideLineProgram(ProgramSource source, InputAvailability availability, boolean shadow, boolean clipped) {
 		final WideLineKey key = new WideLineKey(source.getName(), availability, shadow, clipped);
 		if (wideLinePrograms.containsKey(key)) return wideLinePrograms.get(key);
-		final String name = source.getName() + (clipped ? "_widelines_clipped" : "_widelines");
+		final String name = source.getName() + (clipped ? WIDE_LINES_SUFFIX + "_clipped" : WIDE_LINES_SUFFIX);
 		final WideLineProgram built = buildReported(name, () -> clipped ? buildClippedWideLineProgram(source, availability, shadow)
 			: buildWideLineProgram(name, wideLineTransforms.get(Pair.of(source.getName(), availability)), availability, shadow));
 		wideLinePrograms.put(key, built);
@@ -1776,7 +1866,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
 	@Nullable
 	private WideLineProgram buildClippedWideLineProgram(ProgramSource source, InputAvailability availability, boolean shadow) {
-		final String name = source.getName() + "_widelines_clipped";
+		final String name = source.getName() + WIDE_LINES_SUFFIX + "_clipped";
 		return buildClipped(source, name, (vertex, fragment) ->
 			buildWideLineProgram(name, TransformPatcher.patchAttributesWideLines(vertex, null, null, null, fragment, availability, true), availability, shadow));
 	}
@@ -1929,7 +2019,8 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 		OpenGlHelper.func_153171_g/*glBindFramebuffer*/(GL30.GL_DRAW_FRAMEBUFFER, 0);
 		OpenGlHelper.func_153171_g/*glBindFramebuffer*/(GL30.GL_FRAMEBUFFER, 0);
 
-        Minecraft.getMinecraft().getFramebuffer().bindFramebuffer(false);
+        // The loading screen's context has no such framebuffer.
+        if (GLStateManager.ctx() == GLStateManager.primaryContext()) Minecraft.getMinecraft().getFramebuffer().bindFramebuffer(false);
 
 		// Destroy our render targets
 		//

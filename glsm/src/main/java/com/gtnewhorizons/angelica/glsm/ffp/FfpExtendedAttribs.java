@@ -2,6 +2,7 @@ package com.gtnewhorizons.angelica.glsm.ffp;
 
 import com.gtnewhorizon.gtnhlib.client.renderer.cel.api.util.NormI8;
 import com.gtnewhorizon.gtnhlib.client.renderer.vertex.VertexFormatElement.Usage;
+import com.gtnewhorizons.angelica.glsm.BufferContents;
 import com.gtnewhorizons.angelica.glsm.GLContextState;
 import com.gtnewhorizons.angelica.glsm.GLSMBuffers;
 import com.gtnewhorizons.angelica.glsm.GLSMCurrentAttribs;
@@ -11,6 +12,7 @@ import com.gtnewhorizons.angelica.glsm.GLTypes;
 import com.gtnewhorizons.angelica.glsm.hooks.BatchStateGuard;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMHooks;
 import com.gtnewhorizons.angelica.glsm.hooks.ImmediateExtendedAttribHandler;
+import com.gtnewhorizons.angelica.glsm.streaming.ExtendedVertexFormats;
 import it.unimi.dsi.fastutil.ints.Int2IntMap;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
@@ -36,7 +38,6 @@ import static com.gtnewhorizon.gtnhlib.bytebuf.MemoryUtilities.memFree;
 import static com.gtnewhorizon.gtnhlib.bytebuf.MemoryUtilities.memGetByte;
 import static com.gtnewhorizon.gtnhlib.bytebuf.MemoryUtilities.memGetInt;
 import static com.gtnewhorizon.gtnhlib.bytebuf.MemoryUtilities.memGetShort;
-import static com.gtnewhorizons.angelica.glsm.backend.BackendManager.RENDER_BACKEND;
 
 /**
  * Supplies {@code mc_midTexCoord}/{@code at_tangent} for mod geometry drawn through the FFPclient-array path
@@ -56,7 +57,8 @@ public final class FfpExtendedAttribs {
     private static final int SRC_NORMAL_OFFSET = 20;
     private static final int SRC_STRIDE_FLAT = 20;
     private static final int SRC_STRIDE_SMOOTH = 24;
-    private static final int MAX_CACHE = 1024;
+    private static final int MIN_NEUTRAL_VERTS = 4096;
+    private static final int MAX_BUILT_VERTS_PER_FRAME = 1 << 16;
     private static final int MAX_EXT_VERTS = 1 << 20;
     private static final int MAX_RESPECS = 8;
     private static final int RESPEC_DECAY_FRAMES = 2;
@@ -75,10 +77,16 @@ public final class FfpExtendedAttribs {
     private static final Int2IntMap respecFrames = new Int2IntOpenHashMap();
     private static final Int2IntMap respecRunStart = new Int2IntOpenHashMap();
     private static final IntSet streamingSources = new IntOpenHashSet();
-    private static final IntSet persistentSources = new IntOpenHashSet();
     private static int frame;
+    private static int builtVerts;
 
-    public static void endFrame() { frame++; }
+    private static int neutralVbo;
+    private static int neutralVerts;
+
+    public static void endFrame() {
+        frame++;
+        builtVerts = 0;
+    }
 
     public static boolean isEmpty() {
         return cache.isEmpty() && eboPatternCache.isEmpty();
@@ -91,9 +99,9 @@ public final class FfpExtendedAttribs {
         if (glCtx.internalDrawDepth > 0) glCtx.internalDrawDepth--;
     }
 
-    private static void beginInternalGl() { GLStateManager.ctx().internalGlDepth++; }
+    public static void beginInternalGl() { GLStateManager.ctx().internalGlDepth++; }
 
-    private static void endInternalGl() {
+    public static void endInternalGl() {
         final GLContextState glCtx = GLStateManager.ctx();
         if (glCtx.internalGlDepth > 0) glCtx.internalGlDepth--;
     }
@@ -104,7 +112,6 @@ public final class FfpExtendedAttribs {
 
     private static boolean isStreaming(int vboId) {
         if (vboId == 0 || !streamingSources.contains(vboId)) return false;
-        if (persistentSources.contains(vboId)) return true;
         if (frame - respecFrames.get(vboId) > STREAM_EXPIRE_FRAMES) {
             streamingSources.remove(vboId);
             respecFrames.remove(vboId);
@@ -113,67 +120,82 @@ public final class FfpExtendedAttribs {
         return true;
     }
 
+    private static boolean hasExtendedArrays(GLContextState glCtx) {
+        return glCtx.vaos.isAttribEnabled(ImmediateExtendedAttribHandler.LOC_MID_TEX) && glCtx.vaos.isAttribEnabled(ImmediateExtendedAttribHandler.LOC_TANGENT);
+    }
+
     public static boolean maybeBind(GLContextState glCtx, int mode, int first, int count) {
         final ImmediateExtendedAttribHandler h = GLSMHooks.immediateExtendedHandler;
         if (h == null) return false;
         if (glCtx.internalDrawDepth > 0) return false;
-        final int extPrim = ImmediateExtendedAttribHandler.extPrimVerts(mode, count);
-        if (extPrim == 0 || first < 0) return false;
-        if (!h.wantsExtended()) return false;
+        final int extPrim = ImmediateExtendedAttribHandler.extPrimVerts(mode);
+        if (extPrim == 0 || first < 0 || count <= 0 || (long) first + count > MAX_EXT_VERTS) return false;
+        if (!h.wantsExtended() || hasExtendedArrays(glCtx)) return false;
 
         final VAOManager.Attrib pos = glCtx.vaos.attrib(POSITION_LOC);
         final VAOManager.Attrib uv = glCtx.vaos.attrib(UV_LOC);
         if (isNotConventionalTexturedArray(pos) || isNotConventionalTexturedArray(uv)) return false;
-        if (isStreaming(pos.vboId) || isStreaming(uv.vboId)) return false;
 
-        VAOManager.Attrib normal = extPrim == 3 ? glCtx.vaos.attrib(NORMAL_LOC) : null;
-        if (normal != null && (!normal.enabled || normal.genericPointer || normal.vboId == 0 || normal.size < 3
-            || isStreaming(normal.vboId))) {
-            normal = null;
+        int vbo = 0;
+        if (count % extPrim == 0 && !isStreaming(pos.vboId) && !isStreaming(uv.vboId)) {
+            VAOManager.Attrib normal = extPrim == 3 ? glCtx.vaos.attrib(NORMAL_LOC) : null;
+            if (normal != null && (!normal.enabled || normal.genericPointer || normal.vboId == 0 || normal.size < 3
+                || isStreaming(normal.vboId))) {
+                normal = null;
+            }
+            vbo = getOrBuild(h, glCtx, pos, uv, normal, first, count, extPrim, mode);
         }
-
-        return bindExt(h, mode, first, count, extPrim, pos, uv, normal);
+        pointExt(vbo != 0 ? vbo : neutralVbo(first + count));
+        return true;
     }
 
     public static boolean maybeBindIndexed(GLContextState glCtx, int mode, int indexCount, int indexType, long indicesOffset) {
         final ImmediateExtendedAttribHandler h = GLSMHooks.immediateExtendedHandler;
         if (h == null) return false;
         if (glCtx.internalDrawDepth > 0) return false;
-        if (mode != GL11.GL_TRIANGLES || indexCount <= 0 || indexCount % 6 != 0) return false;
-        if (!h.wantsExtended()) return false;
+        if (mode != GL11.GL_TRIANGLES || indexCount <= 0) return false;
+        final int ebo = glCtx.vaos.boundEBO;
+        final int indexSize = indexTypeBytes(indexType);
+        if (ebo == 0 || indexSize == 0) return false;
+        if (!h.wantsExtended() || hasExtendedArrays(glCtx)) return false;
 
         final VAOManager.Attrib pos = glCtx.vaos.attrib(POSITION_LOC);
         final VAOManager.Attrib uv = glCtx.vaos.attrib(UV_LOC);
         if (isNotConventionalTexturedArray(pos) || isNotConventionalTexturedArray(uv)) return false;
-        if (isStreaming(pos.vboId) || isStreaming(uv.vboId) || isStreaming(glCtx.vaos.boundEBO)) return false;
 
-        final int indexSize = indexTypeBytes(indexType);
-        if (indexSize == 0) return false;
-        if (indicesOffset % (6L * indexSize) != 0) return false;
-        final int first = (int) (indicesOffset / indexSize) / 6 * 4;
+        int vbo = 0;
+        final long first = indicesOffset / indexSize / 6 * 4;
         final int count = indexCount / 6 * 4;
+        if (indexCount % 6 == 0 && indicesOffset >= 0 && indicesOffset % (6L * indexSize) == 0 && first + count <= MAX_EXT_VERTS
+            && !isStreaming(pos.vboId) && !isStreaming(uv.vboId) && !isStreaming(ebo)
+            && isQuadPatternEbo(ebo, indicesOffset, indexCount, indexType, indexSize, (int) first)) {
+            // Build/bind as GL_QUADS (the real primitive): face-normal tangents, 4-vertex tiles, no per-vertex normal.
+            vbo = getOrBuild(h, glCtx, pos, uv, null, (int) first, count, 4, GL11.GL_QUADS);
+        }
+        if (vbo == 0) {
+            final int verts = readableVerts(glCtx, pos);
+            if (verts == 0 || verts > MAX_EXT_VERTS) return false;
+            vbo = neutralVbo(verts);
+        }
+        pointExt(vbo);
+        return true;
+    }
 
-        if (!isQuadPatternEbo(glCtx.vaos.boundEBO, indicesOffset, indexCount, indexType, indexSize, first)) return false;
-
-        // Build/bind as GL_QUADS (the real primitive): face-normal tangents, 4-vertex tiles, no per-vertex normal.
-        return bindExt(h, GL11.GL_QUADS, first, count, 4, pos, uv, null);
+    private static int readableVerts(GLContextState glCtx, VAOManager.Attrib pos) {
+        if (!glCtx.vaos.isBufferLive(pos)) return 0;
+        final long lastStart = GLSMBuffers.getBufferSize(pos.vboId) - pos.offset - GLTypes.vertexElementBytes(pos.size, pos.type);
+        return lastStart < 0L ? 0 : (int) Math.min(lastStart / pos.effectiveStride(), MAX_EXT_VERTS) + 1;
     }
 
     private static boolean isQuadPatternEbo(int ebo, long offset, int indexCount, int indexType, int indexSize, int firstVertex) {
-        if (ebo == 0) return false;
         eboLookup.set(ebo, offset, indexCount, indexType);
         final Boolean cached = eboPatternCache.get(eboLookup);
         if (cached != null) return cached;
-        if (eboPatternCache.size() >= MAX_CACHE) {
-            eboPatternCache.clear();
-            eboKeysBySource.clear();
-        }
 
-        final ByteBuffer buf = memCalloc(indexCount, indexSize);
-        RENDER_BACKEND.getBufferSubData(GL15.GL_ELEMENT_ARRAY_BUFFER, offset, buf);
-        final long addr = memAddress0(buf);
-        boolean match = true;
-        for (int q = 0, quadCount = indexCount / 6; q < quadCount; q++) {
+        final ByteBuffer buf = BufferContents.copy(ebo, offset, indexCount * indexSize);
+        final long addr = buf == null ? 0L : memAddress0(buf);
+        boolean match = buf != null;
+        for (int q = 0, quadCount = indexCount / 6; match && q < quadCount; q++) {
             final int base = firstVertex + q * 4;
             final long p = addr + (long) q * 6 * indexSize;
             if (readIndex(p, 0, indexSize) != base
@@ -183,7 +205,6 @@ public final class FfpExtendedAttribs {
                 || readIndex(p, 4, indexSize) != base + 3
                 || readIndex(p, 5, indexSize) != base) {
                 match = false;
-                break;
             }
         }
         memFree(buf);
@@ -212,16 +233,35 @@ public final class FfpExtendedAttribs {
         };
     }
 
-    private static boolean bindExt(ImmediateExtendedAttribHandler h, int mode, int first, int count, int extPrim,
-                                   VAOManager.Attrib pos, VAOManager.Attrib uv, VAOManager.Attrib normal) {
-        final int extVbo = getOrBuild(h, pos, uv, normal, first, count, extPrim, mode);
-        if (extVbo == 0) return false;
-
+    private static void pointExt(int extVbo) {
         final int savedVBO = GLSMBuffers.getBoundVBO();
         GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, extVbo);
         ImmediateExtendedAttribHandler.setupExtAttribPointers(0L, ImmediateExtendedAttribHandler.EXT_STRIDE);
         GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, savedVBO);
-        return true;
+    }
+
+    private static int neutralVbo(int verts) {
+        if (neutralVerts < verts) growNeutral(verts);
+        return neutralVbo;
+    }
+
+    private static void growNeutral(int verts) {
+        final int stride = ImmediateExtendedAttribHandler.EXT_STRIDE;
+        final int newVerts = Math.min(MAX_EXT_VERTS, Math.max(Math.max(verts, MIN_NEUTRAL_VERTS), neutralVerts * 2));
+        final ByteBuffer data = memAlloc(newVerts * stride);
+        ExtendedVertexFormats.writeNeutral(memAddress0(data), stride, newVerts);
+        beginInternalGl();
+        try {
+            if (neutralVbo == 0) neutralVbo = GLSMBuffers.glGenBuffers();
+            final int savedVBO = GLSMBuffers.getBoundVBO();
+            GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, neutralVbo);
+            GLSMBuffers.glBufferData(GL15.GL_ARRAY_BUFFER, data, GL15.GL_STATIC_DRAW);
+            GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, savedVBO);
+            neutralVerts = newVerts;
+        } finally {
+            endInternalGl();
+            memFree(data);
+        }
     }
 
     public static void unbind() {
@@ -247,7 +287,6 @@ public final class FfpExtendedAttribs {
         respecFrames.remove(vboId);
         respecRunStart.remove(vboId);
         streamingSources.remove(vboId);
-        persistentSources.remove(vboId);
     }
 
     public static void onBufferRespecified(GLContextState glCtx, int vboId) {
@@ -289,19 +328,12 @@ public final class FfpExtendedAttribs {
         if (streamingSources.add(vboId)) dropDerivedFrom(vboId);
     }
 
-    public static void markPersistent(GLContextState glCtx, int vboId) {
-        if (glCtx.internalGlDepth > 0 || vboId == 0) return;
-        markStreaming(vboId);
-        persistentSources.add(vboId);
-    }
-
     public static void reset() {
         invalidateAll();
         respecCounts.clear();
         respecFrames.clear();
         respecRunStart.clear();
         streamingSources.clear();
-        persistentSources.clear();
     }
 
     private static boolean dropDerivedFrom(int srcId) {
@@ -349,24 +381,28 @@ public final class FfpExtendedAttribs {
         if (set != null && set.remove(k) && set.isEmpty()) keysBySource.remove(src);
     }
 
-    private static int getOrBuild(ImmediateExtendedAttribHandler h, VAOManager.Attrib pos, VAOManager.Attrib uv,
+    private static boolean isKnown(GLContextState glCtx, VAOManager.Attrib a) {
+        return glCtx.vaos.isBufferLive(a) && BufferContents.isKnown(a.vboId);
+    }
+
+    private static int getOrBuild(ImmediateExtendedAttribHandler h, GLContextState glCtx, VAOManager.Attrib pos, VAOManager.Attrib uv,
                                   VAOManager.Attrib normal, int first, int count, int extPrim, int mode) {
-        if (first + count > MAX_EXT_VERTS) return 0;
         lookup.set(pos, uv, normal, mode, first % extPrim);
-        ExtBuffer buf = cache.get(lookup);
-        if (buf == null) {
-            if (cache.size() >= MAX_CACHE) invalidateExtBuffers();
-            buf = new ExtBuffer();
+        final ExtBuffer cached = cache.get(lookup);
+        final long range = (long) first << 32 | count;
+        if (cached != null && cached.builtRanges.contains(range)) return cached.vbo;
+        if (builtVerts >= MAX_BUILT_VERTS_PER_FRAME) return 0;
+        if (!isKnown(glCtx, pos) || !isKnown(glCtx, uv) || normal != null && !isKnown(glCtx, normal)) return 0;
+
+        final ExtBuffer buf = cached != null ? cached : new ExtBuffer();
+        if (!buildRange(h, buf, pos, uv, normal, first, count, extPrim)) return 0;
+        if (cached == null) {
             final Key stored = lookup.copy();
             cache.put(stored, buf);
             indexKey(stored);
         }
-
-        final long range = (long) first << 32 | (count & 0xFFFFFFFFL);
-        if (buf.vbo != 0 && buf.builtRanges.contains(range)) return buf.vbo;
-        if (!ensureCapacity(buf, first + count)) return 0;
-        buildRange(h, buf.vbo, pos, uv, normal, first, count, extPrim);
         buf.builtRanges.add(range);
+        builtVerts += count;
         return buf.vbo;
     }
 
@@ -401,8 +437,8 @@ public final class FfpExtendedAttribs {
         }
     }
 
-    private static void buildRange(ImmediateExtendedAttribHandler h, int extVbo, VAOManager.Attrib pos,
-                                   VAOManager.Attrib uv, VAOManager.Attrib normal, int first, int count, int extPrim) {
+    private static boolean buildRange(ImmediateExtendedAttribHandler h, ExtBuffer buf, VAOManager.Attrib pos,
+                                      VAOManager.Attrib uv, VAOManager.Attrib normal, int first, int count, int extPrim) {
         final int posStride = pos.effectiveStride();
         final int uvStride = uv.effectiveStride();
         final boolean smooth = normal != null;
@@ -413,6 +449,12 @@ public final class FfpExtendedAttribs {
         final ByteBuffer posBuf = readRange(pos, first, count, posStride);
         final ByteBuffer uvBuf = readRange(uv, first, count, uvStride);
         final ByteBuffer normalBuf = smooth ? readRange(normal, first, count, normalStride) : null;
+        if (posBuf == null || uvBuf == null || smooth && normalBuf == null || !ensureCapacity(buf, first + count)) {
+            memFree(posBuf);
+            memFree(uvBuf);
+            memFree(normalBuf);
+            return false;
+        }
 
         final ByteBuffer src = memAlloc(count * srcStride).order(ByteOrder.nativeOrder());
         for (int i = 0; i < count; i++) {
@@ -433,12 +475,12 @@ public final class FfpExtendedAttribs {
 
         final int extStride = ImmediateExtendedAttribHandler.EXT_STRIDE;
         final ByteBuffer ext = memCalloc(count, extStride);
-        h.buildPacked(memAddress0(src), srcStride, 0, SRC_TEX_OFFSET, srcNormalOffset, count, extPrim, memAddress0(ext), extStride);
+        h.buildPacked(memAddress0(src), srcStride, 0, SRC_TEX_OFFSET, srcNormalOffset, count, extPrim, memAddress0(ext), extStride, true);
 
         beginInternalGl();
         try {
             final int savedVBO = GLSMBuffers.getBoundVBO();
-            GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, extVbo);
+            GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, buf.vbo);
             ext.position(0).limit(count * extStride);
             GLSMBuffers.glBufferSubData(GL15.GL_ARRAY_BUFFER, (long) first * extStride, ext);
             GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, savedVBO);
@@ -448,38 +490,28 @@ public final class FfpExtendedAttribs {
 
         memFree(posBuf);
         memFree(uvBuf);
-        if (normalBuf != null) memFree(normalBuf);
+        memFree(normalBuf);
         memFree(src);
         memFree(ext);
+        return true;
     }
 
     private static ByteBuffer readRange(VAOManager.Attrib a, int first, int count, int stride) {
         final int elementBytes = GLTypes.vertexElementBytes(a.size, a.type);
         final int bytes = (count - 1) * stride + elementBytes;
-        final ByteBuffer dst = memAlloc(bytes).order(ByteOrder.nativeOrder());
-        dst.position(0).limit(bytes);
-        final int savedVBO = GLSMBuffers.getBoundVBO();
-        GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, a.vboId);
-        RENDER_BACKEND.getBufferSubData(GL15.GL_ARRAY_BUFFER, a.offset + (long) first * stride, dst);
-        GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, savedVBO);
-        dst.position(0).limit(bytes);
-        return dst;
+        return BufferContents.copy(a.vboId, a.offset + (long) first * stride, bytes);
     }
 
     private static void invalidateAll() {
         eboPatternCache.clear();
         eboKeysBySource.clear();
-        invalidateExtBuffers();
-    }
-
-    private static void invalidateExtBuffers() {
-        if (cache.isEmpty()) return;
-        final IntArrayList toFree = new IntArrayList(cache.size());
-        for (ExtBuffer buf : cache.values()) {
-            if (buf.vbo != 0) toFree.add(buf.vbo);
-        }
-        cache.clear();
         keysBySource.clear();
+        final IntArrayList toFree = new IntArrayList(cache.size() + 1);
+        for (ExtBuffer buf : cache.values()) toFree.add(buf.vbo);
+        cache.clear();
+        toFree.add(neutralVbo);
+        neutralVbo = 0;
+        neutralVerts = 0;
         freeExtVbos(toFree);
     }
 

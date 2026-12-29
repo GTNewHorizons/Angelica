@@ -2,7 +2,6 @@ package com.gtnewhorizons.angelica.iris;
 
 import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
-import com.gtnewhorizons.angelica.glsm.ffp.FfpExtendedAttribs;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMHooks;
 import com.gtnewhorizons.angelica.glsm.hooks.ImmediateExtendedAttribHandler;
 import com.gtnewhorizons.angelica.rendering.items.ItemRenderListManager;
@@ -22,6 +21,7 @@ import static com.gtnewhorizon.gtnhlib.bytebuf.MemoryUtilities.memGetFloat;
 import static com.gtnewhorizon.gtnhlib.bytebuf.MemoryUtilities.memGetInt;
 import static com.gtnewhorizon.gtnhlib.bytebuf.MemoryUtilities.memPutFloat;
 import static com.gtnewhorizon.gtnhlib.bytebuf.MemoryUtilities.memPutInt;
+import static com.gtnewhorizons.angelica.glsm.streaming.ExtendedVertexFormats.NEUTRAL_TANGENT;
 
 /**
  * Supplies per-quad {@code mc_midTexCoord} + {@code at_tangent} for immediate-mode draws so parallax/POM shader packs
@@ -40,8 +40,6 @@ public final class ImmediateExtendedAttribs implements ImmediateExtendedAttribHa
     private static final int WANTS_MID = 1;
     private static final int WANTS_TANGENT = 2;
     private static final int WANTS_ENTITY_IDS = 4;
-
-    private static final int NEUTRAL_TANGENT = NormI8.pack(1.0f, 0.0f, 0.0f, 1.0f);
 
     private static volatile int currentProgramWants = 0;
 
@@ -73,7 +71,6 @@ public final class ImmediateExtendedAttribs implements ImmediateExtendedAttribHa
         currentProgramWants = 0;
         programWantsExtCache.clear();
         ItemRenderListManager.clearCache();
-        FfpExtendedAttribs.reset();
         TesrLifecycle.reset();
     }
 
@@ -128,10 +125,10 @@ public final class ImmediateExtendedAttribs implements ImmediateExtendedAttribHa
     }
 
     @Override
-    public void build(int[] rawBuffer, int vertexCount, int vertsPerPrim, int normalIntIndex, long dstAddr, int dstStride) {
+    public void build(int[] rawBuffer, int vertexCount, int vertsPerPrim, int normalIntIndex, long dstAddr, int dstStride, boolean reusable) {
         final boolean smooth = normalIntIndex >= 0;
         limitTileExtent = isAtlasNotBound();
-        needTangent = wantsTangent();
+        needTangent = reusable || wantsTangent();
         long ptr = dstAddr;
         for (int v = 0; v < vertexCount; v += vertsPerPrim) {
             quad.setup(rawBuffer, v, normalIntIndex);
@@ -146,10 +143,10 @@ public final class ImmediateExtendedAttribs implements ImmediateExtendedAttribHa
 
     @Override
     public void buildPacked(long srcBase, int stride, int posOffset, int texOffset, int normalOffset,
-                            int vertexCount, int vertsPerPrim, long dstAddr, int dstStride) {
+                            int vertexCount, int vertsPerPrim, long dstAddr, int dstStride, boolean reusable) {
         final boolean smooth = normalOffset >= 0;
         limitTileExtent = isAtlasNotBound();
-        needTangent = wantsTangent();
+        needTangent = reusable || wantsTangent();
         long ptr = dstAddr;
         for (int v = 0; v < vertexCount; v += vertsPerPrim) {
             packedQuad.setup(srcBase + (long) v * stride, stride, posOffset, texOffset, normalOffset);

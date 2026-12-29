@@ -52,16 +52,28 @@ public class ProgramCreator {
 	}
 
 	public static int create(String name, GlShader... shaders) {
-		return create(name, null, shaders);
-	}
-
-	public static int create(String name, @Nullable ProgramBinaryCache.Key cacheKey, GlShader... shaders) {
-		return link(name, cacheKey, List.of(shaders));
+		final int program = request(shaders);
+		finish(name, null, program, shaders);
+		return program;
 	}
 
 	/** Extra attributes are bound to consecutive locations from 0. */
-	public static int create(String name, @Nullable ProgramBinaryCache.Key cacheKey, String vertex, @Nullable String geometry,
-							 @Nullable String tessControl, @Nullable String tessEval, String fragment, String... extraAttributes) {
+	public static int create(String name, String vertex, @Nullable String geometry, @Nullable String tessControl,
+							 @Nullable String tessEval, String fragment, String... extraAttributes) {
+		final GlShader[] shaders = compile(name, vertex, geometry, tessControl, tessEval, fragment);
+		try {
+			final int program = request(shaders, extraAttributes);
+			finish(name, null, program, shaders);
+			return program;
+		} finally {
+			for (GlShader shader : shaders) {
+				shader.destroy();
+			}
+		}
+	}
+
+	public static GlShader[] compile(String name, String vertex, @Nullable String geometry, @Nullable String tessControl,
+									 @Nullable String tessEval, String fragment) {
 		final List<GlShader> shaders = new ArrayList<>(5);
 		try {
 			shaders.add(new GlShader(ShaderType.VERTEX, name + ".vsh", vertex));
@@ -69,13 +81,14 @@ public class ProgramCreator {
 			if (tessControl != null) shaders.add(new GlShader(ShaderType.TESSELATION_CONTROL, name + ".tcs", tessControl));
 			if (tessEval != null) shaders.add(new GlShader(ShaderType.TESSELATION_EVAL, name + ".tes", tessEval));
 			shaders.add(new GlShader(ShaderType.FRAGMENT, name + ".fsh", fragment));
-			return link(name, cacheKey, shaders, extraAttributes);
-		} finally {
+			return shaders.toArray(new GlShader[0]);
+		} catch (RuntimeException e) {
 			shaders.forEach(GlShader::destroy);
+			throw e;
 		}
 	}
 
-	private static int link(String name, @Nullable ProgramBinaryCache.Key cacheKey, List<GlShader> shaders, String... extraAttributes) {
+	public static int request(GlShader[] shaders, String... extraAttributes) {
 		int program = GLSMPrograms.glCreateProgram();
 
 		for (int i = 0; i < ATTRIBUTE_NAMES.length; i++) {
@@ -89,7 +102,12 @@ public class ProgramCreator {
             GLSMPrograms.glAttachShader(program, shader.getHandle());
 		}
 
-        GLSMPrograms.glLinkProgram(program);
+        GLSMPrograms.requestLink(program);
+		return program;
+	}
+
+	public static void finish(String name, @Nullable ProgramBinaryCache.Key cacheKey, int program, GlShader... shaders) {
+		GLSMPrograms.finishLink(program);
 
 		GLDebug.nameObject(KHRDebug.GL_PROGRAM, program, name);
 
@@ -114,7 +132,5 @@ public class ProgramCreator {
 		if (cacheKey != null) {
 			ProgramBinaryCache.save(cacheKey, program);
 		}
-
-		return program;
 	}
 }

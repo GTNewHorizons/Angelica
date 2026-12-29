@@ -108,7 +108,7 @@ public class IrisLodRenderProgram {
             }
         });
 
-        final int id = ProgramCreator.create(name, null, vertex, geometry, tessControl, tessEval, fragment, "vPosition", "iris_color", "irisExtra");
+        final int id = ProgramCreator.create(name, vertex, geometry, tessControl, tessEval, fragment, "vPosition", "iris_color", "irisExtra");
         try {
             return new IrisLodRenderProgram(id, name, isShadowPass, translucent, source.getDirectives().getBlendModeOverride().orElse(null), bufferOverrides.toArray(BufferBlendOverride[]::new), uniforms, pipeline);
         } catch (Throwable failure) {

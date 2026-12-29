@@ -10,6 +10,7 @@ import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.ints.Int2LongMap;
 import it.unimi.dsi.fastutil.ints.Int2LongMaps;
 import it.unimi.dsi.fastutil.ints.Int2LongOpenHashMap;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.EXTTextureFilterAnisotropic;
@@ -49,6 +50,8 @@ public final class GLSMTextureLifetime {
     private static final int RELEASE_DELAY_FRAMES = 3;
     private static long frameIndex;
     private static long nextReleaseFrame = Long.MAX_VALUE;
+    private static final IntArrayList capturedDeletes = new IntArrayList();
+    private static Thread capturingThread;
     private static final Int2IntOpenHashMap textureTargets = new Int2IntOpenHashMap();
     // Only names GLSM generated reject a second target: raw GL may have recycled any other.
     private static final int ISSUED = 1 << 30;
@@ -115,6 +118,28 @@ public final class GLSMTextureLifetime {
         } finally {
             if (locked) releaseDrawLock();
         }
+        if (Thread.currentThread() == capturingThread) capturedDeletes.add(id);
+    }
+
+    /** Only this thread's deletes: the splash thread may still draw with textures others deleted. */
+    public static void captureDeletes() {
+        capturingThread = Thread.currentThread();
+    }
+
+    public static void releaseCapturedDeletes() {
+        capturingThread = null;
+        final boolean locked = acquireDrawLock();
+        try {
+            for (int i = 0; i < capturedDeletes.size(); i++) {
+                final int id = capturedDeletes.getInt(i);
+                if (deferredDeleteTextures.get(id) < 0) continue;
+                releaseStorage(id);
+                deferredDeleteTextures.put(id, DEFERRED_RELEASED);
+            }
+        } finally {
+            if (locked) releaseDrawLock();
+        }
+        capturedDeletes.clear();
     }
 
     private static void scheduleRelease(int id) {
@@ -208,10 +233,7 @@ public final class GLSMTextureLifetime {
                 nextReleaseFrame = Math.min(nextReleaseFrame, since + RELEASE_DELAY_FRAMES);
                 continue;
             }
-            final int id = entry.getIntKey();
-            final int target = establishedTarget(id);
-            if (target == GL11.GL_TEXTURE_2D) releaseStorage2D(id);
-            else if (target == GL31.GL_TEXTURE_BUFFER) releaseStorageBuffer(id);
+            releaseStorage(entry.getIntKey());
             entry.setValue(DEFERRED_RELEASED);
         }
     }
@@ -225,15 +247,24 @@ public final class GLSMTextureLifetime {
         return count;
     }
 
-    private static void releaseStorage2D(int id) {
+    private static void releaseStorage(int id) {
+        final int target = establishedTarget(id);
+        switch (target) {
+            case GL11.GL_TEXTURE_1D, GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_3D, GL31.GL_TEXTURE_RECTANGLE -> releaseStorageImage(id, target);
+            case GL31.GL_TEXTURE_BUFFER -> releaseStorageBuffer(id);
+            default -> {}
+        }
+    }
+
+    private static void releaseStorageImage(int id, int target) {
         if (Tracy.ENABLED) Tracy.beginZone(Z_TEX_RELEASE_STORAGE);
         try {
             final GLContextState glCtx = ctx();
             final TextureBindingStack unit = glCtx.textures.getTextureUnitBindings(glCtx.activeTextureUnit.getValue());
-            final int previous2D = previous2D(unit);
-            GLSMTextures.bindTextureInternal(glCtx, GL11.GL_TEXTURE_2D, id);
-            if (bindTook(GL11.GL_TEXTURE_2D, id)) releaseBoundStorage2D();
-            restoreUnitAfter2DBind(glCtx, unit, id, previous2D);
+            final int previous = unit.getBinding(target);
+            GLSMTextures.bindTextureInternal(glCtx, target, id);
+            if (bindTook(target, id)) releaseBoundStorage(target);
+            restoreUnitAfterBind(glCtx, unit, id, target, previous);
         } finally {
             if (Tracy.ENABLED) Tracy.endZone();
         }
@@ -252,15 +283,11 @@ public final class GLSMTextureLifetime {
         }
     }
 
-    private static void restoreUnitAfter2DBind(GLContextState glCtx, TextureBindingStack unit, int deleted, int previous2D) {
-        GLSMTextures.bindTextureInternal(glCtx, GL11.GL_TEXTURE_2D, previous2D == deleted ? 0 : previous2D);
-        final int target = unit.getTarget();
-        if (target == GL11.GL_TEXTURE_2D) return;
-        GLSMTextures.bindTextureInternal(glCtx, target, unit.getBinding() == deleted ? 0 : unit.getBinding());
-    }
-
-    private static int previous2D(TextureBindingStack unit) {
-        return unit.getBinding(GL11.GL_TEXTURE_2D);
+    private static void restoreUnitAfterBind(GLContextState glCtx, TextureBindingStack unit, int deleted, int target, int previous) {
+        GLSMTextures.bindTextureInternal(glCtx, target, previous == deleted ? 0 : previous);
+        final int last = unit.getTarget();
+        if (last == target) return;
+        GLSMTextures.bindTextureInternal(glCtx, last, unit.getBinding() == deleted ? 0 : unit.getBinding());
     }
 
     static void recordTarget(int texture, int target) {
@@ -283,13 +310,18 @@ public final class GLSMTextureLifetime {
         }
     }
 
-    private static void releaseBoundStorage2D() {
-        if (RenderSystem.supportsTextureStorage() && RENDER_BACKEND.getTexParameteri(GL11.GL_TEXTURE_2D, GL42.GL_TEXTURE_IMMUTABLE_FORMAT) != 0) return;
-        final int size = Math.max(RENDER_BACKEND.getTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_WIDTH), RENDER_BACKEND.getTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_HEIGHT));
-        final int levels = TextureInfo.defaultMipLevels(size, size);
+    private static void releaseBoundStorage(int target) {
+        if (RenderSystem.supportsTextureStorage() && RENDER_BACKEND.getTexParameteri(target, GL42.GL_TEXTURE_IMMUTABLE_FORMAT) != 0) return;
+        int size = Math.max(RENDER_BACKEND.getTexLevelParameteri(target, 0, GL11.GL_TEXTURE_WIDTH), RENDER_BACKEND.getTexLevelParameteri(target, 0, GL11.GL_TEXTURE_HEIGHT));
+        if (target == GL12.GL_TEXTURE_3D) size = Math.max(size, RENDER_BACKEND.getTexLevelParameteri(target, 0, GL12.GL_TEXTURE_DEPTH));
+        final int levels = target == GL31.GL_TEXTURE_RECTANGLE ? 1 : TextureInfo.defaultMipLevels(size, size);
         GLSMBuffers.suspendPixelUnpackBuffer();
         for (int level = 0; level < levels; level++) {
-            RENDER_BACKEND.texImage2D(GL11.GL_TEXTURE_2D, level, GL11.GL_RGBA8, 0, 0, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (ByteBuffer) null);
+            switch (target) {
+                case GL11.GL_TEXTURE_1D -> RENDER_BACKEND.texImage1D(target, level, GL11.GL_RGBA8, 0, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (ByteBuffer) null);
+                case GL12.GL_TEXTURE_3D -> RENDER_BACKEND.texImage3D(target, level, GL11.GL_RGBA8, 0, 0, 0, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (ByteBuffer) null);
+                default -> RENDER_BACKEND.texImage2D(target, level, GL11.GL_RGBA8, 0, 0, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (ByteBuffer) null);
+            }
         }
         GLSMBuffers.restorePixelUnpackBuffer();
     }
@@ -302,7 +334,7 @@ public final class GLSMTextureLifetime {
         if (Tracy.ENABLED) Tracy.beginZone(Z_TEX_RESCUE_RESET);
         try {
             if (!bindTook(target, texture)) return;
-            if (target == GL11.GL_TEXTURE_2D && state >= 0) releaseBoundStorage2D();
+            if (target == GL11.GL_TEXTURE_2D && state >= 0) releaseBoundStorage(target);
             if (target == GL31.GL_TEXTURE_BUFFER && state >= 0) RENDER_BACKEND.texBuffer(GL31.GL_TEXTURE_BUFFER, GL30.GL_R32UI, 0);
             if (target == GL31.GL_TEXTURE_BUFFER || target == GL32.GL_TEXTURE_2D_MULTISAMPLE || target == GL32.GL_TEXTURE_2D_MULTISAMPLE_ARRAY) return;
             final boolean rectangle = target == GL31.GL_TEXTURE_RECTANGLE;

@@ -49,8 +49,8 @@ public final class InstancedAttribs {
     }
 
     public static void writeLightmap(long ptr, int packedLight) {
-        memPutFloat(ptr, packedLight & 0xFFFF);
-        memPutFloat(ptr + 4, (packedLight >>> 16) & 0xFFFF);
+        memPutFloat(ptr, (short) packedLight);
+        memPutFloat(ptr + 4, (short) (packedLight >>> 16));
     }
 
     public static long packEntityInfo(int entity, int blockEntity, int item) {

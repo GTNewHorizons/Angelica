@@ -25,6 +25,7 @@ import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GL21;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL31;
 import org.lwjgl.opengl.GL32;
@@ -1146,7 +1147,7 @@ public final class GLSMTextures {
         cacheTexBuffer(target, internalformat, buffer);
     }
     private static void cacheTexBuffer(int target, int internalFormat, int buffer) {
-        ProvokingVertexEmulation.onGpuWritable(buffer);
+        GLSMBuffers.gpuWritable(buffer);
         final int texture = target == GL31.GL_TEXTURE_BUFFER ? getBoundBufferTexture() : 0;
         if (texture != 0) TextureInfoCache.INSTANCE.onTexBuffer(texture, internalFormat, buffer);
     }
@@ -1690,7 +1691,7 @@ public final class GLSMTextures {
     public static void glGetTexImage(int target, int level, int format, int type, long pixels) {
         rejectExitCapture();
         RENDER_BACKEND.getTexImage(target, level, format, type, pixels);
-        if (ProvokingVertexEmulation.ENABLED) ProvokingVertexEmulation.onWrite(ctx().boundPixelPackBuffer);
+        GLSMBuffers.wrote(GL21.GL_PIXEL_PACK_BUFFER);
     }
 
     public static IntegerStateStack getActiveTextureUnitStack() {

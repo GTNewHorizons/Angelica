@@ -1,11 +1,14 @@
 package net.coderbot.iris.gl.program;
 
 import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
+import com.gtnewhorizons.angelica.glsm.shader.ProgramBinaryCache;
+import org.embeddedt.embeddium.impl.render.chunk.vertex.format.ChunkVertexLayout;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /**
  * Linked programs kept from destroyed pipelines. Turning shaders off and on, reloading an unchanged pack, or
@@ -13,8 +16,13 @@ import java.util.Map;
  * link.
  */
 public final class RetainedPrograms {
-	record Sources(@Nullable String vertex, @Nullable String geometry, @Nullable String tessControl,
-				   @Nullable String tessEval, @Nullable String fragment, @Nullable String compute) {}
+	public record Sources(@Nullable String vertex, @Nullable String geometry, @Nullable String tessControl,
+				   @Nullable String tessEval, @Nullable String fragment, @Nullable String compute, @Nullable ChunkVertexLayout terrainLayout) {
+		Sources(@Nullable String vertex, @Nullable String geometry, @Nullable String tessControl,
+				@Nullable String tessEval, @Nullable String fragment, @Nullable String compute) {
+			this(vertex, geometry, tessControl, tessEval, fragment, compute, null);
+		}
+	}
 
 	private static Map<Sources, ArrayDeque<Integer>> recent = new HashMap<>();
 	private static Map<Sources, ArrayDeque<Integer>> older = new HashMap<>();
@@ -30,11 +38,20 @@ public final class RetainedPrograms {
 		configuration = settings;
 	}
 
-	static void retain(Sources sources, int program) {
+	public static void retain(Sources sources, int program) {
 		recent.computeIfAbsent(sources, key -> new ArrayDeque<>()).add(program);
 	}
 
-	static int take(Sources sources) {
+	public static int take(Sources sources, Supplier<ProgramBinaryCache.Key> cacheKey) {
+		final int program = take(sources);
+		if (program == 0 || !ProgramBinaryCache.isFullCompileRunning()) return program;
+		final ProgramBinaryCache.Key key = cacheKey.get();
+		if (key == null || ProgramBinaryCache.saveRetained(key, program)) return program;
+		GLSMPrograms.glDeleteProgram(program);
+		return 0;
+	}
+
+	private static int take(Sources sources) {
 		final int program = take(recent, sources);
 		return program != 0 ? program : take(older, sources);
 	}

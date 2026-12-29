@@ -321,7 +321,7 @@ final class InstancedTemplateRenderer {
         final int extStride = ImmediateExtendedAttribHandler.EXT_STRIDE;
         final ByteBuffer ext = memCalloc(template.vertexCount, extStride);
         handler.build(template.data, template.vertexCount, extPrim,
-            ImmediateExtendedAttribHandler.RAW_NORMAL_INDEX, memAddress0(ext), extStride);
+            ImmediateExtendedAttribHandler.RAW_NORMAL_INDEX, memAddress0(ext), extStride, true);
 
         final int extVbo = GLSMBuffers.glGenBuffers();
         GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, extVbo);

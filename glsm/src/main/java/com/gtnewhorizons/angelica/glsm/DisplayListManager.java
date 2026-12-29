@@ -13,6 +13,7 @@ import com.gtnewhorizon.gtnhlib.client.renderer.vbo.VBOManager;
 import com.gtnewhorizon.gtnhlib.client.renderer.vbo.VertexBuffer;
 import com.gtnewhorizon.gtnhlib.client.renderer.vertex.DefaultVertexFormat;
 import com.gtnewhorizons.angelica.config.SystemProperties;
+import com.gtnewhorizons.angelica.glsm.ffp.FfpExtendedAttribs;
 import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
 import com.gtnewhorizons.angelica.glsm.recording.AccumulatedDraw;
 import com.gtnewhorizons.angelica.glsm.recording.CommandRecorder;
@@ -1072,9 +1073,11 @@ public class DisplayListManager {
             DisplayListVBO compiledBuffers = null;
             try {
                 final CommandRecorder pausedVbo = pauseRecording();
+                FfpExtendedAttribs.beginInternalGl();
                 try {
                     compiledBuffers = new DisplayListVBOBuilder().addDraws(accumulatedDraws).build();
                 } finally {
+                    FfpExtendedAttribs.endInternalGl();
                     resumeRecording(pausedVbo);
                 }
                 final IndexedDrawBatchBuilder indexedBuilder = commandBuffer.getIndexedDraws();
