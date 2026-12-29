@@ -7,7 +7,6 @@ import com.gtnewhorizons.angelica.glsm.backend.RenderBackend.GateSample;
 import com.gtnewhorizons.angelica.glsm.backend.RenderBackend;
 import com.gtnewhorizons.angelica.glsm.backend.VSyncMode;
 import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
-import com.gtnewhorizons.angelica.glsm.profiling.TracyBackend;
 
 import java.util.function.LongConsumer;
 
@@ -62,16 +61,10 @@ public final class FramePacer {
     private static int lastDisplayGeneration;
 
     private static VSyncMode currentMode = VSyncMode.ON;
-    private static int currentRefreshHz;
+    // -1, not 0: a first frame with an unknown refresh rate has to log too.
+    private static int currentRefreshHz = -1;
     private static int currentCapHz;
     private static int currentEffectiveCapHz;
-
-    private static VSyncMode loggedMode;
-    private static int loggedRefreshHz;
-    private static int loggedCapHz;
-    private static int loggedEffectiveCapHz;
-    private static boolean loggedLocked;
-    private static boolean loggedProbing;
 
     private FramePacer() {}
 
@@ -151,16 +144,7 @@ public final class FramePacer {
         BACKEND.pumpDisplayMessages();
         core.markFrameStart(nanoTime());
 
-        final int effectiveCapHz = core.effectiveCapHz();
-        final boolean locked = core.locked();
-        final boolean probing = core.probing();
-
-        currentMode = mode;
-        currentRefreshHz = refreshHz;
-        currentCapHz = cap;
-        currentEffectiveCapHz = effectiveCapHz;
-
-        maybeLog(mode, refreshHz, cap, effectiveCapHz, locked, probing);
+        noteConfig(mode, refreshHz, cap, core.effectiveCapHz());
 
         return core.lastPresentIntervalNanos();
     }
@@ -176,37 +160,30 @@ public final class FramePacer {
     }
 
 
-    private static void maybeLog(VSyncMode mode, int refreshHz, int capHz, int effectiveCapHz, boolean locked, boolean probing) {
-        if (mode == loggedMode && refreshHz == loggedRefreshHz && capHz == loggedCapHz
-            && effectiveCapHz == loggedEffectiveCapHz && locked == loggedLocked && probing == loggedProbing) {
+    private static void noteConfig(VSyncMode mode, int refreshHz, int capHz, int effectiveCapHz) {
+        if (mode == currentMode && refreshHz == currentRefreshHz && capHz == currentCapHz && effectiveCapHz == currentEffectiveCapHz) {
             return;
         }
-        loggedMode = mode;
-        loggedRefreshHz = refreshHz;
-        loggedCapHz = capHz;
-        loggedEffectiveCapHz = effectiveCapHz;
-        loggedLocked = locked;
-        loggedProbing = probing;
+        currentMode = mode;
+        currentRefreshHz = refreshHz;
+        currentCapHz = capHz;
+        currentEffectiveCapHz = effectiveCapHz;
 
-        final String line = pacingLine(mode, refreshHz, capHz, effectiveCapHz, locked, probing);
-        final boolean wallClock = mode == VSyncMode.ON && !locked && !probing;
-        if (wallClock) AngelicaMod.LOGGER.warn(line);
-        else AngelicaMod.LOGGER.info(line);
-        Tracy.message(line, wallClock ? TracyBackend.SEVERITY_WARNING : TracyBackend.SEVERITY_INFO);
+        final String line = pacingLine(mode, refreshHz, capHz, effectiveCapHz);
+        AngelicaMod.LOGGER.info(line);
+        Tracy.message(line);
     }
 
-    static String pacingLine(VSyncMode mode, int refreshHz, int capHz, int effectiveCapHz, boolean locked, boolean probing) {
+    static String pacingLine(VSyncMode mode, int refreshHz, int capHz, int effectiveCapHz) {
         final StringBuilder sb = new StringBuilder("Frame pacing: ");
         sb.append(switch (mode) {
             case OFF -> "vsync off";
             case MAILBOX -> "mailbox";
             case ON -> "vsync";
         });
-        if (mode.tearFree() && refreshHz > 0) sb.append(' ').append(refreshHz).append("Hz");
-        if (mode == VSyncMode.ON) {
-            if (locked) sb.append(", hardware paced");
-            else if (probing) sb.append(", probing");
-            else sb.append(", driver not blocking, paced by wall clock");
+        if (mode.tearFree()) {
+            if (refreshHz > 0) sb.append(' ').append(refreshHz).append("Hz");
+            else sb.append(", refresh rate unknown");
         }
         if (capHz > 0) {
             sb.append(", cap ").append(capHz);

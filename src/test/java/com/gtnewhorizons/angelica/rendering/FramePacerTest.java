@@ -3,11 +3,18 @@ package com.gtnewhorizons.angelica.rendering;
 import com.gtnewhorizons.angelica.glsm.backend.RenderBackend.GateSample;
 import com.gtnewhorizons.angelica.glsm.backend.VSyncMode;
 import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.Logger;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.LongConsumer;
 import java.util.function.LongSupplier;
 
@@ -102,12 +109,10 @@ class FramePacerTest {
         Reflect.setStatic(FramePacer.class, "core", new PacerCore(clock, sleeper));
         Reflect.setStatic(FramePacer.class, "lastDisplayGeneration", 0);
         Reflect.setStatic(FramePacer.class, "warnedUncapped", false);
-        Reflect.setStatic(FramePacer.class, "loggedMode", null);
-        Reflect.setStatic(FramePacer.class, "loggedRefreshHz", 0);
-        Reflect.setStatic(FramePacer.class, "loggedCapHz", 0);
-        Reflect.setStatic(FramePacer.class, "loggedEffectiveCapHz", 0);
-        Reflect.setStatic(FramePacer.class, "loggedLocked", false);
-        Reflect.setStatic(FramePacer.class, "loggedProbing", false);
+        Reflect.setStatic(FramePacer.class, "currentMode", VSyncMode.ON);
+        Reflect.setStatic(FramePacer.class, "currentRefreshHz", -1);
+        Reflect.setStatic(FramePacer.class, "currentCapHz", 0);
+        Reflect.setStatic(FramePacer.class, "currentEffectiveCapHz", 0);
     }
 
     private static void withBackend(FramePacer.Backend fake, Runnable body) {
@@ -135,18 +140,55 @@ class FramePacerTest {
         assertEquals(expected, FramePacer.debugIndicator(mode, refreshHz, capHz, effectiveCapHz, locked, probing));
     }
 
-    @ParameterizedTest(name = "{0} refresh={1} cap={2}->{3} locked={4} probing={5}")
+    @ParameterizedTest(name = "{0} refresh={1} cap={2}->{3}")
     @CsvSource({
-        "ON, 60, 0, 0, true, false, 'Frame pacing: vsync 60Hz, hardware paced'",
-        "ON, 60, 0, 0, false, true, 'Frame pacing: vsync 60Hz, probing'",
-        "ON, 60, 0, 0, false, false, 'Frame pacing: vsync 60Hz, driver not blocking, paced by wall clock'",
-        "MAILBOX, 144, 0, 0, true, false, 'Frame pacing: mailbox 144Hz'",
-        "OFF, 144, 100, 100, false, false, 'Frame pacing: vsync off, cap 100'",
-        "ON, 60, 30, 30, true, false, 'Frame pacing: vsync 60Hz, hardware paced, cap 30'",
-        "ON, 144, 50, 48, true, false, 'Frame pacing: vsync 144Hz, hardware paced, cap 50 -> 48'",
+        "ON, 0, 60, 60, 'Frame pacing: vsync, refresh rate unknown, cap 60'",
+        "MAILBOX, 144, 0, 0, 'Frame pacing: mailbox 144Hz'",
+        "OFF, 144, 100, 100, 'Frame pacing: vsync off, cap 100'",
+        "ON, 144, 50, 48, 'Frame pacing: vsync 144Hz, cap 50 -> 48'",
     })
-    void thePacingLineNamesEveryPacingState(VSyncMode mode, int refreshHz, int capHz, int effectiveCapHz, boolean locked, boolean probing, String expected) {
-        assertEquals(expected, FramePacer.pacingLine(mode, refreshHz, capHz, effectiveCapHz, locked, probing));
+    void thePacingLineNamesTheConfig(VSyncMode mode, int refreshHz, int capHz, int effectiveCapHz, String expected) {
+        assertEquals(expected, FramePacer.pacingLine(mode, refreshHz, capHz, effectiveCapHz));
+    }
+
+    @Test
+    void onlyAConfigChangeLogsAPacingLine() {
+        final FakeBackend backend = new FakeBackend();
+        backend.refreshPeriodNanos = 16_666_666L;
+        final List<String> lines = new ArrayList<>();
+        final AbstractAppender appender = new AbstractAppender("captured", null, null) {
+            @Override
+            public void append(LogEvent event) {
+                lines.add(event.getMessage().getFormattedMessage());
+            }
+        };
+        appender.start();
+        final Logger logger = (Logger) LogManager.getLogger("Angelica");
+        final Level level = logger.getLevel();
+        logger.addAppender(appender);
+        logger.setLevel(Level.INFO);
+        try {
+            withBackend(backend, () -> {
+                backend.gateDurationNanos = 1_000_000L;
+                for (int i = 0; i < 60; i++) {
+                    backend.gateEndNanos += backend.refreshPeriodNanos;
+                    FramePacer.endFrame(0, null);
+                }
+                assertTrue(FramePacer.core.locked());
+
+                backend.gateDurationNanos = 0L;
+                backend.displayGeneration++;
+                for (int i = 0; i < 60; i++) FramePacer.endFrame(0, null);
+                assertFalse(FramePacer.core.locked() || FramePacer.core.probing());
+                assertEquals(List.of("Frame pacing: vsync 60Hz"), lines);
+
+                FramePacer.endFrame(30, null);
+                assertEquals(List.of("Frame pacing: vsync 60Hz", "Frame pacing: vsync 60Hz, cap 30"), lines);
+            });
+        } finally {
+            logger.removeAppender(appender);
+            logger.setLevel(level);
+        }
     }
 
     @Test
