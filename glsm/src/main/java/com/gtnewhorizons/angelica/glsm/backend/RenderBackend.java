@@ -38,6 +38,11 @@ public abstract class RenderBackend {
         return DEFAULT_VIDEO_MEMORY_BYTES;
     }
 
+    /** Dedicated memory only, unlike {@link #availableVideoMemoryBytes}; -1 when the driver does not tell. */
+    public long freeDedicatedVideoMemoryBytes() {
+        return -1L;
+    }
+
     public void onPostWindowCreate(long window) {}
 
     public void prewarmShader(String transformedSource, GLSLParser.Translation_unitContext bodyTree, int headerLen, int glShaderType) {}

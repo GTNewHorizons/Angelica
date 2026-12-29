@@ -26,6 +26,10 @@ public final class VAOManager {
     public static final int MAX_BINDINGS = MAX_ATTRIBS;
     public static final int DEFAULT_BINDING_STRIDE = 16;
 
+    public static final int LAYOUT_LOCATION = 0, LAYOUT_SIZE = 1, LAYOUT_TYPE = 2, LAYOUT_FLAGS = 3, LAYOUT_DIVISOR = 4, LAYOUT_STRIDE = 5, LAYOUT_BUFFER = 6, LAYOUT_OFFSET = 7;
+    public static final int LAYOUT_FIELDS = 8;
+    public static final int LAYOUT_NORMALIZED = 1, LAYOUT_INTEGER = 2;
+
     public final Int2ObjectOpenHashMap<VAOData> vaoMap = new Int2ObjectOpenHashMap<>();
 
     final Int2ObjectOpenHashMap<VAOData> eboOwners = new Int2ObjectOpenHashMap<>();
@@ -336,6 +340,8 @@ public final class VAOManager {
         public int ebo;
         public int clientSideEnabledCount;
         int arrayVersion;
+        private int layoutKey;
+        private int layoutKeyVersion = -1;
         private VAOData nextEboOwner;
 
         public VAOData() {
@@ -625,6 +631,91 @@ public final class VAOManager {
         return g == null ? 0 : g.divisor;
     }
 
+    private int effectiveDivisor(Attrib a) {
+        return a.binding == Attrib.IDENTITY_BINDING ? a.divisor : bindingDivisor(a.binding);
+    }
+
+    public int layoutKey() {
+        final VAOData data = current;
+        if (data.layoutKeyVersion != arrayVersion) {
+            data.layoutKey = buildLayoutKey();
+            data.layoutKeyVersion = arrayVersion;
+        }
+        return data.layoutKey;
+    }
+
+    private int buildLayoutKey() {
+        final int end = describeLayout(layout);
+        int key = 0;
+        for (int i = 0; i < end; i++) key = key * 31 + layout[i];
+        return key;
+    }
+
+    private final int[] layout = new int[MAX_ATTRIBS * LAYOUT_FIELDS];
+    private final long[] layoutOffsets = new long[MAX_ATTRIBS];
+    private final int[] streamBuffers = new int[MAX_ATTRIBS];
+    private final int[] streamStrides = new int[MAX_ATTRIBS];
+    private final int[] streamNumbers = new int[MAX_ATTRIBS];
+    private final long[] streamLowest = new long[MAX_ATTRIBS];
+    private final long[] streamHighest = new long[MAX_ATTRIBS];
+
+    public int describeLayout(int[] out) {
+        int end = 0;
+        int streams = 0;
+        int buffers = 0;
+        for (int i = 0; i < MAX_ATTRIBS; i++) {
+            final Attrib a = currentAttribs[i];
+            if (a == null || !a.enabled) continue;
+            final boolean client = a.hasClientPointer();
+            // Not effectiveBuffer(): a moved upload resets the key only for its low bits, so its distance to other arrays must not count.
+            final int buffer = client ? ~i : attribVBO(i);
+            final long offset = client ? a.uploadedOffset : attribOffset(i);
+            final int stride = attribEffectiveStride(i);
+            int number = buffers;
+            boolean apart = false;
+            int stream = 0;
+            for (; stream < streams; stream++) {
+                if (streamBuffers[stream] != buffer) continue;
+                if (streamStrides[stream] != stride) {
+                    number = streamNumbers[stream];
+                } else if (Math.max(offset, streamHighest[stream]) - Math.min(offset, streamLowest[stream]) < stride) {
+                    break;
+                } else {
+                    apart = true;
+                }
+            }
+            if (stream == streams) {
+                streams++;
+                if (apart) number = buffers;
+                if (number == buffers) buffers++;
+                streamBuffers[stream] = buffer;
+                streamStrides[stream] = stride;
+                streamNumbers[stream] = number;
+                streamLowest[stream] = offset;
+                streamHighest[stream] = offset;
+            } else {
+                streamLowest[stream] = Math.min(offset, streamLowest[stream]);
+                streamHighest[stream] = Math.max(offset, streamHighest[stream]);
+            }
+            layoutOffsets[i] = offset;
+            out[end + LAYOUT_LOCATION] = i;
+            out[end + LAYOUT_SIZE] = a.size;
+            out[end + LAYOUT_TYPE] = a.type;
+            out[end + LAYOUT_FLAGS] = (a.normalized ? LAYOUT_NORMALIZED : 0) | (a.integer ? LAYOUT_INTEGER : 0);
+            out[end + LAYOUT_DIVISOR] = effectiveDivisor(a);
+            out[end + LAYOUT_STRIDE] = stride;
+            out[end + LAYOUT_BUFFER] = stream;
+            end += LAYOUT_FIELDS;
+        }
+        for (int i = 0; i < end; i += LAYOUT_FIELDS) {
+            final int stream = out[i + LAYOUT_BUFFER];
+            final long lowest = streamLowest[stream];
+            out[i + LAYOUT_BUFFER] = streamNumbers[stream];
+            out[i + LAYOUT_OFFSET] = (int) (layoutOffsets[out[i + LAYOUT_LOCATION]] - lowest + (lowest & 3));
+        }
+        return end;
+    }
+
     private @Nullable Attrib source(Attrib a) {
         return a.binding == Attrib.IDENTITY_BINDING ? a : generic(a.binding);
     }
@@ -867,6 +958,8 @@ public final class VAOManager {
             final VAOManager.Attrib a = currentAttribs[i];
             final long offset = clientArraysVBOOffsets[i];
             if (a.uploadedBuffer != clientArraysVBO || a.uploadedOffset != offset) {
+                // Not touch(): a new version makes restoreClientArrays copy arrays that did not change.
+                if (((a.uploadedOffset ^ offset) & 3) != 0) current.layoutKeyVersion = -1;
                 a.uploadedBuffer = clientArraysVBO;
                 a.uploadedOffset = offset;
                 moved = true;

@@ -4,6 +4,7 @@ import com.gtnewhorizon.gtnhlib.bytebuf.MemoryUtilities;
 import com.gtnewhorizon.gtnhlib.bytebuf.Pointer;
 import com.gtnewhorizons.angelica.glsm.DisplayListManager.RecordMode;
 import com.gtnewhorizons.angelica.glsm.ffp.Instancing;
+import com.gtnewhorizons.angelica.glsm.profiling.SlowFrameLog;
 import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
 import com.gtnewhorizons.angelica.glsm.ffp.ShaderManager;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMHooks;
@@ -373,6 +374,7 @@ public final class GLSMPrograms {
             GLSMHooks.PROGRAM_DELETE.post(GLSMHooks.programDeleteEvent);
         }
         RENDER_BACKEND.deleteProgram(program);
+        SlowFrameLog.forgetProgram(program);
         setUnlinked(program, false);
         programsPendingDeletion.add(program);
         programsPendingDeletion.removeIf((int id) -> !RENDER_BACKEND.isProgram(id));
@@ -474,7 +476,7 @@ public final class GLSMPrograms {
         rejectExitCapture();
         return RENDER_BACKEND.isShader(obj);
     }
-    public static void glDispatchCompute(int x, int y, int z) { rejectExitCapture(); RENDER_BACKEND.dispatchCompute(x, y, z); }
+    public static void glDispatchCompute(int x, int y, int z) { rejectExitCapture(); SlowFrameLog.onDispatch(); RENDER_BACKEND.dispatchCompute(x, y, z); }
 
     public static int glGetUniformLocation(int program, CharSequence name) {
         rejectExitCapture();

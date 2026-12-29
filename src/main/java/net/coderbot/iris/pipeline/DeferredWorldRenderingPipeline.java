@@ -32,8 +32,10 @@ import com.gtnewhorizons.angelica.glsm.ffp.Instancing;
 import com.gtnewhorizons.angelica.glsm.hooks.BatchStateGuard;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMHooks;
 import com.gtnewhorizons.angelica.glsm.hooks.PendingProgramSelection;
+import com.gtnewhorizons.angelica.glsm.profiling.SlowFrameLog;
 import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
 import com.gtnewhorizons.angelica.glsm.texture.TextureInfoCache;
+import com.gtnewhorizons.angelica.profiling.SlowDraws;
 import com.gtnewhorizons.angelica.proxy.ClientProxy;
 import com.gtnewhorizons.angelica.rendering.RenderingState;
 import com.gtnewhorizons.angelica.rendering.celeritas.TerrainVertexFormats;
@@ -359,7 +361,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 				if (programs.getPackDirectives().getShadowDirectives().isShadowEnabled().orElse(true)) {
 					worldPrograms += worldPrograms(true, attributeTransformFutures, instancedTransformFutures, wideLineTransformFutures).size();
 				}
-				StartupShaderProgress.start(countScreenPrograms(programs) + worldPrograms + terrainPrograms);
+				StartupShaderProgress.start(countScreenPrograms(programs) + worldPrograms + terrainPrograms + SlowDraws.expectedDraws(countFullScreenPasses(programs)));
 			}
 
 			this.cloudSetting = programs.getPackDirectives().getCloudSetting();
@@ -1248,14 +1250,17 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 		return source != null ? Pair.of(source.getName(), availability) : null;
 	}
 
+	private static int countFullScreenPasses(ProgramSet programs) {
+		return (int) (Stream.of(programs.getBegin(), programs.getPrepare(), programs.getDeferred(), programs.getComposite(), programs.getShadowComposite())
+			.flatMap(Arrays::stream).filter(source -> source != null && source.isValid()).count() + programs.getCompositeFinal().filter(ProgramSource::isValid).stream().count());
+	}
+
 	private static int countScreenPrograms(ProgramSet programs) {
-		final long passes = Stream.of(programs.getBegin(), programs.getPrepare(), programs.getDeferred(), programs.getComposite(), programs.getShadowComposite())
-			.flatMap(Arrays::stream).filter(source -> source != null && source.isValid()).count() + programs.getCompositeFinal().filter(ProgramSource::isValid).stream().count();
 		final long computes = Stream.concat(Stream.of(programs.getSetup(), programs.getShadowCompute(), programs.getFinalCompute()),
 				Stream.of(programs.getBeginCompute(), programs.getPrepareCompute(), programs.getDeferredCompute(), programs.getCompositeCompute(), programs.getShadowCompCompute()).flatMap(Arrays::stream))
 			.flatMap(Arrays::stream).filter(source -> source != null && source.isValid()).count();
 		final int centerDepth = 1;
-		return (int) (passes + computes) + centerDepth;
+		return countFullScreenPasses(programs) + (int) computes + centerDepth;
 	}
 
 	private <T> List<Pair<String, T>> worldPrograms(boolean shadow, Map<Pair<String, InputAvailability>, T> attributes,
@@ -1298,7 +1303,19 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
 	private record BuiltProgram(Program program, Pass firstPass) {}
 
-	private static ProgramBuilder beginBuilder(String name, Map<PatchShaderType, String> transformed) {
+	private static String logName(String name, InputAvailability availability, boolean shadow) {
+		final String inputs = switch (availability) {
+			case NONE -> "no texture";
+			case TEXTURE -> "texture";
+			case LIGHTMAP -> "lightmap";
+			case BOTH -> "texture+lightmap";
+		};
+		return name + " [" + inputs + (shadow ? ", shadow]" : "]");
+	}
+
+	private final Set<String> storesOutsideImages = new HashSet<>();
+
+	private ProgramBuilder beginBuilder(String name, Map<PatchShaderType, String> transformed, InputAvailability availability, boolean shadow) {
 		final String vertex = transformed.get(PatchShaderType.VERTEX);
 		final String geometry = transformed.get(PatchShaderType.GEOMETRY);
 		final String tessControl = transformed.get(PatchShaderType.TESS_CONTROL);
@@ -1307,7 +1324,9 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
 		PatchedShaderPrinter.debugPatchedShaders(name, vertex, geometry, tessControl, tessEval, fragment);
 
-		return ProgramBuilder.begin(name, vertex, geometry, tessControl, tessEval, fragment, IrisSamplers.WORLD_RESERVED_TEXTURE_UNITS);
+		final String logName = logName(name, availability, shadow);
+		if (SlowDraws.storesOutsideImages(transformed)) storesOutsideImages.add(logName);
+		return ProgramBuilder.begin(name, logName, vertex, geometry, tessControl, tessEval, fragment, IrisSamplers.WORLD_RESERVED_TEXTURE_UNITS);
 	}
 
 	private Pass createPass(ProgramSource source, InputAvailability availability, boolean shadow, ProgramId id,
@@ -1340,7 +1359,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 				scrollGlint);
 		}
 
-		ProgramBuilder builder = beginBuilder(source.getName(), transformed);
+		ProgramBuilder builder = beginBuilder(source.getName(), transformed, availability, shadow);
 		wireGbufferProgram(builder, availability, shadow);
 		final Program program = builder.build();
 		vertexWriteReplays.attach(source.getName(), program, transformed, (samplers, images) -> wireGbufferResources(samplers, images, availability, shadow));
@@ -1788,7 +1807,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 	}
 
 	private Program linkVariant(String name, Map<PatchShaderType, String> transformed, InputAvailability availability, boolean shadow) {
-		final ProgramBuilder builder = beginBuilder(name, transformed);
+		final ProgramBuilder builder = beginBuilder(name, transformed, availability, shadow);
 		wireGbufferProgram(builder, availability, shadow);
 		final Program variant = builder.build();
 		vertexWriteReplays.attach(name, variant, transformed, (samplers, images) -> wireGbufferResources(samplers, images, availability, shadow));
@@ -1827,6 +1846,37 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
 	private boolean usesImages(@Nullable Program program) {
 		return program != null && (program.getActiveImages() > 0 || vertexWriteReplays.writesImages(program));
+	}
+
+	public List<SlowDraws.EarlyDraw> getFullScreenDraws() {
+		final List<SlowDraws.EarlyDraw> draws = new ArrayList<>(beginRenderer.getEarlyDraws());
+		draws.addAll(prepareRenderer.getEarlyDraws());
+		if (shadowCompositeRenderer != null) draws.addAll(shadowCompositeRenderer.getEarlyDraws());
+		draws.addAll(deferredRenderer.getEarlyDraws());
+		draws.addAll(compositeRenderer.getEarlyDraws());
+		draws.addAll(finalPassRenderer.getEarlyDraws());
+		return draws;
+	}
+
+	/** By log name, without the programs that would change the pack's data if something were drawn with them. */
+	public Map<String, SlowDraws.PackProgram> getReplayablePrograms() {
+		final Map<String, SlowDraws.PackProgram> programs = new HashMap<>();
+		table.forEach(pass -> {
+			if (pass == null) return;
+			for (Program[] kind : pass.variants) {
+				for (Program program : kind) addReplayable(programs, pass, program);
+			}
+			for (WideLineProgram wide : pass.wideLineVariants) {
+				if (wide != null) addReplayable(programs, pass, wide.program());
+			}
+		});
+		return programs;
+	}
+
+	private void addReplayable(Map<String, SlowDraws.PackProgram> programs, Pass pass, @Nullable Program program) {
+		if (program == null || usesImages(program) && !RenderSystem.isOpenGL()) return;
+		final String logName = SlowFrameLog.describeProgram(program.getProgramId(), false);
+		if (!storesOutsideImages.contains(logName)) programs.put(logName, new SlowDraws.PackProgram(program, pass.framebufferBeforeTranslucents, pass.framebufferAfterTranslucents));
 	}
 
 	private boolean usesImage(@Nullable Program program, String image) {

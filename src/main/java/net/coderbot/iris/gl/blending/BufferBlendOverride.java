@@ -1,7 +1,9 @@
 package net.coderbot.iris.gl.blending;
 
 import com.gtnewhorizons.angelica.glsm.states.BlendState;
+import lombok.Getter;
 
+@Getter
 public class BufferBlendOverride {
 	private final int drawBuffer;
 	private final BlendState blendMode;

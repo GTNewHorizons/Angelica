@@ -1,6 +1,7 @@
 package net.coderbot.iris.pipeline;
 
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
+import com.gtnewhorizons.angelica.glsm.profiling.SlowFrameLog;
 import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
 import com.gtnewhorizons.angelica.rendering.celeritas.api.IrisShaderProviderHolder;
 import lombok.Getter;
@@ -45,6 +46,7 @@ public class PipelineManager {
 			SystemTimeUniforms.TIMER.reset();
 
 			Iris.logger.info("Creating pipeline for dimension '{}'", currentDimension);
+			SlowFrameLog.onSkipFrame();
 			pipeline = pipelineFactory.apply(currentDimension);
 			pipelinesPerDimension.put(currentDimension, pipeline);
 			if (IrisShaderProviderHolder.getProvider() instanceof IrisCeleritasShaderProvider terrain) {
@@ -84,6 +86,7 @@ public class PipelineManager {
 	 * @see <a href="https://github.com/IrisShaders/Iris/issues/1330">this GitHub issue</a>
 	 */
 	public void destroyPipeline() {
+		SlowFrameLog.recordDraws(false);
 		Tracy.sectionLeave(shaderSection);
 		shaderSection = 0L;
 		pipelinesPerDimension.forEach((dimensionName, pipeline) -> {

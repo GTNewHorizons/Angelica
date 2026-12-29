@@ -3,6 +3,7 @@ package net.coderbot.iris.texture.pbr;
 import com.gtnewhorizons.angelica.glsm.GLSMQueries;
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
 import com.gtnewhorizons.angelica.client.rendering.TextureTracker;
+import com.gtnewhorizons.angelica.glsm.profiling.SlowFrameLog;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import net.coderbot.iris.Iris;
@@ -90,12 +91,14 @@ public class PBRTextureManager {
 			if (loader != null) {
 				int previousTextureBinding = GLSMQueries.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
 				consumer.clear();
+				final Object loading = SlowFrameLog.onTextureBegin("PBR maps");
 				try {
 					loader.load(texture, Minecraft.getMinecraft().getResourceManager(), consumer);
 					return consumer.toHolder();
 				} catch (Exception e) {
 					Iris.logger.error("Failed to load PBR textures for texture " + id, e);
 				} finally {
+					SlowFrameLog.onTextureEnd(loading);
 					GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, previousTextureBinding);
 				}
 			}

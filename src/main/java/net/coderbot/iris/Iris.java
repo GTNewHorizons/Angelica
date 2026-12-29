@@ -10,12 +10,14 @@ import com.gtnewhorizons.angelica.glsm.GLSMTextureLifetime;
 import com.gtnewhorizons.angelica.glsm.GLStateManager;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMHooks;
+import com.gtnewhorizons.angelica.glsm.profiling.SlowFrameLog;
 import com.gtnewhorizons.angelica.glsm.shader.GlslVulkanPreprocess;
 import com.gtnewhorizons.angelica.glsm.shader.ProgramBinaryCache;
 import com.gtnewhorizons.angelica.glsm.shader.SpirvCompiler;
 import com.gtnewhorizons.angelica.glsm.threading.AngelicaWorkers;
 import com.gtnewhorizons.angelica.iris.ImmediateExtendedAttribs;
 import com.gtnewhorizons.angelica.iris.IrisGLSMBridge;
+import com.gtnewhorizons.angelica.profiling.SlowDraws;
 import com.gtnewhorizons.angelica.proxy.ClientProxy;
 import com.gtnewhorizons.angelica.rendering.StateAwareTessellator;
 import com.gtnewhorizons.angelica.rendering.celeritas.TerrainVertexFormats;
@@ -33,6 +35,7 @@ import net.coderbot.iris.celeritas.IrisCeleritasShaderProvider;
 import net.coderbot.iris.compat.dh.DHCompat;
 import net.coderbot.iris.config.IrisConfig;
 import net.coderbot.iris.gbuffer_overrides.matching.InputAvailability;
+import net.coderbot.iris.gl.program.ProgramRequests;
 import net.coderbot.iris.gl.program.RetainedPrograms;
 import net.coderbot.iris.gl.shader.StandardMacros;
 import net.coderbot.iris.gui.ShaderLoadFailure;
@@ -320,7 +323,9 @@ public class Iris {
             compileEveryShaderFolder();
             everyFolderCompiledDuringSplash = true;
             awaitProgramSetWarmup();
-            compileShaderFolder(currentPack.getProgramSet("Overworld"));
+            ProgramRequests.resetCounts();
+            compileShaderFolder(currentPack.getProgramSet("Overworld"), SlowFrameLog.isActive());
+            ProgramRequests.logCounts();
             logger.info("Compiled shaderpack '{}' during the loading screen: {} ms", currentPackName, String.format("%.1f", (System.nanoTime() - startTime) / 1_000_000.0));
         } catch (Exception | LinkageError e) {
             logger.warn("Failed to compile shaders during the loading screen, trying again once it has closed", e);
@@ -393,6 +398,7 @@ public class Iris {
     }
 
     public static void loadShaderpack() {
+        SlowFrameLog.onSkipFrame();
         ShaderLoadFailure.clear();
         if (irisConfig == null) {
             if (!initialized) {
@@ -952,7 +958,7 @@ public class Iris {
                 }
                 i++;
                 try {
-                    compileShaderFolder(entry.getValue());
+                    compileShaderFolder(entry.getValue(), false);
                 } catch (Exception e) {
                     everyFolderCompiled = false;
                     logger.error("Failed to compile shader folder '{}' for saving", folder, e);
@@ -965,7 +971,7 @@ public class Iris {
         }
     }
 
-    private static void compileShaderFolder(ProgramSet programs) {
+    private static void compileShaderFolder(ProgramSet programs, boolean drawKnownStates) {
         GLSMTextureLifetime.captureDeletes();
         try {
             shaderPackLoadId++;
@@ -973,9 +979,11 @@ public class Iris {
             PerFrameUniformBlockHarvester.harvest(programs);
             final DeferredWorldRenderingPipeline pipeline = new DeferredWorldRenderingPipeline(programs);
             try {
+                List<SlowDraws.EarlyDraw> terrainDraws = List.of();
                 if (IrisShaderProviderHolder.getProvider() instanceof IrisCeleritasShaderProvider terrain) {
-                    terrain.compileTerrainPrograms(pipeline.getCeleritasTerrainPipeline());
+                    terrainDraws = terrain.compileTerrainPrograms(pipeline.getCeleritasTerrainPipeline());
                 }
+                if (drawKnownStates) SlowDraws.drawAtLoad(pipeline, terrainDraws);
             } finally {
                 getPipelineManager().discardPipeline(pipeline);
             }
@@ -1078,6 +1086,7 @@ public class Iris {
      * Supports dimension.properties mappings with wildcard fallback.
      */
     private static WorldRenderingPipeline createPipeline(String dimensionName) {
+        SlowFrameLog.recordDraws(false);
         awaitProgramSetWarmup();
         if (terrainFailure != null) return pipelineFailed(terrainFailure);
         if (currentPack == null) {
@@ -1092,12 +1101,18 @@ public class Iris {
             ShaderTransformExecutor.prepare();
             PerFrameUniformBlockHarvester.harvest(programs);
             long startTime = System.nanoTime();
-            final WorldRenderingPipeline pipeline = new DeferredWorldRenderingPipeline(programs);
+            ProgramRequests.resetCounts();
+            final DeferredWorldRenderingPipeline pipeline = new DeferredWorldRenderingPipeline(programs);
             long endTime = System.nanoTime();
             logger.info("[Load #{}] Total shaderpack load time for '{}' in dimension '{}': {} ms", shaderPackLoadId, currentPackName, dimensionName, String.format("%.1f", (endTime - startTime) / 1_000_000.0));
+            ProgramRequests.logCounts();
             if (fallback) {
                 fallback = false;
                 ShaderLoadFailure.resolved();
+            }
+            if (SlowFrameLog.isActive()) {
+                SlowDraws.drawAtLoad(pipeline, List.of());
+                SlowFrameLog.recordDraws(true);
             }
             return pipeline;
         } catch (Exception e) {

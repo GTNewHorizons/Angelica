@@ -8,6 +8,7 @@ import com.gtnewhorizons.angelica.glsm.dsa.DSACore;
 import com.gtnewhorizons.angelica.glsm.dsa.DSAEXT;
 import com.gtnewhorizons.angelica.glsm.dsa.DSAUnsupported;
 import com.gtnewhorizons.angelica.glsm.ffp.ShaderManager;
+import com.gtnewhorizons.angelica.glsm.profiling.SlowFrameLog;
 import com.gtnewhorizons.angelica.glsm.texture.TextureInfoCache;
 import com.gtnewhorizons.angelica.glsm.texture.TextureTargets;
 import org.taumc.celeritas.lwjgl.LWJGLServiceProvider;
@@ -67,6 +68,7 @@ public class RenderSystem {
     private static volatile int glesVersion;
     private static volatile boolean glesDetected;
     private static boolean clipDistanceEmulated;
+    private static boolean requiresEarlyDraws;
 
     private static volatile boolean isLTW;
     private static volatile boolean ltwDetected;
@@ -181,6 +183,9 @@ public class RenderSystem {
 
         supportsProgramBinary = RENDER_BACKEND.supportsProgramBinary();
         GLStateManager.LOGGER.info("Program Binary: {}", supportsProgramBinary);
+
+        final String vendor = RENDER_BACKEND.getString(GL11.GL_VENDOR);
+        requiresEarlyDraws = RENDER_BACKEND.isOpenGL() && vendor != null && vendor.startsWith("ATI Technologies");
 
         maxGlslVersion = parseGlslVersion(RENDER_BACKEND.getString(GL20.GL_SHADING_LANGUAGE_VERSION));
         supportsGpuShader4 = GLStateManager.capabilities.GL_EXT_gpu_shader4;
@@ -465,6 +470,11 @@ public class RenderSystem {
 
     public static void clearShaderPrewarmCache() { RENDER_BACKEND.clearShaderPrewarmCache(); }
 
+    /** AMD's own OpenGL driver compiles a program again at its first draw with each vertex layout, blend, color mask and set of target formats. Mesa calls itself "AMD" and does not. */
+    public static boolean requiresEarlyDraws() {
+        return requiresEarlyDraws;
+    }
+
     public static boolean isClipDistanceEmulated() {
         return clipDistanceEmulated;
     }
@@ -551,6 +561,7 @@ public class RenderSystem {
 
     public static void dispatchCompute(int workX, int workY, int workZ) {
         GLStateManager.rejectExitCapture();
+        SlowFrameLog.onDispatch();
         RENDER_BACKEND.dispatchCompute(workX, workY, workZ);
     }
 
@@ -560,6 +571,7 @@ public class RenderSystem {
 
     public static void dispatchComputeIndirect(long offset) {
         GLStateManager.rejectExitCapture();
+        SlowFrameLog.onDispatch();
         RENDER_BACKEND.dispatchComputeIndirect(offset);
     }
 

@@ -9,8 +9,10 @@ import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
 import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
+import com.gtnewhorizons.angelica.profiling.SlowDraws.EarlyDraw;
 import it.unimi.dsi.fastutil.ints.IntList;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
+import lombok.Getter;
 import net.coderbot.iris.features.FeatureFlags;
 import net.coderbot.iris.gl.buffer.ShaderStorageBufferHolder;
 import net.coderbot.iris.gl.framebuffer.GlFramebuffer;
@@ -52,6 +54,8 @@ import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL42;
 import org.lwjgl.opengl.GL43;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -79,6 +83,7 @@ public class FinalPassRenderer {
 	@Nullable private final Object2ObjectMap<String, TextureAccess> irisCustomTextures;
 	@Nullable private final WorldRenderingPipeline pipeline;
 	private int samplerUsage;
+	@Getter private final List<EarlyDraw> earlyDraws = new ArrayList<>();
 
 	public int getSamplerUsage() {
 		return samplerUsage;
@@ -106,12 +111,12 @@ public class FinalPassRenderer {
 		this.customImages = context.customImages();
 		this.irisCustomTextures = context.irisCustomTextures();
 		this.pipeline = context.pipeline();
+		final Map<PatchShaderType, String> stages = pack.getCompositeFinal().filter(ProgramSource::isValid).map(source -> getTransformed(source, precomputedTransformFuture)).orElse(null);
 		this.finalPass = pack.getCompositeFinal().filter(ProgramSource::isValid).map(source -> {
 			final Pass pass = new Pass();
 			final ProgramDirectives directives = source.getDirectives();
 
-			final Map<PatchShaderType, String> transformed = getTransformed(source, precomputedTransformFuture);
-			pass.program = createProgramFromTransformed(source, transformed, flippedBuffers, flippedAtLeastOnce, context.shadowTargetsSupplier());
+			pass.program = createProgramFromTransformed(source, stages, flippedBuffers, flippedAtLeastOnce, context.shadowTargetsSupplier());
 			pass.computes = createComputes(pack.getFinalCompute(), flippedBuffers, flippedAtLeastOnce, context.shadowTargetsSupplier());
 			pass.stageReadsFromAlt = flippedBuffers;
 			pass.mipmappedBuffers = directives.getMipmappedBuffers();
@@ -135,6 +140,7 @@ public class FinalPassRenderer {
         this.lastColorTextureId = main.framebufferTexture;
 		this.lastColorTextureVersion = ((IRenderTargetExt)main).iris$getColorBufferVersion();
 		this.colorHolder.addColorAttachment(0, lastColorTextureId);
+		if (finalPass != null) FullScreenQuadRenderer.addEarlyDraw(earlyDraws, finalPass.program, stages, colorHolder, null);
 
 		final ImmutableList.Builder<SwapPass> swapPasses = ImmutableList.builder();
 		final boolean parityFlip = renderTargets.getParityState() != null && renderTargets.getParityState().isEnabled();

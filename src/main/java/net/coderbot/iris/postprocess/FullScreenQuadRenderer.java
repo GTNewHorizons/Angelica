@@ -2,6 +2,10 @@ package net.coderbot.iris.postprocess;
 
 
 import com.gtnewhorizon.gtnhlib.client.renderer.vertex.DefaultVertexFormat;
+import com.gtnewhorizons.angelica.glsm.DrawShape;
+import com.gtnewhorizons.angelica.glsm.DrawState;
+import com.gtnewhorizons.angelica.glsm.DrawState.Attribute;
+import com.gtnewhorizons.angelica.glsm.DrawState.Blend;
 import com.gtnewhorizons.angelica.glsm.GLSMBuffers;
 import com.gtnewhorizons.angelica.glsm.GLSMCurrentAttribs;
 import com.gtnewhorizons.angelica.glsm.GLSMDepthStencilAlpha;
@@ -11,18 +15,30 @@ import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
 import com.gtnewhorizons.angelica.glsm.GLSMQueries;
 import com.gtnewhorizons.angelica.glsm.GLSMVertexInput;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
+import com.gtnewhorizons.angelica.glsm.profiling.SlowFrameLog;
+import com.gtnewhorizons.angelica.profiling.SlowDraws;
+import com.gtnewhorizons.angelica.profiling.SlowDraws.EarlyDraw;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import net.coderbot.iris.gl.blending.BlendModeOverride;
+import net.coderbot.iris.gl.framebuffer.GlFramebuffer;
+import net.coderbot.iris.gl.program.Program;
+import net.coderbot.iris.pipeline.transform.PatchShaderType;
+import org.jetbrains.annotations.Nullable;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL20;
 
 import java.nio.FloatBuffer;
+import java.util.List;
+import java.util.Map;
 
 /**
  * Renders a full-screen textured quad to the screen. Used in composite / deferred rendering.
  */
 public class FullScreenQuadRenderer {
+	private static final List<Attribute> QUAD = List.of(new Attribute(0, 3, GL11.GL_FLOAT, false, false, 0, 20, 0, 0), new Attribute(2, 2, GL11.GL_FLOAT, false, false, 0, 20, 0, 12));
+
 	private int vao;
 
 	public static final FullScreenQuadRenderer INSTANCE = new FullScreenQuadRenderer();
@@ -71,6 +87,13 @@ public class FullScreenQuadRenderer {
 
 	public void renderQuad() {
         GLSMDraws.glDrawArrays(GL11.GL_TRIANGLE_STRIP, 0, 4);
+	}
+
+	public static void addEarlyDraw(List<EarlyDraw> draws, Program program, Map<PatchShaderType, String> stages, GlFramebuffer framebuffer, @Nullable BlendModeOverride blendModeOverride) {
+		if (!RenderSystem.requiresEarlyDraws() || SlowDraws.storesOutsideImages(stages)) return;
+		final Blend blend = blendModeOverride == null ? null : Blend.of(blendModeOverride.getBlendMode());
+		final DrawState state = new DrawShape(SlowFrameLog.describeProgram(program.getProgramId(), false), GL11.GL_TRIANGLE_STRIP, blend, DrawState.ALL_CHANNELS, QUAD).on(framebuffer.colorFormats(), framebuffer.depthFormat());
+		if (state != null) draws.add(SlowDraws.earlyDraw(state, program));
 	}
 
 	public static void end() {

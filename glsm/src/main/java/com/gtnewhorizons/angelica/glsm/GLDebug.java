@@ -8,13 +8,17 @@ package com.gtnewhorizons.angelica.glsm;
 import com.gtnewhorizons.angelica.glsm.backend.BackendManager;
 import com.gtnewhorizons.angelica.glsm.backend.GLDebugMessageListener;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMInitConfig;
+import com.gtnewhorizons.angelica.glsm.profiling.SlowFrameLog;
 import org.lwjgl.opengl.EXTBlendColor;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.GL32;
+import org.lwjgl.opengl.GL40;
 import org.lwjgl.opengl.GL43;
+import org.lwjgl.opengl.KHRDebug;
 
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
@@ -202,6 +206,24 @@ public final class GLDebug {
             case EXTBlendColor.GL_ONE_MINUS_CONSTANT_ALPHA_EXT -> "ONE_MINUS_CONSTANT_ALPHA";
             case GL11.GL_SRC_ALPHA_SATURATE -> "SRC_ALPHA_SATURATE";
             default -> String.format("0x%X", factor);
+        };
+    }
+
+    public static String getPrimitiveModeName(int mode) {
+        return switch (mode) {
+            case GL11.GL_POINTS -> "POINTS";
+            case GL11.GL_LINES -> "LINES";
+            case GL11.GL_LINE_LOOP -> "LINE_LOOP";
+            case GL11.GL_LINE_STRIP -> "LINE_STRIP";
+            case GL11.GL_TRIANGLES -> "TRIANGLES";
+            case GL11.GL_TRIANGLE_STRIP -> "TRIANGLE_STRIP";
+            case GL11.GL_TRIANGLE_FAN -> "TRIANGLE_FAN";
+            case GL32.GL_LINES_ADJACENCY -> "LINES_ADJACENCY";
+            case GL32.GL_LINE_STRIP_ADJACENCY -> "LINE_STRIP_ADJACENCY";
+            case GL32.GL_TRIANGLES_ADJACENCY -> "TRIANGLES_ADJACENCY";
+            case GL32.GL_TRIANGLE_STRIP_ADJACENCY -> "TRIANGLE_STRIP_ADJACENCY";
+            case GL40.GL_PATCHES -> "PATCHES";
+            default -> String.format("0x%X", mode);
         };
     }
 
@@ -567,6 +589,7 @@ public final class GLDebug {
     }
 
     public static void nameObject(int id, int object, String name) {
+        if (id == KHRDebug.GL_PROGRAM) SlowFrameLog.nameProgram(object, name);
         if (debugState != null && Thread.currentThread() == GLStateManager.getMainThread()) {
             debugState.nameObject(id, object, name);
         }

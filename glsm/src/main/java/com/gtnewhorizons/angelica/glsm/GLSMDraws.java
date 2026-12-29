@@ -7,6 +7,7 @@ import com.gtnewhorizons.angelica.glsm.backend.GLDebugMessageListener;
 import com.gtnewhorizons.angelica.glsm.ffp.FfpExtendedAttribs;
 import com.gtnewhorizons.angelica.glsm.ffp.VAOManager;
 import com.gtnewhorizons.angelica.glsm.hooks.BatchStateGuard;
+import com.gtnewhorizons.angelica.glsm.profiling.SlowFrameLog;
 import com.gtnewhorizons.angelica.glsm.recording.CommandRecorder;
 import com.gtnewhorizons.angelica.glsm.recording.CompiledDisplayList;
 import com.gtnewhorizons.angelica.glsm.recording.ImmediateModeRecorder;
@@ -349,6 +350,7 @@ public final class GLSMDraws {
             try {
                 preDraw(glCtx, mode);
                 if (drawsConvertedElements(glCtx, ConvertedDraws.DrawKind.PLAIN, mode, indices_count, type, indices_buffer_offset, 0, 1)) return;
+                SlowFrameLog.onDraw(glCtx, mode);
                 RENDER_BACKEND.drawElements(mode, indices_count, type, indices_buffer_offset);
             } finally {
                 if (ffpExt) FfpExtendedAttribs.unbind();
@@ -367,6 +369,7 @@ public final class GLSMDraws {
             ConvertedDraws.drawElementsIndirect(glCtx, mode, type, indirect, drawcount, stride);
             return;
         }
+        SlowFrameLog.onDraw(glCtx, mode);
         RENDER_BACKEND.multiDrawElementsIndirect(mode, type, indirect, drawcount, stride);
     }
 
@@ -382,6 +385,7 @@ public final class GLSMDraws {
             ConvertedDraws.multiDrawElementsBaseVertex(glCtx, mode, pCount, type, pIndices, drawcount, pBaseVertex);
             return;
         }
+        SlowFrameLog.onDraw(glCtx, mode);
         RENDER_BACKEND.multiDrawElementsBaseVertex(mode, pCount, type, pIndices, drawcount, pBaseVertex);
     }
 
@@ -389,7 +393,9 @@ public final class GLSMDraws {
         if (DepthEcho.skipsCall()) return;
         rejectExitCapture();
         drawCalls++;
-        if (drawsConvertedElements(ctx(), ConvertedDraws.DrawKind.BASE_VERTEX, mode, count, type, indices, basevertex, 1)) return;
+        final GLContextState glCtx = ctx();
+        if (drawsConvertedElements(glCtx, ConvertedDraws.DrawKind.BASE_VERTEX, mode, count, type, indices, basevertex, 1)) return;
+        SlowFrameLog.onDraw(glCtx, mode);
         RENDER_BACKEND.drawElementsBaseVertex(mode, count, type, indices, basevertex);
     }
 
@@ -403,6 +409,7 @@ public final class GLSMDraws {
             warnIfInstancedWideLines(mode);
             preDraw(glCtx, mode);
             if (drawsConvertedElements(glCtx, ConvertedDraws.DrawKind.INSTANCED, mode, count, type, indices, 0, primcount)) return;
+            SlowFrameLog.onDraw(glCtx, mode);
             RENDER_BACKEND.drawElementsInstanced(mode, count, type, indices, primcount);
         } finally {
             if (locked) releaseDrawLock();
@@ -421,6 +428,7 @@ public final class GLSMDraws {
             if (ConvertedDraws.convertsMode(glCtx, mode)) {
                 if (!ConvertedDraws.rejectsNegative(count)) ConvertedDraws.drawArrays(glCtx, mode, first, count, primcount, 0, true);
             } else {
+                SlowFrameLog.onDraw(glCtx, mode);
                 RENDER_BACKEND.drawArraysInstanced(mode, first, count, primcount);
             }
         } finally {
@@ -440,6 +448,7 @@ public final class GLSMDraws {
             }
             preDraw(glCtx, mode);
             if (drawsConvertedElements(glCtx, ConvertedDraws.DrawKind.PLAIN, mode, count, type, indices, 0, 1)) return;
+            SlowFrameLog.onDraw(glCtx, mode);
             RENDER_BACKEND.drawRangeElements(mode, start, end, count, type, indices);
         } finally {
             if (locked) releaseDrawLock();
@@ -449,7 +458,9 @@ public final class GLSMDraws {
     public static void glDrawRangeElementsBaseVertex(int mode, int start, int end, int count, int type, long indices, int baseVertex) {
         if (DepthEcho.skipsCall()) return;
         rejectExitCapture();
-        if (drawsConvertedElements(ctx(), ConvertedDraws.DrawKind.BASE_VERTEX, mode, count, type, indices, baseVertex, 1)) return;
+        final GLContextState glCtx = ctx();
+        if (drawsConvertedElements(glCtx, ConvertedDraws.DrawKind.BASE_VERTEX, mode, count, type, indices, baseVertex, 1)) return;
+        SlowFrameLog.onDraw(glCtx, mode);
         RENDER_BACKEND.drawRangeElementsBaseVertex(mode, start, end, count, type, indices, baseVertex);
     }
 
@@ -477,6 +488,7 @@ public final class GLSMDraws {
                 }
                 return;
             }
+            SlowFrameLog.onDraw(glCtx, mode);
             RENDER_BACKEND.multiDrawArrays(mode, firsts, counts);
         } finally {
             if (locked) releaseDrawLock();
@@ -664,6 +676,7 @@ public final class GLSMDraws {
                 if (ConvertedDraws.convertsMode(glCtx, mode)) {
                     if (!ConvertedDraws.rejectsNegative(count)) ConvertedDraws.drawArrays(glCtx, mode, first, count, 1, 0, false);
                 } else {
+                    SlowFrameLog.onDraw(glCtx, mode);
                     RENDER_BACKEND.drawArrays(mode, first, count);
                 }
             } finally {
@@ -817,6 +830,7 @@ public final class GLSMDraws {
             ConvertedDraws.drawArraysIndirect(glCtx, mode, indirect, ConvertedDraws.readDrawCount(glCtx, drawcount, maxdrawcount), stride);
             return;
         }
+        SlowFrameLog.onDraw(glCtx, mode);
         RENDER_BACKEND.multiDrawArraysIndirectCount(mode, indirect, drawcount, maxdrawcount, stride);
     }
 
@@ -828,6 +842,7 @@ public final class GLSMDraws {
             ConvertedDraws.drawElementsIndirect(glCtx, mode, type, indirect, ConvertedDraws.readDrawCount(glCtx, drawcount, maxdrawcount), stride);
             return;
         }
+        SlowFrameLog.onDraw(glCtx, mode);
         RENDER_BACKEND.multiDrawElementsIndirectCount(mode, type, indirect, drawcount, maxdrawcount, stride);
     }
 

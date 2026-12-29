@@ -28,6 +28,9 @@ public final class ProgramRequests {
 
 	private static final Map<RetainedPrograms.Sources, ArrayDeque<Request>> pending = new HashMap<>();
 	private static final IntArrayList batch = new IntArrayList();
+	private static int compiled;
+	private static int loaded;
+	private static int kept;
 
 	private record Request(int program, @Nullable ProgramBinaryCache.Key cacheKey, GlShader[] shaders) {
 		void discard() {
@@ -102,20 +105,35 @@ public final class ProgramRequests {
 		if (unused > 0) LOGGER.warn("{} programs were compiled ahead but never used", unused);
 	}
 
+	public static void resetCounts() {
+		compiled = loaded = kept = 0;
+	}
+
+	public static void logCounts() {
+		LOGGER.info("Pack programs: {} compiled, {} loaded from disk, {} kept from the last pipeline; saving compiled programs is {}", compiled, loaded, kept, ProgramBinaryCache.isEnabled() ? "on" : "off");
+	}
+
 	private static Request start(String name, RetainedPrograms.Sources sources) {
 		final int retained = RetainedPrograms.take(sources, () -> cacheKey(sources));
-		if (retained != 0) return new Request(retained, null, ALREADY_LINKED);
+		if (retained != 0) {
+			kept++;
+			return new Request(retained, null, ALREADY_LINKED);
+		}
 
 		StartupShaderProgress.program(name);
 		final ProgramBinaryCache.Key cacheKey = cacheKey(sources);
 		if (cacheKey != null) {
 			final int saved = ProgramCreator.load(name, cacheKey);
-			if (saved != 0) return new Request(saved, null, ALREADY_LINKED);
+			if (saved != 0) {
+				loaded++;
+				return new Request(saved, null, ALREADY_LINKED);
+			}
 		}
 
 		final GlShader[] shaders = sources.compute() != null
 			? new GlShader[] { new GlShader(ShaderType.COMPUTE, name + ".csh", sources.compute()) }
 			: ProgramCreator.compile(name, sources.vertex(), sources.geometry(), sources.tessControl(), sources.tessEval(), sources.fragment());
+		compiled++;
 		return new Request(ProgramCreator.request(shaders), cacheKey, shaders);
 	}
 

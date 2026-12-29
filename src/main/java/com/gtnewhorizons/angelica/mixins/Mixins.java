@@ -339,6 +339,12 @@ public enum Mixins implements IMixins {
             "angelica.debug.MixinSplashProgress"
         )
     ),
+    ANGELICA_SLOW_FRAME_LOG(new MixinBuilder("Name the texture being loaded in the slow frame log")
+        .setPhase(Phase.EARLY)
+        .setApplyIf(() -> AngelicaConfig.logSlowFrames)
+        .addClientMixins("angelica.textures.MixinTextureManager_SlowFrame")
+    ),
+
     ANGELICA_DEBUG_MARKERS(new MixinBuilder("RenderDoc/RGP debug groups + object labels")
         .setPhase(Phase.EARLY)
         .setApplyIf(() -> SystemProperties.LWJGL_DEBUG || CaptureGate.enabledAtStartup())

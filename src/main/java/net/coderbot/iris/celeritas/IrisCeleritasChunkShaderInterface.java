@@ -4,6 +4,7 @@ import com.gtnewhorizons.angelica.glsm.GLSMRasterizer;
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
 import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
 import com.gtnewhorizons.angelica.mixins.interfaces.EntityRendererAccessor;
+import lombok.Getter;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.gl.blending.BlendModeOverride;
 import net.coderbot.iris.gl.blending.BufferBlendOverride;
@@ -60,6 +61,7 @@ public class IrisCeleritasChunkShaderInterface implements ChunkShaderInterface {
 
     // Iris program state
     private final ProgramUniforms irisProgramUniforms;
+    @Getter
     private final ProgramSamplers irisProgramSamplers;
     private final ProgramImages irisProgramImages;
     private final CustomUniforms customUniforms;

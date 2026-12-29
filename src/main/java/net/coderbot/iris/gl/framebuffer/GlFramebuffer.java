@@ -21,6 +21,8 @@ public class GlFramebuffer extends GlResource {
 	private final int maxDrawBuffers;
 	private final int maxColorAttachments;
 	private boolean hasDepthAttachment;
+	private int depthTexture;
+	private int[] drawBuffers = { 0 };
 
 	public GlFramebuffer() {
 		super(RenderSystem.createFramebuffer());
@@ -44,6 +46,7 @@ public class GlFramebuffer extends GlResource {
 		}
 
 		this.hasDepthAttachment = true;
+		this.depthTexture = texture;
 	}
 
 	public void addDepthAttachmentBypass(int texture) {
@@ -53,6 +56,7 @@ public class GlFramebuffer extends GlResource {
 		// reject the FBO as UNSUPPORTED when the depth attachment no longer matches the stencil.
 		RenderSystem.framebufferTexture2D(fb, GL30.GL_FRAMEBUFFER, GL30.GL_STENCIL_ATTACHMENT, GL11.GL_TEXTURE_2D, 0, 0);
 		this.hasDepthAttachment = true;
+		this.depthTexture = texture;
 	}
 
 	public void addColorAttachment(int index, int texture) {
@@ -68,6 +72,7 @@ public class GlFramebuffer extends GlResource {
             buffer.put(GL11.GL_NONE);
             RenderSystem.drawBuffers(getGlId(), buffer);
         }
+		drawBuffers = new int[0];
 	}
 
 	public void drawBuffers(int[] buffers) {
@@ -86,6 +91,7 @@ public class GlFramebuffer extends GlResource {
             }
             RenderSystem.drawBuffers(getGlId(), glBuffers);
         }
+		drawBuffers = buffers.clone();
 	}
 
 	public void readBuffer(int buffer) {
@@ -94,6 +100,19 @@ public class GlFramebuffer extends GlResource {
 
 	public int getColorAttachment(int index) {
 		return attachments.get(index);
+	}
+
+	/** The internal format of the texture behind each draw buffer. */
+	public int[] colorFormats() {
+		final int[] formats = new int[drawBuffers.length];
+		for (int i = 0; i < formats.length; i++) {
+			formats[i] = TextureInfoCache.INSTANCE.getInfo(attachments.get(drawBuffers[i])).getInternalFormat();
+		}
+		return formats;
+	}
+
+	public int depthFormat() {
+		return depthTexture == 0 ? 0 : TextureInfoCache.INSTANCE.getInfo(depthTexture).getInternalFormat();
 	}
 
 	public boolean hasDepthAttachment() {

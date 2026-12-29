@@ -2,6 +2,7 @@ package com.gtnewhorizons.angelica.glsm;
 
 import com.gtnewhorizons.angelica.glsm.backend.convert.PrimitiveConverter;
 import com.gtnewhorizons.angelica.glsm.backend.convert.PrimitiveSupport;
+import com.gtnewhorizons.angelica.glsm.profiling.SlowFrameLog;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL31;
@@ -261,7 +262,10 @@ final class ConvertedDraws {
             switch (planElements(glCtx, mode, type, indices)) {
                 case CONVERT -> drawElements(glCtx, DrawKind.BASE_VERTEX, mode, count, type, indices, baseVertex, 1, 0);
                 case CLIENT -> drawClientElements(glCtx, DrawKind.BASE_VERTEX, mode, count, type, indices, baseVertex, 1, 0);
-                case FORWARD -> RENDER_BACKEND.drawElementsBaseVertex(mode, count, type, indices, baseVertex);
+                case FORWARD -> {
+                    SlowFrameLog.onDraw(glCtx, mode);
+                    RENDER_BACKEND.drawElementsBaseVertex(mode, count, type, indices, baseVertex);
+                }
                 case SKIP -> {}
             }
         }
@@ -288,7 +292,7 @@ final class ConvertedDraws {
         if (!ProvokingVertexEmulation.twin(glCtx, glCtx.vaos.boundEBO, type, ProvokingVertexEmulation.phase(offset / indexSize) + 1)) return false;
         final int prev = swapElementBuffer(glCtx, twin.buffer);
         try {
-            issue(kind, mode, count, type, twinOffset(offset, indexSize, twin.stride), baseVertex, primcount, baseInstance);
+            issue(glCtx, kind, mode, count, type, twinOffset(offset, indexSize, twin.stride), baseVertex, primcount, baseInstance);
         } finally {
             restoreElementBuffer(glCtx, prev);
         }
@@ -315,6 +319,7 @@ final class ConvertedDraws {
         }
         final int prev = swapElementBuffer(glCtx, twin.buffer);
         try {
+            SlowFrameLog.onDraw(glCtx, mode);
             RENDER_BACKEND.multiDrawElementsBaseVertex(mode, pCount, type, offsets, drawcount, pBaseVertex);
         } finally {
             restoreElementBuffer(glCtx, prev);
@@ -352,6 +357,7 @@ final class ConvertedDraws {
         final int prev = swapElementBuffer(glCtx, twin.buffer);
         GLSMBuffers.bindBufferInternal(glCtx, GL40.GL_DRAW_INDIRECT_BUFFER, twin.commandBuffer);
         try {
+            SlowFrameLog.onDraw(glCtx, mode);
             RENDER_BACKEND.multiDrawElementsIndirect(mode, type, indirect, drawcount, stride);
         } finally {
             GLSMBuffers.bindBufferInternal(glCtx, GL40.GL_DRAW_INDIRECT_BUFFER, commands);
@@ -409,7 +415,7 @@ final class ConvertedDraws {
         final int prev = swapElementBuffer(glCtx, s.patternEbos[slot]);
         try {
             if (vertices > s.patternVertices[slot]) growPattern(s, slot, mode, glCtx.provokingIn, glCtx.provokingOut, vertices);
-            issue(kind, outMode, count, PATTERN_TYPE, offset, baseVertex, primcount, baseInstance);
+            issue(glCtx, kind, outMode, count, PATTERN_TYPE, offset, baseVertex, primcount, baseInstance);
         } finally {
             restoreElementBuffer(glCtx, prev);
         }
@@ -435,13 +441,14 @@ final class ConvertedDraws {
         try {
             s.dst.limit(count * GLTypes.sizeBytes(type));
             RENDER_BACKEND.bufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, s.dst, GL15.GL_STREAM_DRAW);
-            issue(kind, mode, count, type, 0L, baseVertex, primcount, baseInstance);
+            issue(glCtx, kind, mode, count, type, 0L, baseVertex, primcount, baseInstance);
         } finally {
             restoreElementBuffer(glCtx, prev);
         }
     }
 
-    private static void issue(DrawKind kind, int mode, int count, int type, long offset, int baseVertex, int primcount, int baseInstance) {
+    private static void issue(GLContextState glCtx, DrawKind kind, int mode, int count, int type, long offset, int baseVertex, int primcount, int baseInstance) {
+        SlowFrameLog.onDraw(glCtx, mode);
         switch (kind) {
             case PLAIN -> RENDER_BACKEND.drawElements(mode, count, type, offset);
             case BASE_VERTEX -> RENDER_BACKEND.drawElementsBaseVertex(mode, count, type, offset, baseVertex);

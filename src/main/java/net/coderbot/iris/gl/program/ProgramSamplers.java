@@ -2,6 +2,7 @@ package net.coderbot.iris.gl.program;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
+import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
@@ -42,13 +43,7 @@ public class ProgramSamplers {
 
 		int activeTexture = GLSMTextures.getActiveTextureUnit();
 		try {
-			if (initializer != null) {
-				for (GlUniform1iCall call : initializer) {
-					RenderSystem.uniform1i(call.getLocation(), call.getValue());
-				}
-
-				initializer = null;
-			}
+			assignUnits();
 
 			for (int i = 0, n = samplerBindings.size(); i < n; i++) {
 				samplerBindings.get(i).update();
@@ -58,6 +53,27 @@ public class ProgramSamplers {
 			throw e;
 		} finally {
 			GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0 + activeTexture);
+		}
+	}
+
+	/** GL refuses a draw while samplers of different types share a unit, and all of them read unit 0 until this or {@link #update()} ran. */
+	public void assignUnits(int program) {
+		final int previous = GLSMPrograms.getActiveProgram();
+		Program.bindManaged(program);
+		try {
+			assignUnits();
+		} finally {
+			Program.bindManaged(previous);
+		}
+	}
+
+	private void assignUnits() {
+		if (initializer != null) {
+			for (GlUniform1iCall call : initializer) {
+				RenderSystem.uniform1i(call.getLocation(), call.getValue());
+			}
+
+			initializer = null;
 		}
 	}
 

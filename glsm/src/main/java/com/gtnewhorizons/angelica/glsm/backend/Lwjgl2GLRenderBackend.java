@@ -1605,6 +1605,19 @@ public final class Lwjgl2GLRenderBackend extends RenderBackend {
     }
 
     @Override
+    public long freeDedicatedVideoMemoryBytes() {
+        if (caps != null && caps.GL_ATI_meminfo) {
+            final IntBuffer free = getIntArrayBuffer(16);
+            GL11.glGetInteger(ATIMeminfo.GL_TEXTURE_FREE_MEMORY_ATI, free);
+            return free.get(0) * 1024L;
+        }
+        if (caps != null && caps.GL_NVX_gpu_memory_info) {
+            return GL11.glGetInteger(NVXGpuMemoryInfo.GL_GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX) * 1024L;
+        }
+        return super.freeDedicatedVideoMemoryBytes();
+    }
+
+    @Override
     public float getFloat(int pname) {
         return GL11.glGetFloat(pname);
     }

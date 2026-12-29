@@ -123,6 +123,7 @@ public final class GLSMTextureLifetime {
 
     /** Only this thread's deletes: the splash thread may still draw with textures others deleted. */
     public static void captureDeletes() {
+        capturedDeletes.clear();
         capturingThread = Thread.currentThread();
     }
 
@@ -391,7 +392,7 @@ public final class GLSMTextureLifetime {
         }
     }
 
-    private static final int DEPTH_SLOT = 16;
+    static final int DEPTH_SLOT = 16;
     private static final int STENCIL_SLOT = 17;
     private static final int FRAMEBUFFER_SLOTS = 18;
 

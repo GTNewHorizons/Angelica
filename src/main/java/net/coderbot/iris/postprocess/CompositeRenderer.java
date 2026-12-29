@@ -11,6 +11,7 @@ import com.gtnewhorizons.angelica.glsm.GLSMRasterizer;
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
 import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
+import com.gtnewhorizons.angelica.profiling.SlowDraws.EarlyDraw;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
 import lombok.Getter;
 import net.coderbot.iris.Iris;
@@ -60,6 +61,8 @@ import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL42;
 import org.lwjgl.opengl.GL43;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -83,6 +86,7 @@ public class CompositeRenderer {
 	private final TextureStage textureStage;
 	@Getter private final ImmutableSet<Integer> flippedAtLeastOnceFinal;
 	@Getter private int samplerUsage;
+	@Getter private final List<EarlyDraw> earlyDraws = new ArrayList<>();
 
 	public CompositeRenderer(PackDirectives packDirectives, ProgramSource[] sources, ComputeSource[][] computes, RenderTargets renderTargets,
 							 TextureAccess noiseTexture, FrameUpdateNotifier updateNotifier,
@@ -201,6 +205,7 @@ public class CompositeRenderer {
 			pass.framebuffer = framebuffer;
 			pass.viewportScale = directives.getViewportScale();
 			pass.mipmappedBuffers = directives.getMipmappedBuffers();
+			FullScreenQuadRenderer.addEarlyDraw(earlyDraws, pass.program, transformed, framebuffer, pass.blendModeOverride);
 
 			passes.add(pass);
 		}

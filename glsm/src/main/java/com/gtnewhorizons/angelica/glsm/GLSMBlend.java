@@ -79,7 +79,7 @@ public final class GLSMBlend {
         };
     }
 
-    private static boolean areBlendFactors(int srcRgb, int dstRgb, int srcAlpha, int dstAlpha) {
+    static boolean areBlendFactors(int srcRgb, int dstRgb, int srcAlpha, int dstAlpha) {
         return isBlendFactor(srcRgb) && isBlendFactor(dstRgb) && isBlendFactor(srcAlpha) && isBlendFactor(dstAlpha);
     }
 

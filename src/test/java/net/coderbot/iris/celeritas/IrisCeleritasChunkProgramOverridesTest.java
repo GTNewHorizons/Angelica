@@ -2,8 +2,11 @@ package net.coderbot.iris.celeritas;
 
 import com.gtnewhorizons.angelica.glsm.GLCoreTest;
 import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
+import com.gtnewhorizons.angelica.glsm.GLSMQueries;
 import com.gtnewhorizons.angelica.glsm.GlTestSupport;
+import com.gtnewhorizons.angelica.glsm.RenderSystem;
 import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
+import com.gtnewhorizons.angelica.profiling.SlowDraws;
 import com.gtnewhorizons.angelica.proxy.ClientProxy;
 import com.gtnewhorizons.angelica.rendering.celeritas.TerrainVertexFormats;
 import com.gtnewhorizons.angelica.rendering.celeritas.api.IrisShaderProvider;
@@ -12,6 +15,8 @@ import com.gtnewhorizons.angelica.rendering.celeritas.iris.IrisExtendedChunkVert
 import me.jellysquid.mods.sodium.client.gui.SodiumGameOptions;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.block_rendering.BlockRenderingSettings;
+import net.coderbot.iris.gl.blending.BufferBlendOverride;
+import net.coderbot.iris.gl.framebuffer.GlFramebuffer;
 import net.coderbot.iris.gl.program.ProgramSamplers;
 import net.coderbot.iris.gl.program.ProgramUniforms;
 import net.coderbot.iris.gl.program.RetainedPrograms;
@@ -27,8 +32,11 @@ import org.embeddedt.embeddium.impl.render.chunk.vertex.format.VertexFetchMode;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL30;
 
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -176,6 +184,37 @@ class IrisCeleritasChunkProgramOverridesTest {
         } finally {
             overrides.deleteShaders();
             used.deleteShaders();
+            RetainedPrograms.useConfiguration(null);
+        }
+    }
+
+    @Test
+    void earlyDrawsHaveTheStateOfTheTerrainPasses() {
+        useSources();
+        final ProgramSamplers samplers = mock(ProgramSamplers.class);
+        when(pipeline.initTerrainSamplers(anyInt())).thenReturn(samplers);
+        when(pipeline.initShadowSamplers(anyInt())).thenReturn(samplers);
+        final GlFramebuffer framebuffer = mock(GlFramebuffer.class);
+        when(framebuffer.colorFormats()).thenReturn(new int[] { GL11.GL_RGBA8, GL30.GL_R8 });
+        when(framebuffer.depthFormat()).thenReturn(GL30.GL_DEPTH24_STENCIL8);
+        final CeleritasTerrainPipeline.PassInfo info = pipeline.getPassInfo(IrisTerrainPass.SHADOW);
+        Reflect.set(info, "framebuffer", framebuffer);
+        Reflect.set(info, "bufferBlendOverrides", List.of(new BufferBlendOverride(1, null)));
+        Reflect.setStatic(RenderSystem.class, "requiresEarlyDraws", true);
+        try {
+            overrides.prepareShaders(pipeline);
+            GlTestSupport.drainGlsmErrors();
+            final List<SlowDraws.EarlyDraw> draws = overrides.earlyDraws(pipeline, new IrisExtendedChunkVertexType());
+            assertEquals(List.copyOf(handles(overrides).values()), draws.stream().map(SlowDraws.EarlyDraw::program).toList());
+            for (SlowDraws.EarlyDraw draw : draws) {
+                final String blend = draw.state().program().equals("iris:celeritas-chunk-gbuffers_water") ? "SRC_ALPHA ONE_MINUS_SRC_ALPHA ONE ZERO / off" : "off";
+                assertTrue(draw.state().text().startsWith("TRIANGLES; blend " + blend + "; mask rgba; targets RGBA8 R8 and DEPTH24_STENCIL8; vertex 0:"), draw.state().text());
+                draw.state().draw(draw.program());
+            }
+            assertEquals(GL11.GL_NO_ERROR, GLSMQueries.glGetError());
+        } finally {
+            Reflect.setStatic(RenderSystem.class, "requiresEarlyDraws", false);
+            overrides.deleteShaders();
             RetainedPrograms.useConfiguration(null);
         }
     }

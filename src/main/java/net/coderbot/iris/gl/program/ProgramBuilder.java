@@ -4,6 +4,7 @@ import com.google.common.collect.ImmutableSet;
 import com.gtnewhorizons.angelica.glsm.DisplayListManager;
 import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
+import com.gtnewhorizons.angelica.glsm.profiling.SlowFrameLog;
 import com.gtnewhorizons.angelica.glsm.recording.CommandRecorder;
 import net.coderbot.iris.gl.image.ImageHolder;
 import net.coderbot.iris.gl.sampler.GlSampler;
@@ -42,8 +43,15 @@ public class ProgramBuilder extends ProgramUniforms.Builder implements SamplerHo
 	public static ProgramBuilder begin(String name, @Nullable String vertexSource, @Nullable String geometrySource,
 									   @Nullable String tessControlSource, @Nullable String tessEvalSource,
 									   @Nullable String fragmentSource, ImmutableSet<Integer> reservedTextureUnits) {
+		return begin(name, name, vertexSource, geometrySource, tessControlSource, tessEvalSource, fragmentSource, reservedTextureUnits);
+	}
+
+	public static ProgramBuilder begin(String name, String logName, @Nullable String vertexSource, @Nullable String geometrySource,
+									   @Nullable String tessControlSource, @Nullable String tessEvalSource,
+									   @Nullable String fragmentSource, ImmutableSet<Integer> reservedTextureUnits) {
 		final RetainedPrograms.Sources sources = new RetainedPrograms.Sources(vertexSource, geometrySource, tessControlSource, tessEvalSource, fragmentSource, null);
 		final int program = ProgramRequests.finish(name, sources);
+		SlowFrameLog.nameProgram(program, logName);
 		initializeFallbackUniforms(program);
 		return new ProgramBuilder(name, program, reservedTextureUnits).retainAs(sources);
 	}
@@ -91,6 +99,7 @@ public class ProgramBuilder extends ProgramUniforms.Builder implements SamplerHo
 
 		final RetainedPrograms.Sources sources = new RetainedPrograms.Sources(null, null, null, null, null, source);
 		final int program = ProgramRequests.finish(name, sources);
+		SlowFrameLog.nameProgram(program, name);
 		return new ProgramBuilder(name, program, reservedTextureUnits).retainAs(sources);
 	}
 

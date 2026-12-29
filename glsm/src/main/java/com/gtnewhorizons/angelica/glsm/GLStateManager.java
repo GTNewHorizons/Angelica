@@ -10,6 +10,7 @@ import com.gtnewhorizons.angelica.glsm.ffp.VertexKey;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMHooks;
 import com.gtnewhorizons.angelica.glsm.hooks.BatchStateGuard;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMInitConfig;
+import com.gtnewhorizons.angelica.glsm.profiling.SlowFrameLog;
 import com.gtnewhorizons.angelica.glsm.recording.ImmediateModeRecorder;
 import com.gtnewhorizons.angelica.glsm.stacks.CowStateStack;
 import com.gtnewhorizons.angelica.glsm.stacks.StackIdAllocator;
@@ -720,7 +721,12 @@ public class GLStateManager {
     }
 
     public static void pumpDisplayMessages() {
-        RENDER_BACKEND.pumpDisplayMessages();
+        SlowFrameLog.onExcludeBegin();
+        try {
+            RENDER_BACKEND.pumpDisplayMessages();
+        } finally {
+            SlowFrameLog.onExcludeEnd();
+        }
     }
 
     public static boolean vendorIsAMD() {

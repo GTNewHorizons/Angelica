@@ -225,7 +225,7 @@ public final class ProgramBinaryCache {
         if (used != null) used.add(hex);
     }
 
-    private static String driverId() {
+    public static String driverId() {
         String id = driverId;
         if (id == null) {
             id = RENDER_BACKEND.getString(GL11.GL_VENDOR) + '|' + RENDER_BACKEND.getString(GL11.GL_RENDERER) + '|'

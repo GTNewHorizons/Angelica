@@ -9,7 +9,9 @@ import com.gtnewhorizons.angelica.glsm.GLSMFramebuffer;
 import com.gtnewhorizons.angelica.glsm.GLSMRasterizer;
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
+import com.gtnewhorizons.angelica.profiling.SlowDraws.EarlyDraw;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
+import lombok.Getter;
 import net.coderbot.iris.features.FeatureFlags;
 import net.coderbot.iris.gl.blending.BlendModeOverride;
 import net.coderbot.iris.gl.buffer.ShaderStorageBufferHolder;
@@ -52,6 +54,8 @@ import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL42;
 import org.lwjgl.opengl.GL43;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -72,6 +76,7 @@ public class ShadowCompositeRenderer {
     @Nullable
     private final ShaderStorageBufferHolder ssboHolder;
     private int samplerUsage;
+    @Getter private final List<EarlyDraw> earlyDraws = new ArrayList<>();
 
     public int getSamplerUsage() {
         return samplerUsage;
@@ -152,6 +157,7 @@ public class ShadowCompositeRenderer {
             pass.viewportScale = directives.getViewportScale();
             pass.mipmappedBuffers = directives.getMipmappedBuffers();
             pass.flippedAtLeastOnce = flippedAtLeastOnceSnapshot;
+            FullScreenQuadRenderer.addEarlyDraw(earlyDraws, pass.program, transformed, framebuffer, pass.blendModeOverride);
 
             passes.add(pass);
 

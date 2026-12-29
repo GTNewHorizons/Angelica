@@ -38,6 +38,11 @@ public class AngelicaConfig {
     @Config.DefaultBoolean(true)
     public static boolean enableBatchedAtlasUpload;
 
+    @Config.Comment("Writes a line to the game log when the game freezes for a moment, to help with bug reports. Disable if you do not want these lines.")
+    @Config.DefaultBoolean(true)
+    @Config.RequiresMcRestart
+    public static boolean logSlowFrames;
+
     @Config.Comment("Resource pack classes the player allows to be read on worker threads during texture loading.")
     @Config.DefaultStringList({})
     public static String[] atlasTrustedPacks;

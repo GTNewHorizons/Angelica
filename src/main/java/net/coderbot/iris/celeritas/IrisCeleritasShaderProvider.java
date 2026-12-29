@@ -1,5 +1,6 @@
 package net.coderbot.iris.celeritas;
 
+import com.gtnewhorizons.angelica.profiling.SlowDraws;
 import com.gtnewhorizons.angelica.rendering.celeritas.BlockRenderLayer;
 import com.gtnewhorizons.angelica.rendering.celeritas.api.IrisShaderProvider;
 import com.gtnewhorizons.angelica.rendering.celeritas.TerrainVertexFormats;
@@ -15,6 +16,7 @@ import org.embeddedt.embeddium.impl.render.chunk.terrain.TerrainRenderPass;
 import org.embeddedt.embeddium.impl.render.chunk.vertex.format.ChunkVertexType;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.List;
 import java.util.Map;
 
 public class IrisCeleritasShaderProvider implements IrisShaderProvider {
@@ -77,11 +79,12 @@ public class IrisCeleritasShaderProvider implements IrisShaderProvider {
     }
 
     // A separate overrides instance, so the terrain programs in use are left alone
-    public void compileTerrainPrograms(CeleritasTerrainPipeline pipeline) {
-        if (pipeline == null) return;
+    public List<SlowDraws.EarlyDraw> compileTerrainPrograms(CeleritasTerrainPipeline pipeline) {
+        if (pipeline == null) return List.of();
         final IrisCeleritasChunkProgramOverrides scratch = new IrisCeleritasChunkProgramOverrides();
         try {
             scratch.createShaders(pipeline);
+            return scratch.earlyDraws(pipeline, TerrainVertexFormats.forShaders());
         } finally {
             scratch.deleteShaders();
         }
