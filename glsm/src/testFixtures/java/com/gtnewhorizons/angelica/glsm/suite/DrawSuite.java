@@ -387,6 +387,28 @@ public abstract class DrawSuite extends DrawRows {
         assertPainted(cells(1));
     }
 
+    static Stream<Arguments> inputs() {
+        return Stream.of(
+            Arguments.of("points", List.of(GL11.GL_POINTS)),
+            Arguments.of("lines", List.of(GL11.GL_LINES, GL11.GL_LINE_LOOP, GL11.GL_LINE_STRIP)),
+            Arguments.of("lines_adjacency", List.of(GL32.GL_LINES_ADJACENCY, GL32.GL_LINE_STRIP_ADJACENCY)),
+            Arguments.of("triangles", List.of(T, STRIP, GL11.GL_TRIANGLE_FAN)),
+            Arguments.of("triangles_adjacency", List.of(GL32.GL_TRIANGLES_ADJACENCY, GL32.GL_TRIANGLE_STRIP_ADJACENCY)));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("inputs")
+    void aGeometryShaderTakesTheModesOfItsInput(String input, List<Integer> allowed) {
+        require(Need.GEOMETRY);
+        cells();
+        GLSMPrograms.glUseProgram(programs.link(CELL_VS, "layout(" + input + ") in;\nlayout(points, max_vertices = 1) out;\nvoid main() { gl_Position = gl_in[0].gl_Position; gl_PointSize = 1.0; EmitVertex(); }\n", WHITE_FS));
+        final int[] modes = {GL11.GL_POINTS, GL11.GL_LINES, GL11.GL_LINE_LOOP, GL11.GL_LINE_STRIP, T, STRIP, GL11.GL_TRIANGLE_FAN,
+            GL32.GL_LINES_ADJACENCY, GL32.GL_LINE_STRIP_ADJACENCY, GL32.GL_TRIANGLES_ADJACENCY, GL32.GL_TRIANGLE_STRIP_ADJACENCY};
+        for (int mode : modes) {
+            GlState.assertError(allowed.contains(mode) ? GL11.GL_NO_ERROR : OPERATION, () -> GLSMDraws.glDrawArrays(mode, 0, CELL), input + ", mode " + mode);
+        }
+    }
+
     private static Scene mode(String name, int mode, int[] vertices, int[] lit, int[] dark) {
         return new Scene(name, null, vertices, t -> GLSMDraws.glDrawArrays(mode, 0, vertices.length / 2), lit, dark);
     }

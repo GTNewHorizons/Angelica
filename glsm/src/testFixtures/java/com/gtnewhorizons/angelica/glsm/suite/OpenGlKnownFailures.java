@@ -24,6 +24,8 @@ public final class OpenGlKnownFailures {
             "DrawSuite.anErrorDrawsNothing[range that ends before it starts]");
         failures.bug("a dispatch without a program runs the last one",
             "ComputeSuite.anErrorDispatchesNothing[no program]");
+        failures.bug("a uniform that GLSM renames, because it is a word of another version, keeps its new name",
+            "ProgramSuite.aProgramAnswersFromItsShaders[names that Vulkan reserves]");
         failures.missing("luminance, alpha and intensity, which a core profile does not have",
             "TextureCopySuite.aClearGivesEveryTexelTheValue[ALPHA16F]",
             "TextureCopySuite.aClearGivesEveryTexelTheValue[LUMINANCE8_ALPHA8]",
@@ -31,7 +33,11 @@ public final class OpenGlKnownFailures {
             "TextureCopySuite.aFramebufferIsCopiedIntoAnyFormat[LUMINANCE8]",
             "TextureCopySuite.aFramebufferIsCopiedIntoAnyFormat[LUMINANCE8_ALPHA8]",
             "TextureCopySuite.floatsAreAveraged[LUMINANCE32F]",
-            "TextureSuite.aLegacyFormatHasItsChannels");
+            "TextureSuite.aLegacyFormatHasItsChannels",
+            "TextureSuite.texelsAreConverted[RGBA into ALPHA]",
+            "TextureSuite.texelsAreConverted[RGBA into INTENSITY]",
+            "TextureSuite.texelsAreConverted[RGBA into LUMINANCE]",
+            "TextureSuite.texelsAreConverted[RGBA into LUMINANCE_ALPHA]");
         failures.missing("limits of the point size, which a core profile does not have",
             "StateSuite.aPointHasTheSizeOfTheStateOrTheProgram[the maximum]",
             "StateSuite.aPointHasTheSizeOfTheStateOrTheProgram[the minimum]");
@@ -43,6 +49,10 @@ public final class OpenGlKnownFailures {
             "ProgramSuite.aNameIsFoundAsBytes[u]");
         failures.harmless("a negative number of draws raises no error",
             "DrawSuite.anErrorDrawsNothing[negative number of draws]");
+        failures.harmless("LWJGL 2 throws for an offset without a buffer",
+            "ReadbackSuite.anErrorOfThePackBufferReadsNothing[no buffer]",
+            "TextureSuite.anErrorChangesNothing[a part at an offset without a pixel buffer]",
+            "TextureSuite.anErrorChangesNothing[a read to an offset without a pixel buffer]");
         failures.driver("some drivers take luminance texels in a core profile",
             "TextureSuite.aLegacyFormatHasItsChannels[RGB8 from luminance]",
             "TextureSuite.aLegacyFormatHasItsChannels[RGBA8 from two]");
@@ -80,6 +90,7 @@ public final class OpenGlKnownFailures {
             "ClearSuite.aMaskHoldsForEveryLayer");
         failures.driver("Apple raises no error",
             "ClearSuite.anErrorClearsNothing[the accumulation buffer]",
+            "ReadbackSuite.anErrorOfThePackBufferReadsNothing[before the start]",
             "SamplerSuite.aParameterThatTheTargetDoesNotTakeIsAnError[a border color of one number]",
             "SamplerSuite.aParameterThatTheTargetDoesNotTakeIsAnError[a last level of a rectangle]",
             "TextureCopySuite.anErrorChangesNothing[mipmaps: depth with stencil]",
@@ -139,10 +150,13 @@ public final class OpenGlKnownFailures {
             "ReadbackSuite.swappedBytes[into a pack buffer: true]");
         failures.driver("Apple raises INVALID_ENUM",
             "SamplerSuite.aParameterThatTheTargetDoesNotTakeIsAnError[a base level of a multisample texture]",
+            "TextureSuite.anErrorChangesNothing[stencil pixels for depth with stencil]",
             "TextureSuite.anErrorChangesNothing[an unknown internal format in 1D]",
             "TextureSuite.anErrorChangesNothing[an unknown internal format in 2D]",
             "TextureSuite.anErrorChangesNothing[an unknown internal format in 3D]",
             "TextureSuite.anErrorChangesNothing[an unknown internal format of a proxy]");
+        failures.driver("Apple raises no error where the sum of offset and size overflows",
+            "TextureSuite.anErrorChangesNothing[a part far past the edge]");
         failures.driver("Apple keeps a quarter",
             "StateSuite.samplesAreDropped[a quarter of coverage inverted]");
         failures.driver("Apple loses the second patch of four vertices",

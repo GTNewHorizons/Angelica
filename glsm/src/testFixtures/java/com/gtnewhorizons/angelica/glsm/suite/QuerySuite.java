@@ -26,7 +26,9 @@ import java.util.stream.Stream;
 
 import static com.gtnewhorizons.angelica.glsm.suite.Buf.intBuffer;
 import static com.gtnewhorizons.angelica.glsm.suite.Draw.TARGET_SIZE;
+import static com.gtnewhorizons.angelica.glsm.suite.Queries.again;
 import static com.gtnewhorizons.angelica.glsm.suite.Queries.result;
+import static com.gtnewhorizons.angelica.glsm.suite.Queries.samples;
 import static com.gtnewhorizons.angelica.glsm.suite.Queries.until;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -48,22 +50,12 @@ public abstract class QuerySuite extends GlSuite {
     private static final int UNWRITTEN = 0x5A5A5A5A;
     private static final long SECOND = 1_000_000_000L;
 
-    private static long samples(long exact) {
-        return backend().has(Need.SAMPLE_COUNTS) ? exact : Math.min(1L, exact);
-    }
-
     private Draw.Target whiteTarget() {
         final Draw.Target target = draw.target();
         Tex.clear(Tex.rgba(0, 0, 0, 255));
         GLSMFramebuffer.glClear(GL11.GL_DEPTH_BUFFER_BIT);
         programs.color(Tex.WHITE);
         return target;
-    }
-
-    private void again(int target, int query, Runnable work) {
-        GLSMQueries.glBeginQuery(target, query);
-        work.run();
-        GLSMQueries.glEndQuery(target);
     }
 
     private static int written(int query, int pname) {
@@ -128,7 +120,7 @@ public abstract class QuerySuite extends GlSuite {
         final int query = queries.gen();
         GLSMQueries.glBeginQuery(SAMPLES, query);
         draw.quad(0, 0, 4, 4);
-        GlState.assertError(OPERATION, () -> GLSMQueries.glBeginQuery(PRIMITIVES, query), "begin with another target");
+        GlState.assertError(OPERATION, () -> GLSMQueries.glBeginQuery(ELAPSED, query), "begin with another target");
         GlState.assertError(OPERATION, () -> GLSMQueries.glQueryCounter(query, TIMESTAMP), "counter");
         for (int target : new int[] {SAMPLES, ANY}) GlState.assertError(OPERATION, () -> GLSMQueries.glBeginQuery(target, other), "a second occlusion query, 0x" + Integer.toHexString(target));
         GlState.assertError(OPERATION, () -> GLSMQueries.glEndQuery(ANY), "end of another target");

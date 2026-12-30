@@ -103,7 +103,7 @@ public abstract class ReadbackSuite extends GlSuite {
     }
 
     @ParameterizedTest(name = "{2}x{3} at {0},{1} into a pack buffer: {4}")
-    @CsvSource({"0, 0, 8, 8, false", "2, 1, 4, 5, false", "-2, -1, 7, 5, false", "5, 6, 9, 9, false", "-3, -2, 10, 12, false", "0, 0, 8, 8, true", "-2, -1, 7, 5, true"})
+    @CsvSource({"0, 0, 8, 8, false", "2, 1, 4, 5, false", "-2, -1, 7, 5, false", "5, 6, 9, 9, false", "-3, -2, 10, 12, false", "0, 0, 8, 8, true", "-2, -1, 7, 5, true", "8, 0, 2, 2, true", "0, 0, 0, 4, true"})
     void thePackStateGivesEachPixelItsPlace(int x, int y, int width, int height, boolean packBuffer) {
         tex.reads(tex.colors(GL11.GL_RGBA8));
         GLSMTextures.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 8);
@@ -167,6 +167,18 @@ public abstract class ReadbackSuite extends GlSuite {
         tex.reads(tex.colors(GL11.GL_RGBA8));
         final byte[] out = buf.packed(12, () -> GLSMFramebuffer.glReadPixels(3, 2, 2, 1, RGBA, UBYTE, 1L));
         for (int i = 0; i < 12; i++) assertEquals(i > 0 && i < 9 ? (byte) (texel(3 + (i - 1) / 4, 2) >>> (i - 1) % 4 * 8) : OLD, out[i], "byte " + i);
+    }
+
+    @Test
+    void aPackBufferHoldsWhatWasThereAtTheCall() {
+        tex.fbo(GL30.GL_FRAMEBUFFER, C0, tex.colors(GL11.GL_RGBA8));
+        final byte[] out = buf.packed(TEXTURE_SIZE * TEXTURE_SIZE * 4, () -> {
+            GLSMFramebuffer.glReadPixels(0, 0, TEXTURE_SIZE, TEXTURE_SIZE, RGBA, UBYTE, 0L);
+            GLSMBuffers.glBindBuffer(PACK, 0);
+            Tex.clear(Tex.RED);
+        });
+        Tex.assertTexels(TEXTURE_SIZE, Tex::texel, Buf.ints(out), "read before the clear");
+        Tex.assertAll(Tex.RED, Tex.readRgba(0, 0, TEXTURE_SIZE, TEXTURE_SIZE), "cleared");
     }
 
     @Test
@@ -417,7 +429,7 @@ public abstract class ReadbackSuite extends GlSuite {
     }
 
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = {"past the end", "between two elements", "mapped"})
+    @ValueSource(strings = {"past the end", "before the start", "between two elements", "mapped", "no buffer"})
     void anErrorOfThePackBufferReadsNothing(String kind) {
         tex.reads(tex.colors(GL11.GL_RGBA8));
         final byte[] out = buf.packed(32, () -> {
@@ -425,6 +437,11 @@ public abstract class ReadbackSuite extends GlSuite {
             GlState.assertError(GL11.GL_INVALID_OPERATION, () -> {
                 switch (kind) {
                     case "past the end" -> GLSMFramebuffer.glReadPixels(0, 0, 2, 2, RGBA, UBYTE, 17L);
+                    case "before the start" -> GLSMFramebuffer.glReadPixels(0, 0, 2, 2, RGBA, UBYTE, -4L);
+                    case "no buffer" -> {
+                        GLSMBuffers.glBindBuffer(PACK, 0);
+                        GLSMFramebuffer.glReadPixels(0, 0, 2, 2, RGBA, UBYTE, 0L);
+                    }
                     case "between two elements" -> GLSMFramebuffer.glReadPixels(0, 0, 1, 1, RGBA, GL11.GL_UNSIGNED_SHORT, 1L);
                     default -> GLSMFramebuffer.glReadPixels(0, 0, 2, 2, RGBA, UBYTE, 0L);
                 }

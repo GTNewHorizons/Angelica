@@ -786,7 +786,8 @@ public abstract class ClearSuite extends GlSuite {
             new Part("half a word", GL30.GL_R16UI, GL30.GL_RED_INTEGER, GL11.GL_UNSIGNED_SHORT, 8, 60, 0x0201),
             new Part("three words", GL30.GL_RGB32F, GL11.GL_RGB, GL11.GL_FLOAT, 12, 120, 1, 2, 3),
             new Part("three words, more than 1 MiB of them", GL30.GL_RGB32F, GL11.GL_RGB, GL11.GL_FLOAT, 12, 12 * 100_000, 1, 2, 3),
-            new Part("an odd range of bytes", GL30.GL_R8, GL11.GL_RED, UBYTE, 5, 7, 0x7F),
+            new Part("an odd range of bytes", GL30.GL_R8, GL11.GL_RED, UBYTE, 5, 8, 0x7F),
+            new Part("a part of one word", GL30.GL_R8, GL11.GL_RED, UBYTE, 4, 2, 0x7F),
             new Part("the whole buffer", GL30.GL_R8, GL11.GL_RED, UBYTE, 0, BYTES, 0))
             .flatMap(part -> Stream.of(false, true).flatMap(dynamic -> Stream.of(false, true).map(used -> Arguments.of(part, dynamic, used))));
     }

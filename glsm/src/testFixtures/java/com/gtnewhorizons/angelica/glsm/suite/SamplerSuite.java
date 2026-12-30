@@ -50,10 +50,12 @@ public abstract class SamplerSuite extends GlSuite {
 
     private static final int T2D = GL11.GL_TEXTURE_2D;
     private static final int VOLUME = GL12.GL_TEXTURE_3D;
+    private static final int LINES = GL30.GL_TEXTURE_1D_ARRAY;
     private static final int ARRAY = GL30.GL_TEXTURE_2D_ARRAY;
     private static final int CUBE = GL13.GL_TEXTURE_CUBE_MAP;
     private static final int FACE = GL13.GL_TEXTURE_CUBE_MAP_POSITIVE_X;
     private static final int RGBA8 = GL11.GL_RGBA8;
+    private static final int DXT1 = EXTTextureCompressionS3TC.GL_COMPRESSED_RGB_S3TC_DXT1_EXT;
     private static final int RGBA = GL11.GL_RGBA;
     private static final int UBYTE = GL11.GL_UNSIGNED_BYTE;
     private static final int LINEAR = GL11.GL_LINEAR;
@@ -85,12 +87,14 @@ public abstract class SamplerSuite extends GlSuite {
     static Stream<Arguments> wrapModes() {
         return Stream.of(
             Arguments.of("repeat", GL11.GL_REPEAT, 2, 2, 0), Arguments.of("mirrored repeat", GL14.GL_MIRRORED_REPEAT, 1, 1, 0),
-            Arguments.of("clamp to edge", GL12.GL_CLAMP_TO_EDGE, 0, 3, 3), Arguments.of("clamp to border", GL13.GL_CLAMP_TO_BORDER, 0, 0, 0));
+            Arguments.of("clamp to edge", GL12.GL_CLAMP_TO_EDGE, 0, 3, 3), Arguments.of("clamp to border", GL13.GL_CLAMP_TO_BORDER, 0, 0, 0),
+            Arguments.of("mirror clamp to edge", GL44.GL_MIRROR_CLAMP_TO_EDGE, 1, 3, 3));
     }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("wrapModes")
     void aWrapModeChoosesTheTexelOutsideTheTexture(String name, int mode, float below, float above, float farAbove) {
+        if (mode == GL44.GL_MIRROR_CLAMP_TO_EDGE) require(Need.GL_45);
         row();
         parameter(T2D, WRAP_S, mode);
         assertArrayEquals(new float[] {below, above, farAbove, 2}, reds(-0.375, 1.625, 2.125, 0.625), 0.02f);
@@ -137,7 +141,8 @@ public abstract class SamplerSuite extends GlSuite {
     static Stream<Arguments> clamps() {
         return Stream.of(
             Arguments.of("minimum", GL12.GL_TEXTURE_MIN_LOD, 1, 0, 1), Arguments.of("maximum", GL12.GL_TEXTURE_MAX_LOD, 0, 1, 0),
-            Arguments.of("maximum", GL12.GL_TEXTURE_MAX_LOD, 1, 1, 1), Arguments.of("base", GL12.GL_TEXTURE_BASE_LEVEL, 1, 0, 1));
+            Arguments.of("maximum", GL12.GL_TEXTURE_MAX_LOD, 1, 1, 1), Arguments.of("base", GL12.GL_TEXTURE_BASE_LEVEL, 1, 0, 1),
+            Arguments.of("bias", GL14.GL_TEXTURE_LOD_BIAS, 1, 0, 1));
     }
 
     @ParameterizedTest(name = "{0} {2} and level {3}")
@@ -193,6 +198,150 @@ public abstract class SamplerSuite extends GlSuite {
         if (!image) return;
         Tex.image(T2D, 1, RGBA8, 1, 1, RGBA, UBYTE, WHITE);
         assertArrayEquals(new float[] {1, 1, 1, 1}, draw.fetch(1, TEX, "texture(tex, vec2(0.5))"), 0, "with its last level");
+    }
+
+    private static void white(int target, int level, int internalFormat, int width, int height, int depth) {
+        final byte[] texels = new byte[width * height * depth * 4];
+        Arrays.fill(texels, (byte) 0xFF);
+        final int format = switch (internalFormat) {
+            case GL30.GL_RGBA8UI -> GL30.GL_RGBA_INTEGER;
+            case GL30.GL_DEPTH24_STENCIL8 -> GL30.GL_DEPTH_STENCIL;
+            case GL30.GL_STENCIL_INDEX8 -> GL11.GL_STENCIL_INDEX;
+            default -> RGBA;
+        };
+        Tex.define(target, level, internalFormat, width, height, depth, format, internalFormat == GL30.GL_DEPTH24_STENCIL8 ? GL30.GL_UNSIGNED_INT_24_8 : UBYTE, Buf.direct(texels));
+    }
+
+    private static void whites(int target, int internalFormat, int levels, int width, int height, int depth) {
+        for (int i = 0; i < levels; i++) {
+            white(target, i, internalFormat, Math.max(1, width >> i), target == LINES ? height : Math.max(1, height >> i), target == VOLUME ? Math.max(1, depth >> i) : depth);
+        }
+    }
+
+    private static void whiteFaces(int faces, int level, int size) {
+        for (int face = 0; face < faces; face++) white(FACE + face, level, RGBA8, size, size, 1);
+    }
+
+    private static Arguments levels(String name, boolean complete, String sampler, int target, Runnable define) {
+        return Arguments.of(name, complete, sampler, target, define);
+    }
+
+    private static Arguments flat(String name, boolean complete, Runnable define) {
+        return levels(name, complete, "sampler2D", T2D, define);
+    }
+
+    static Stream<Arguments> chains() {
+        final Runnable chain = () -> whites(T2D, RGBA8, 4, 8, 8, 1);
+        return Stream.of(
+            flat("without its last level", false, () -> whites(T2D, RGBA8, 3, 8, 8, 1)),
+            flat("up to the maximum level", true, () -> {
+                whites(T2D, RGBA8, 3, 8, 8, 1);
+                Tex.maxLevel(T2D, 2);
+            }),
+            flat("from base level 1", true, () -> {
+                chain.run();
+                parameter(T2D, GL12.GL_TEXTURE_BASE_LEVEL, 1);
+            }),
+            flat("from base level 1 without its last level", false, () -> {
+                whites(T2D, RGBA8, 3, 8, 8, 1);
+                parameter(T2D, GL12.GL_TEXTURE_BASE_LEVEL, 1);
+            }),
+            flat("a maximum below the base level", false, () -> {
+                chain.run();
+                parameter(T2D, GL12.GL_TEXTURE_BASE_LEVEL, 1);
+                Tex.maxLevel(T2D, 0);
+            }),
+            flat("a maximum below the base level, without mipmaps", true, () -> {
+                chain.run();
+                parameter(T2D, GL12.GL_TEXTURE_BASE_LEVEL, 1);
+                Tex.maxLevel(T2D, 0);
+                parameter(T2D, MIN_FILTER, LINEAR);
+            }),
+            flat("a base level without an image", false, () -> {
+                white(T2D, 0, RGBA8, 8, 8, 1);
+                parameter(T2D, GL12.GL_TEXTURE_BASE_LEVEL, 1);
+                parameter(T2D, MIN_FILTER, LINEAR);
+            }),
+            flat("a level of another format", false, () -> {
+                chain.run();
+                white(T2D, 2, GL30.GL_RGBA16F, 2, 2, 1);
+            }),
+            flat("a level of another size", false, () -> {
+                chain.run();
+                white(T2D, 2, RGBA8, 3, 3, 1);
+            }),
+            flat("two levels of immutable storage", true, () -> {
+                require(Need.GL_43);
+                GLSMTextures.glTexStorage2D(T2D, 2, RGBA8, 8, 8);
+                GLSMTextures.glTexSubImage2D(T2D, 0, 0, 0, 8, 8, RGBA, UBYTE, Buf.words(Tex.texels(8, 8, (x, y) -> WHITE)));
+            }),
+            flat("not square", true, () -> whites(T2D, RGBA8, 4, 8, 2, 1)),
+            flat("not square, up to the last of the shorter side", false, () -> whites(T2D, RGBA8, 2, 8, 2, 1)),
+            levels("a volume whose depth is the longest", true, "sampler3D", VOLUME, () -> whites(VOLUME, RGBA8, 4, 4, 4, 8)),
+            levels("a volume without the last level of its depth", false, "sampler3D", VOLUME, () -> whites(VOLUME, RGBA8, 3, 4, 4, 8)),
+            levels("a 2D array with more layers than texels", true, "sampler2DArray", ARRAY, () -> whites(ARRAY, RGBA8, 3, 4, 4, 8)),
+            levels("a 1D array with more lines than texels", true, "sampler1DArray", LINES, () -> whites(LINES, RGBA8, 3, 4, 8, 1)),
+            levels("a cube", true, "samplerCube", CUBE, () -> {
+                for (int level = 0; level < 3; level++) whiteFaces(6, level, 4 >> level);
+            }),
+            levels("a cube without one face of its last level", false, "samplerCube", CUBE, () -> {
+                for (int level = 0; level < 3; level++) whiteFaces(level == 2 ? 5 : 6, level, 4 >> level);
+            }),
+            levels("five faces", false, "samplerCube", CUBE, () -> {
+                whiteFaces(5, 0, 8);
+                parameter(CUBE, MIN_FILTER, LINEAR);
+            }),
+            levels("a face of another size", false, "samplerCube", CUBE, () -> {
+                whiteFaces(6, 0, 8);
+                white(FACE + 5, 0, RGBA8, 4, 4, 1);
+                parameter(CUBE, MIN_FILTER, LINEAR);
+            }));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("chains")
+    void onlyACompleteTextureIsSampled(String name, boolean complete, String sampler, int target, Runnable define) {
+        tex.texture(target);
+        parameter(target, MIN_FILTER, GL11.GL_NEAREST_MIPMAP_LINEAR);
+        parameter(target, MAG_FILTER, LINEAR);
+        define.run();
+        final String place = sampler.endsWith("2D") || sampler.endsWith("1DArray") ? "vec2(0.5)" : "vec3(0.5)";
+        assertEquals(complete, draw.fetch(1, "uniform " + sampler + " tex;", "vec4(texture(tex, " + place + "))")[0] > 0);
+    }
+
+    private static Arguments filtered(String name, boolean complete, String sampler, int internalFormat, int minFilter, int magFilter, Runnable setUp) {
+        return levels(name, complete, sampler, T2D, () -> {
+            setUp.run();
+            whites(T2D, internalFormat, minFilter == LINEAR || minFilter == GL11.GL_NEAREST ? 1 : 4, 8, 8, 1);
+            parameter(T2D, MIN_FILTER, minFilter);
+            parameter(T2D, MAG_FILTER, magFilter);
+        });
+    }
+
+    static Stream<Arguments> filters() {
+        final int nearest = GL11.GL_NEAREST;
+        final int both = GL30.GL_DEPTH24_STENCIL8;
+        final Runnable nothing = () -> {};
+        final Runnable readsStencil = () -> {
+            require(Need.GL_43);
+            parameter(T2D, GL43.GL_DEPTH_STENCIL_TEXTURE_MODE, GL11.GL_STENCIL_INDEX);
+        };
+        final Runnable stencilAlone = () -> require(Need.GL_45);
+        return Stream.of(
+            filtered("integers from the nearest level", true, "usampler2D", GL30.GL_RGBA8UI, GL11.GL_NEAREST_MIPMAP_NEAREST, nearest, nothing),
+            filtered("integers between two levels", false, "usampler2D", GL30.GL_RGBA8UI, GL11.GL_NEAREST_MIPMAP_LINEAR, nearest, nothing),
+            filtered("integers between texels", false, "usampler2D", GL30.GL_RGBA8UI, LINEAR, nearest, nothing),
+            filtered("depth beside stencil between texels", true, "sampler2D", both, LINEAR, LINEAR, nothing),
+            filtered("stencil beside depth", true, "usampler2D", both, nearest, nearest, readsStencil),
+            filtered("stencil beside depth between texels", false, "usampler2D", both, LINEAR, LINEAR, readsStencil),
+            filtered("stencil alone", true, "usampler2D", GL30.GL_STENCIL_INDEX8, nearest, nearest, stencilAlone),
+            filtered("stencil alone between texels", false, "usampler2D", GL30.GL_STENCIL_INDEX8, LINEAR, LINEAR, stencilAlone));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("filters")
+    void aFilterThatTheFormatDoesNotTakeMakesItIncomplete(String name, boolean complete, String sampler, int target, Runnable define) {
+        onlyACompleteTextureIsSampled(name, complete, sampler, target, define);
     }
 
     private static String declaration(String sampler) { return (sampler.contains("CubeArray") ? "#version 400 core\n" : "") + "uniform " + sampler + " tex;"; }
@@ -455,13 +604,20 @@ public abstract class SamplerSuite extends GlSuite {
         final int[][] rows = {{GL11.GL_TEXTURE_INTERNAL_FORMAT, GL30.GL_RGBA16F}, {GL11.GL_TEXTURE_WIDTH, 8}, {GL11.GL_TEXTURE_HEIGHT, 4}, {GL12.GL_TEXTURE_DEPTH, 3},
             {GL11.GL_TEXTURE_ALPHA_SIZE, 16}, {GL30.GL_TEXTURE_RED_TYPE, GL11.GL_FLOAT}, {GL30.GL_TEXTURE_DEPTH_TYPE, GL11.GL_NONE}, {GL13.GL_TEXTURE_COMPRESSED, GL11.GL_FALSE}};
         for (int[] row : rows) assertEquals(row[1], level(ARRAY, 0, row[0]), "0x" + Integer.toHexString(row[0]));
-        GlState.assertError(GL11.GL_INVALID_OPERATION, () -> level(ARRAY, 0, GL13.GL_TEXTURE_COMPRESSED_IMAGE_SIZE), "the compressed size of an image that is not");
-        final int dxt1 = EXTTextureCompressionS3TC.GL_COMPRESSED_RGB_S3TC_DXT1_EXT;
         tex.texture(CUBE);
-        Tex.image(FACE + 3, 0, dxt1, 8, 8, RGBA, UBYTE);
-        assertEquals(dxt1, level(FACE + 3, 0, GL11.GL_TEXTURE_INTERNAL_FORMAT));
+        Tex.image(FACE + 3, 0, DXT1, 8, 8, RGBA, UBYTE);
+        assertEquals(DXT1, level(FACE + 3, 0, GL11.GL_TEXTURE_INTERNAL_FORMAT));
+        assertEquals(0, level(FACE, 0, GL11.GL_TEXTURE_WIDTH), "another face");
+    }
+
+    @Test
+    void aCompressedLevelTellsItsSize() {
+        tex.texture(ARRAY);
+        Tex.image3D(ARRAY, GL30.GL_RGBA16F, 8, 4, 3, RGBA, UBYTE);
+        GlState.assertError(GL11.GL_INVALID_OPERATION, () -> level(ARRAY, 0, GL13.GL_TEXTURE_COMPRESSED_IMAGE_SIZE), "the compressed size of an image that is not");
+        tex.texture(CUBE);
+        Tex.image(FACE + 3, 0, DXT1, 8, 8, RGBA, UBYTE);
         assertEquals(GL11.GL_TRUE, level(FACE + 3, 0, GL13.GL_TEXTURE_COMPRESSED));
         assertEquals(32, level(FACE + 3, 0, GL13.GL_TEXTURE_COMPRESSED_IMAGE_SIZE));
-        assertEquals(0, level(FACE, 0, GL11.GL_TEXTURE_WIDTH), "another face");
     }
 }

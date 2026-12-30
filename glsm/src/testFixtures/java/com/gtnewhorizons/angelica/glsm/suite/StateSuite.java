@@ -231,6 +231,15 @@ public abstract class StateSuite extends GlSuite {
     }
 
     @Test
+    void a32BitFloatTargetIsBlended() {
+        tex.fbo(FBO, C0, tex.target(GL30.GL_RGBA32F, TARGET_SIZE, TARGET_SIZE));
+        Tex.clear(0.25f, 0f, 0f, 0f);
+        blend(GL11.GL_ONE, GL11.GL_ONE);
+        full(0f, rgba(51, 0, 0, 0));
+        assertEquals(0.45f, Tex.readFloats(3, 3, 1, 1)[0], 1.0e-4f);
+    }
+
+    @Test
     void aGapInTheDrawBuffersLeavesTheIntegerSlotUnblended() {
         final int integers = tex.texture(GL30.GL_RGBA8UI, TARGET_SIZE, TARGET_SIZE, GL30.GL_RGBA_INTEGER, GL11.GL_UNSIGNED_BYTE, new int[TARGET_SIZE * TARGET_SIZE]);
         Tex.attach(FBO, C0 + 2, integers);
