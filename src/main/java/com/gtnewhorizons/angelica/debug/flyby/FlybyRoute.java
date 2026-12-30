@@ -22,9 +22,11 @@ public enum FlybyRoute {
     CIRCUIT("circuit", Kind.SQUARE, 0.5D, 4.0D, 128),
 
     /** Fixed vantage, no motion, measured in ticks. */
-    STATIC("static", Kind.STILL, 0.0D, 0.0D, 600);
+    STATIC("static", Kind.STILL, 0.0D, 0.0D, 600),
 
-    public enum Kind { STRAIGHT, ROTATE, SQUARE, STILL }
+    TITLE("title", Kind.MENU, 0.0D, 0.0D, 100);
+
+    public enum Kind { STRAIGHT, ROTATE, SQUARE, STILL, MENU }
 
     public static final int CIRCUIT_LEGS = 4;
     public static final double CIRCUIT_TURN_DEGREES = 90.0D;
@@ -51,6 +53,10 @@ public enum FlybyRoute {
         return this.kind;
     }
 
+    public boolean needsWorld() {
+        return this.kind != Kind.MENU;
+    }
+
     public double blocksPerTick() {
         return this.blocksPerTick;
     }
@@ -68,7 +74,7 @@ public enum FlybyRoute {
             case STRAIGHT -> "blocks";
             case SQUARE -> "blocks per leg";
             case ROTATE -> "degrees";
-            case STILL -> "ticks";
+            case STILL, MENU -> "ticks";
         };
     }
 
@@ -93,7 +99,7 @@ public enum FlybyRoute {
             case STRAIGHT -> this.legTicks(length, speed);
             case ROTATE -> (int) Math.ceil(length / this.degreesPerTick);
             case SQUARE -> CIRCUIT_LEGS * (this.legTicks(length, speed) + this.turnTicks());
-            case STILL -> length;
+            case STILL, MENU -> length;
         };
     }
 

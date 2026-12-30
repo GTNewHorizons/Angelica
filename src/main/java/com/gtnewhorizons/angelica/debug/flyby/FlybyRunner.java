@@ -71,7 +71,7 @@ public final class FlybyRunner {
 
     public static final FlybyRunner INSTANCE = new FlybyRunner();
 
-    private enum State { IDLE, WAITING, PREPARING, WARMUP, RUNNING, SETTLE, EXITING, MENU, DONE }
+    private enum State { IDLE, WAITING, PREPARING, WARMUP, RUNNING, SETTLE, EXITING, MENU, TITLE_SHOTS, DONE }
 
     private static final int BIOME_WINDOW = 11;
     private static final int BIOME_SEARCH_CELLS = 512;
@@ -200,7 +200,7 @@ public final class FlybyRunner {
 
         final FlybyOrigin origin;
         try {
-            origin = FlybyOrigin.parse(SystemProperties.FLYBY_ORIGIN);
+            origin = configured.needsWorld() ? FlybyOrigin.parse(SystemProperties.FLYBY_ORIGIN) : null;
         } catch (IllegalArgumentException e) {
             LOGGER.error("Invalid flyby origin '{}', expected x,z[,yaw]", SystemProperties.FLYBY_ORIGIN);
             return;
@@ -216,6 +216,11 @@ public final class FlybyRunner {
         }
         this.waitForFocus = SystemProperties.FLYBY_WAIT_FOR_FOCUS;
         this.exitWhenDone = SystemProperties.FLYBY_EXIT_WHEN_DONE;
+        if (!configured.needsWorld()) {
+            if (SystemProperties.FLYBY_JFR) LOGGER.warn("Flyby: angelica.flyby.jfr records flights only, not the {} route", configured.id());
+            LOGGER.info("Flyby started from properties: route={} ({} ticks) screenshots={} waitForTracy={} waitForFocus={} exitWhenDone={}", configured.id(), this.runTicks, SystemProperties.FLYBY_SCREENSHOTS, this.waitForTracy, this.waitForFocus, this.exitWhenDone);
+            return;
+        }
         this.jfr = SystemProperties.FLYBY_JFR;
         if (this.jfr && SystemProperties.FLYBY_VISITS > 1) {
             LOGGER.error("Flyby: angelica.flyby.jfr records one file per run and cannot cover {} visits; exiting instead of profiling only the first", SystemProperties.FLYBY_VISITS);
@@ -241,6 +246,8 @@ public final class FlybyRunner {
         this.runTicks = route.toTicks(this.runLength, speed);
         this.warmupTicks = Math.max(0, warmupTicks);
         this.tick = 0;
+        this.waitTicks = 0;
+        this.shot = 0;
         this.frameCount = 0;
         this.framesSeen = 0;
         this.waitForTracy = false;
@@ -292,7 +299,12 @@ public final class FlybyRunner {
         if (this.state == State.EXITING) {
             if (++this.tick >= EXIT_TICKS) {
                 this.state = State.DONE;
-                this.leave(mc);
+                if (this.route.needsWorld()) {
+                    this.leave(mc);
+                } else {
+                    LOGGER.info("Flyby complete, shutting down.");
+                    mc.shutdown();
+                }
             }
             return;
         }
@@ -303,6 +315,11 @@ public final class FlybyRunner {
                 this.checkHeapAtMenu();
                 this.afterMenu(mc);
             }
+            return;
+        }
+
+        if (!this.route.needsWorld()) {
+            if (this.state == State.WAITING) this.waitAtTitle(mc);
             return;
         }
 
@@ -375,7 +392,9 @@ public final class FlybyRunner {
 
     @SubscribeEvent
     public void onRenderTick(TickEvent.RenderTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || this.state != State.RUNNING) return;
+        if (event.phase != TickEvent.Phase.END) return;
+        if (this.state == State.TITLE_SHOTS) this.shootTitle(Minecraft.getMinecraft());
+        if (this.state != State.RUNNING) return;
 
         final long now = System.nanoTime();
         final long alloc = AllocBean.allocatedBytes();
@@ -390,13 +409,42 @@ public final class FlybyRunner {
         this.lastAllocBytes = alloc;
 
         if (this.shot < SystemProperties.FLYBY_SCREENSHOTS && this.tick >= this.nextShot) {
-            final Minecraft mc = Minecraft.getMinecraft();
-            final IChatComponent result = ScreenShotHelper.saveScreenshot(mc.mcDataDir, "flyby-shot-" + this.shot + ".png", mc.displayWidth, mc.displayHeight, mc.getFramebuffer());
-            LOGGER.info("Flyby screenshot {}", result.getUnformattedText());
+            this.saveShot(Minecraft.getMinecraft());
             if (SystemProperties.FLYBY_DEBUG_DUMP) DebugScreenOverlay.INSTANCE.describe(LOGGER, this.shot);
             this.shot++;
             this.nextShot += this.shotEvery;
         }
+    }
+
+    private static boolean atTitle(Minecraft mc) {
+        return mc.theWorld == null && mc.currentScreen != null;
+    }
+
+    private void waitAtTitle(Minecraft mc) {
+        final String awaited = !atTitle(mc) ? "the main menu"
+            : this.waitForTracy && !Tracy.isConnected() ? "Tracy connection"
+            : this.waitForFocus && !Display.isActive() ? "window focus" : null;
+        if (awaited != null) {
+            this.tick = 0;
+            if (this.waitTicks++ % 100 == 0) LOGGER.info("Flyby waiting for {}", awaited);
+            return;
+        }
+        if (++this.tick >= this.runTicks) this.state = State.TITLE_SHOTS;
+    }
+
+    private void shootTitle(Minecraft mc) {
+        if (this.shot < SystemProperties.FLYBY_SCREENSHOTS) {
+            this.saveShot(mc);
+            this.shot++;
+            return;
+        }
+        this.tick = 0;
+        this.state = this.exitWhenDone ? State.EXITING : State.DONE;
+    }
+
+    private void saveShot(Minecraft mc) {
+        final IChatComponent result = ScreenShotHelper.saveScreenshot(mc.mcDataDir, "flyby-shot-" + this.shot + ".png", mc.displayWidth, mc.displayHeight, mc.getFramebuffer());
+        LOGGER.info("Flyby screenshot {}", result.getUnformattedText());
     }
 
     private boolean awaitingDimension(Minecraft mc, EntityClientPlayerMP player) {
