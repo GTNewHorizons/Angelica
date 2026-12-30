@@ -64,6 +64,8 @@ final class ConvertedDraws {
         private ByteBuffer offsets;
         private final int[] patternEbos = new int[PATTERN_SLOTS];
         private final int[] patternVertices = new int[PATTERN_SLOTS];
+        int arrayFirst;
+        int arrayCount = -1;
     }
 
     static {
@@ -171,6 +173,8 @@ final class ConvertedDraws {
         final int out = PrimitiveConverter.outputCount(mode, count);
         if (out == 0) return;
         final boolean suspended = suspendVariableRestart(glCtx);
+        glCtx.convertedDraws.arrayFirst = first;
+        glCtx.convertedDraws.arrayCount = count;
         try {
             final int outMode = PrimitiveConverter.outputMode(mode);
             final int period = PATTERN_PERIOD[mode];
@@ -187,6 +191,7 @@ final class ConvertedDraws {
                 drawScratch(glCtx, instanced ? instancedKind(0, baseInstance) : DrawKind.PLAIN, outMode, out, type, 0, primcount, baseInstance);
             }
         } finally {
+            glCtx.convertedDraws.arrayCount = -1;
             if (suspended) setPrimitiveRestart(glCtx, true);
         }
     }

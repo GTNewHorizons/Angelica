@@ -180,7 +180,7 @@ public class GLStateManager {
             p = primaryContext;
             if (p == null) {
                 StackIdAllocator.beginContext();
-                p = new GLContextState();
+                p = new GLContextState(null);
                 primaryContext = p;
                 p.init();
                 StackIdAllocator.endContext();
@@ -190,10 +190,11 @@ public class GLStateManager {
     }
 
     private static GLContextState newContext() {
+        final GLContextState framebuffersOf = RENDER_BACKEND.sharesFramebuffers() ? primaryContext() : null;
         final GLContextState st;
         synchronized (GLStateManager.class) {
             StackIdAllocator.beginContext();
-            st = new GLContextState();
+            st = new GLContextState(framebuffersOf);
             st.init();
             StackIdAllocator.endContext();
         }
@@ -311,7 +312,10 @@ public class GLStateManager {
 
     public static boolean acquireDrawLock() {
         if (splashComplete) return false;
-        DRAW_LOCK.lock();
+        if (!DRAW_LOCK.tryLock()) {
+            RENDER_BACKEND.beforeLockWait();
+            DRAW_LOCK.lock();
+        }
         return true;
     }
 
@@ -630,6 +634,11 @@ public class GLStateManager {
         return RENDER_BACKEND.isCurrent();
     }
 
+    public static boolean isCurrent(Drawable drawable) throws LWJGLException {
+        final Boolean known = RENDER_BACKEND.handleIsCurrent(drawable);
+        return known != null ? known : drawable.isCurrent();
+    }
+
     public static void swapBuffers() throws LWJGLException {
         if (RENDER_BACKEND.handleSwapBuffers()) {
             return;
@@ -647,6 +656,7 @@ public class GLStateManager {
             return;
         }
         if (processMessages) pumpDisplayMessages();
+        RENDER_BACKEND.onDisplayUpdate();
         if (!RENDER_BACKEND.wantsDisplayUpdateGateTiming()) {
             Display.update(false);
             return;
@@ -713,6 +723,10 @@ public class GLStateManager {
 
     public static void setPresentSuppressed(boolean suppressed) {
         RENDER_BACKEND.setPresentSuppressed(suppressed);
+    }
+
+    public static void allowPresentSkip() {
+        RENDER_BACKEND.allowPresentSkip();
     }
 
     public static boolean hasSwapchainBackpressure() {

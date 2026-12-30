@@ -132,6 +132,7 @@ public class GLSMRedirector {
     private static final String Drawable = "org/lwjgl/opengl/Drawable";
     private static final String SharedDrawable = "org/lwjgl/opengl/SharedDrawable";
     private static final String Display = "org/lwjgl/opengl/Display";
+    private static final Set<String> DRAWABLE_CALLS = Set.of("makeCurrent", "releaseContext", "isCurrent");
 
     private static boolean isDrawableOwner(String owner) {
         return owner.startsWith(Drawable) || owner.equals(SharedDrawable);
@@ -1388,23 +1389,14 @@ public class GLSMRedirector {
                             mn.instructions.remove(prevNode);
                         }
                         changed = true;
-                    } else if (mNode.name.equals("makeCurrent") && isDrawableOwner(mNode.owner)) {
+                    } else if (DRAWABLE_CALLS.contains(mNode.name) && isDrawableOwner(mNode.owner)) {
                         mNode.setOpcode(Opcodes.INVOKESTATIC);
                         mNode.owner = GLStateManager;
-                        mNode.desc = "(L" + Drawable + ";)V";
+                        mNode.desc = mNode.desc.replace("()", "(L" + Drawable + ";)");
                         mNode.itf = false;
                         changed = true;
                         if (LOG_SPAM) {
-                            LOGGER.info("Redirecting call in {} to GLStateManager.makeCurrent()", transformedName);
-                        }
-                    } else if (mNode.name.equals("releaseContext") && isDrawableOwner(mNode.owner)) {
-                        mNode.setOpcode(Opcodes.INVOKESTATIC);
-                        mNode.owner = GLStateManager;
-                        mNode.desc = "(L" + Drawable + ";)V";
-                        mNode.itf = false;
-                        changed = true;
-                        if (LOG_SPAM) {
-                            LOGGER.info("Redirecting call in {} to GLStateManager.releaseContext()", transformedName);
+                            LOGGER.info("Redirecting call in {} to GLStateManager.{}{}", transformedName, mNode.name, mNode.desc);
                         }
                     } else if (mNode.name.equals("swapBuffers") && mNode.owner.equals(Display) && mNode.desc.equals("()V")) {
                         mNode.owner = GLStateManager;

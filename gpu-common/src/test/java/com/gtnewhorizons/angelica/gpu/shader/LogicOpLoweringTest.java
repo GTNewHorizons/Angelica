@@ -4,13 +4,17 @@ import com.gtnewhorizons.angelica.glsm.shader.SpirvCompiler;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.spirv.reflect.SpirvReflector;
 import com.gtnewhorizons.angelica.spirv.transform.ShaderTransformChain;
+import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.util.shaderc.Shaderc;
 
 import java.nio.ByteBuffer;
 import java.util.List;
+import java.util.Map;
 import java.util.function.IntBinaryOperator;
 
 import static com.gtnewhorizons.angelica.spirv.SpirvTestShaders.compileOrFail;
@@ -32,10 +36,18 @@ class LogicOpLoweringTest {
         return k;
     }
 
-    private static String lower(String source, long key) {
+    private static String preprocessed(String source) {
         final String pre = SpirvCompiler.preprocess(ShaderTransformChain.run(source, GL20.GL_FRAGMENT_SHADER), Shaderc.shaderc_fragment_shader, "logicop.frag", SpirvCompiler.Options.vulkanForced460Core());
         assertNotNull(pre);
-        return LogicOpLowering.lower(pre, key, 7);
+        return pre;
+    }
+
+    private static String lower(String source, long key) {
+        return LogicOpLowering.lower(preprocessed(source), key, 7);
+    }
+
+    private static LogicOpLowering.Lowered lowerLinked(String source, long key, Map<String, Integer> locations) {
+        return LogicOpLowering.lowerLinked(preprocessed(source), key, 7, new Object2IntOpenHashMap<>(locations));
     }
 
     private static List<String> compileAndReflectSamplers(String src) {
@@ -63,7 +75,7 @@ class LogicOpLoweringTest {
         assertTrue(out.contains("void angelica_logicOpMain()"), out);
         assertTrue(out.contains("#define ANGELICA_LOGIC_OP 13u"), out);
         assertTrue(out.contains("uniform sampler2D angelica_LogicOpDst0;"), out);
-        assertTrue(out.contains("color = angelica_logicOp(color, angelica_LogicOpDst0, vec4(255.0, 255.0, 255.0, 255.0));"), out);
+        assertTrue(out.contains("color = angelica_logicOp(color, texelFetch(angelica_LogicOpDst0, ivec2(gl_FragCoord.xy), 0), vec4(255.0, 255.0, 255.0, 255.0));"), out);
         assertEquals(List.of("tex", "angelica_LogicOpDst0"), compileAndReflectSamplers(out));
     }
 
@@ -76,8 +88,8 @@ class LogicOpLoweringTest {
             layout(location = 1) out vec4 b;
             void main() { a = vec4(1.0); b = vec4(0.5); c = vec4(0.25); }
             """, key(XOR, 0, LogicOpKey.CLASS_RGBA8, 2, LogicOpKey.CLASS_R16));
-        assertTrue(out.contains("a = angelica_logicOp(a, angelica_LogicOpDst0, vec4(255.0, 255.0, 255.0, 255.0));"), out);
-        assertTrue(out.contains("c = angelica_logicOp(c, angelica_LogicOpDst2, vec4(65535.0, 0.0, 0.0, 0.0));"), out);
+        assertTrue(out.contains("a = angelica_logicOp(a, texelFetch(angelica_LogicOpDst0, ivec2(gl_FragCoord.xy), 0), vec4(255.0, 255.0, 255.0, 255.0));"), out);
+        assertTrue(out.contains("c = angelica_logicOp(c, texelFetch(angelica_LogicOpDst2, ivec2(gl_FragCoord.xy), 0), vec4(65535.0, 0.0, 0.0, 0.0));"), out);
         assertFalse(out.contains("angelica_LogicOpDst1"), out);
         assertFalse(out.contains("b = angelica_logicOp"), out);
         assertEquals(List.of("angelica_LogicOpDst0", "angelica_LogicOpDst2"), compileAndReflectSamplers(out));
@@ -91,8 +103,8 @@ class LogicOpLoweringTest {
             layout(location = 1) out vec4 fragData[N];
             void main() { fragData[0] = vec4(1.0); fragData[1] = vec4(0.0); fragData[2] = vec4(0.5); }
             """, key(OR_REVERSE, 1, LogicOpKey.CLASS_RGBA8, 3, LogicOpKey.CLASS_RGBA8));
-        assertTrue(out.contains("fragData[0] = angelica_logicOp(fragData[0], angelica_LogicOpDst1,"), out);
-        assertTrue(out.contains("fragData[2] = angelica_logicOp(fragData[2], angelica_LogicOpDst3,"), out);
+        assertTrue(out.contains("fragData[0] = angelica_logicOp(fragData[0], texelFetch(angelica_LogicOpDst1, ivec2(gl_FragCoord.xy), 0),"), out);
+        assertTrue(out.contains("fragData[2] = angelica_logicOp(fragData[2], texelFetch(angelica_LogicOpDst3, ivec2(gl_FragCoord.xy), 0),"), out);
         assertFalse(out.contains("fragData[1] = angelica_logicOp"), out);
         assertEquals(List.of("angelica_LogicOpDst1", "angelica_LogicOpDst3"), compileAndReflectSamplers(out));
     }
@@ -104,7 +116,7 @@ class LogicOpLoweringTest {
             out float v;
             void main() { v = 0.5; }
             """, key(XOR, 0, LogicOpKey.CLASS_R8));
-        assertTrue(out.contains("v = angelica_logicOp(vec4(v, 0.0, 0.0, 0.0), angelica_LogicOpDst0, vec4(255.0, 0.0, 0.0, 0.0)).x;"), out);
+        assertTrue(out.contains("v = angelica_logicOp(vec4(v, 0.0, 0.0, 0.0), texelFetch(angelica_LogicOpDst0, ivec2(gl_FragCoord.xy), 0), vec4(255.0, 0.0, 0.0, 0.0)).x;"), out);
         assertEquals(List.of("angelica_LogicOpDst0"), compileAndReflectSamplers(out));
     }
 
@@ -122,7 +134,7 @@ class LogicOpLoweringTest {
                 if (angelica_FragData0.a <= angelica_currentAlphaTest) discard;
             }
             """, key(OR_REVERSE, 0, LogicOpKey.CLASS_RGBA8));
-        assertTrue(out.contains("angelica_FragData0 = angelica_logicOp(angelica_FragData0, angelica_LogicOpDst0,"), out);
+        assertTrue(out.contains("angelica_FragData0 = angelica_logicOp(angelica_FragData0, texelFetch(angelica_LogicOpDst0, ivec2(gl_FragCoord.xy), 0),"), out);
         assertEquals(List.of("tex", "angelica_LogicOpDst0"), compileAndReflectSamplers(out));
     }
 
@@ -135,6 +147,45 @@ class LogicOpLoweringTest {
             void main() { a = vec4(1.0); b = vec4(0.0); }
             """, key(XOR, 0, LogicOpKey.CLASS_RGBA8)));
         assertTrue(e.getMessage().contains("program 7"), e.getMessage());
+    }
+
+    @Test
+    void linkedLocationsReplaceThoseOfTheSource() {
+        final LogicOpLowering.Lowered lowered = lowerLinked("""
+            #version 330 core
+            const int AT = 0;
+            const int COUNT = 2;
+            layout(location = AT) out vec4 a;
+            out vec4 b;
+            out vec4 rest[COUNT];
+            out ivec4 integer;
+            out vec4 unlinked;
+            void main() { a = b = rest[0] = rest[1] = unlinked = vec4(1.0); integer = ivec4(1); }
+            """, key(XOR, 1, LogicOpKey.CLASS_RGBA8, 2, LogicOpKey.CLASS_RGBA8, 4, LogicOpKey.CLASS_RGBA8, 5, LogicOpKey.CLASS_RGBA8),
+            Map.of("a", 5, "b", 4, "rest", 1, "integer", 0));
+        final String out = lowered.source();
+        assertEquals(0b110110, lowered.slots());
+        for (String expected : List.of("a = angelica_logicOp(a, texelFetch(angelica_LogicOpDst5, ivec2(gl_FragCoord.xy), 0),", "b = angelica_logicOp(b, texelFetch(angelica_LogicOpDst4, ivec2(gl_FragCoord.xy), 0),", "rest[0] = angelica_logicOp(rest[0], texelFetch(angelica_LogicOpDst1, ivec2(gl_FragCoord.xy), 0),",
+            "rest[1] = angelica_logicOp(rest[1], texelFetch(angelica_LogicOpDst2, ivec2(gl_FragCoord.xy), 0),")) assertTrue(out.contains(expected), out);
+        assertFalse(out.contains("angelica_logicOp(unlinked") || out.contains("angelica_logicOp(integer"), out);
+    }
+
+    private static final String TEXTURED = "#version 330 core\nuniform sampler2D tex;\nout vec4 color;\nvoid main() { color = texture(tex, vec2(0.5)); }\n";
+
+    @Test
+    void theDestinationOfALinkedProgramTakesNoSampler() {
+        final String out = lowerLinked(TEXTURED, key(XOR, 0, LogicOpKey.CLASS_RGBA8), Map.of("color", 0)).source();
+        assertTrue(out.contains("uniform texture2D angelica_LogicOpDst0;"), out);
+        assertEquals(List.of("tex"), compileAndReflectSamplers(out));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {GL11.GL_CLEAR, GL11.GL_SET, GL11.GL_COPY_INVERTED})
+    void anOperationThatDoesNotReadTheTargetDeclaresNone(int op) {
+        final LogicOpLowering.Lowered lowered = lowerLinked(TEXTURED, key(LogicOpKey.mesaOp(op), 0, LogicOpKey.CLASS_RGBA8), Map.of("color", 0));
+        assertEquals(1, lowered.slots());
+        assertFalse(lowered.source().contains(LogicOpLowering.DST_SAMPLER_PREFIX), lowered.source());
+        assertEquals(List.of("tex"), compileAndReflectSamplers(lowered.source()));
     }
 
     @Test
@@ -165,6 +216,9 @@ class LogicOpLoweringTest {
         };
         for (int i = 0; i < 16; i++) {
             int mode = 0;
+            boolean reads = false;
+            for (int s = 0; s < 2; s++) reads |= ((gl[i].applyAsInt(s, 0) ^ gl[i].applyAsInt(s, 1)) & 1) != 0;
+            assertEquals(reads, LogicOpKey.readsDestination(LogicOpKey.mesaOp(GL11.GL_CLEAR + i)), "reads, GL opcode 0x" + Integer.toHexString(GL11.GL_CLEAR + i));
             for (int s = 0; s < 2; s++) {
                 for (int d = 0; d < 2; d++) {
                     mode |= (gl[i].applyAsInt(s, d) & 1) << (2 * s + d);

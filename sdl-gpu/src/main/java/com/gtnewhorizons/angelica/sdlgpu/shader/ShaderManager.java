@@ -126,7 +126,7 @@ public final class ShaderManager {
     private static final TransformOptions TRANSFORM_OPTIONS = new TransformOptions(true, true, true, true,
         ContextState.MAX_SAMPLERS, ContextState.MAX_IMAGE_UNITS, true, SpirvCompiler.Options.vulkanForced460Core(),
         ShaderType.VERTEX, EnumSet.of(ShaderType.VERTEX, ShaderType.FRAGMENT), EnumSet.copyOf(Arrays.asList(GRAPHICS_STAGES)),
-        EnumSet.of(ShaderType.VERTEX, ShaderType.FRAGMENT, ShaderType.COMPUTE));
+        EnumSet.of(ShaderType.VERTEX, ShaderType.FRAGMENT, ShaderType.COMPUTE), true, false);
 
     private static final int DEFAULT_UBO_BINDING = 0;
 
@@ -214,23 +214,12 @@ public final class ShaderManager {
         return new PrewarmCache.Stage<>(shader.compiled ? ShaderCacheIO.toHeap(shader.spirv) : null, shader.reflection, shader.bindingMap, shader.compiledBoolUniforms, shader.compiledUniformDefaults, shader.compiledSource);
     }
 
-    private PrewarmCache.Stage<GraphicsBindingMap> @Nullable [] linkInputsOrFailLink(ProgramObject prog) {
-        // Keep linkInput inside this monitor: a concurrent detach-and-delete frees the stage's native SPIR-V.
-        synchronized (objects) {
-            final ShaderObject<GraphicsBindingMap>[] attached = objects.stagesOrFailLink(prog);
-            if (attached == null) return null;
-            @SuppressWarnings("unchecked")
-            final PrewarmCache.Stage<GraphicsBindingMap>[] inputs = (PrewarmCache.Stage<GraphicsBindingMap>[]) new PrewarmCache.Stage<?>[attached.length];
-            for (int i = 0; i < attached.length; i++) if (attached[i] != null) inputs[i] = linkInput(attached[i]);
-            return inputs;
-        }
-    }
-
     public void linkProgram(int program) {
         final ProgramObject prog = objects.program(program);
         if (prog == null) return;
         prog.uniformEntries = null;
-        final PrewarmCache.Stage<GraphicsBindingMap>[] inputs = linkInputsOrFailLink(prog);
+        @SuppressWarnings("unchecked")
+        final PrewarmCache.Stage<GraphicsBindingMap>[] inputs = objects.copyStagesOrFailLink(prog, PrewarmCache.Stage[]::new, ShaderManager::linkInput);
         if (inputs == null) return;
 
         final PrewarmCache.Stage<GraphicsBindingMap> vs = inputs[ShaderType.VERTEX.ordinal()];

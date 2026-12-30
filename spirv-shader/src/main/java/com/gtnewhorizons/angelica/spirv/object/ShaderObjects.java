@@ -10,6 +10,8 @@ import java.nio.IntBuffer;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.IntFunction;
 import java.util.function.Supplier;
 
 public final class ShaderObjects<M, P extends LinkedProgram> {
@@ -132,6 +134,14 @@ public final class ShaderObjects<M, P extends LinkedProgram> {
             byStage[stage] = shader;
         }
         return byStage;
+    }
+
+    public synchronized <T> T @Nullable [] copyStagesOrFailLink(P program, IntFunction<T[]> newArray, Function<ShaderObject<M>, T> copy) {
+        final ShaderObject<M>[] byStage = stagesOrFailLink(program);
+        if (byStage == null) return null;
+        final T[] copies = newArray.apply(byStage.length);
+        for (int i = 0; i < byStage.length; i++) if (byStage[i] != null) copies[i] = copy.apply(byStage[i]);
+        return copies;
     }
 
     public void releaseAll(Consumer<? super P> releaseProgram) {

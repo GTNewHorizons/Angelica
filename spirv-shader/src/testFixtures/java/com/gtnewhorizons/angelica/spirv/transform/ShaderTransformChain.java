@@ -20,7 +20,7 @@ public final class ShaderTransformChain {
 
     public static final TransformOptions SDL_OPTIONS = new TransformOptions(true, true, true, true, 16, 8, true, SpirvCompiler.Options.vulkanForced460Core(),
         ShaderType.VERTEX, EnumSet.of(ShaderType.VERTEX, ShaderType.FRAGMENT), EnumSet.of(ShaderType.VERTEX, ShaderType.FRAGMENT),
-        EnumSet.of(ShaderType.VERTEX, ShaderType.FRAGMENT, ShaderType.COMPUTE));
+        EnumSet.of(ShaderType.VERTEX, ShaderType.FRAGMENT, ShaderType.COMPUTE), true, false);
 
     private ShaderTransformChain() {}
 

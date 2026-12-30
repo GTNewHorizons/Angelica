@@ -43,6 +43,8 @@ public abstract class RenderBackend {
     public void prewarmShader(String transformedSource, GLSLParser.Translation_unitContext bodyTree, int headerLen, int glShaderType) {}
     public void clearShaderPrewarmCache() {}
 
+    public void onShaderPackReloaded(String pack) {}
+
     public abstract void init();
     public abstract void shutdown();
     public abstract boolean isAvailable();
@@ -61,7 +63,9 @@ public abstract class RenderBackend {
     public int getPriority() { return 0; }
 
     public boolean isIndirectRequired() { return false; }
+    public boolean prefersIndirectDraws() { return false; }
     public boolean supportsGeometryShaders() { return true; }
+    public boolean supportsTessellationShaders() { return true; }
     public boolean requiresSpirvShaders() { return false; }
     public boolean requiresSamplerAliasDedup() { return false; }
     public boolean supportsGraphicsStageStorageWrites() { return true; }
@@ -81,8 +85,10 @@ public abstract class RenderBackend {
     public boolean programHasFlatFragmentInputs(int program) { return false; }
 
     public boolean framebufferCompletenessIsMeaningful() { return true; }
+    public boolean sharesFramebuffers() { return false; }
     public void onPersistentBufferWrite(int glId, long offset, long size) {}
     public boolean isBufferImmutable(int glId) { return false; }
+    public boolean isBufferWrittenElsewhere(int target) { return false; }
 
     public boolean isAnisotropicSupported() { return true; }
 
@@ -268,6 +274,16 @@ public abstract class RenderBackend {
 
     public final boolean isPresentSuppressed() { return presentSuppressed; }
 
+    private boolean presentSkippable;
+
+    public final void allowPresentSkip() { presentSkippable = true; }
+
+    public final boolean takePresentSkip() {
+        final boolean skippable = presentSkippable;
+        presentSkippable = false;
+        return skippable;
+    }
+
     public void onFrameBegin() {
         if (GLStateManager.takeStateSeedPending()) {
             GLSMAttribStack.replayStateToBackend();
@@ -278,11 +294,16 @@ public abstract class RenderBackend {
 
     public void onFrameEnd() {}
 
+    public void onDisplayUpdate() {}
+
+    public void beforeLockWait() {}
+
     /** Fired by lwjgl3ify Display before a mutation that recreates the swapchain. */
     public void onPreSwapchainInvalidatingChange(Object change) { bumpDisplayGeneration(); }
 
     public boolean handleMakeCurrent(Object drawable) { return false; }
     public boolean handleReleaseContext(Object drawable) { return false; }
+    public Boolean handleIsCurrent(Object drawable) { return null; }
     public boolean handleSwapBuffers() { return false; }
     public void onRenderThreadReleased(Thread thread) {}
 
@@ -294,6 +315,7 @@ public abstract class RenderBackend {
     }
 
     public String getTransferDebugInfo() { return null; }
+    public void appendDebugLines(List<String> lines) {}
 
     public long beginVoxelizationBatch(int ssboBinding) { return 0L; }
     public void voxelizeRegion(long pass, boolean rebindVertexBuffer, float x, float y, float z, int rangeBase, int rangeCount, int vertexTotal) {}
@@ -660,6 +682,11 @@ public abstract class RenderBackend {
     public abstract void renderbufferStorage(int target, int internalformat, int width, int height);
     public abstract void renderbufferStorageMultisample(int target, int samples, int internalformat, int width, int height);
     public abstract void framebufferRenderbuffer(int target, int attachment, int renderbuffertarget, int renderbuffer);
+
+    public boolean tryShowTexture(int texture) {
+        return false;
+    }
+
     public abstract int checkFramebufferStatus(int target);
     public abstract void blitFramebuffer(int srcX0, int srcY0, int srcX1, int srcY1, int dstX0, int dstY0, int dstX1, int dstY1, int mask, int filter);
     public abstract void drawBuffers(int buffer);
@@ -909,6 +936,7 @@ public abstract class RenderBackend {
     public long getQueryObjectui64(int id, int pname) { throw new UnsupportedOperationException("timer queries unsupported"); }
 
     public boolean supportsGpuProfiling() { return false; }
+    public String gpuProfilingApi() { return "OpenGL"; }
     public int genQuery() { throw new UnsupportedOperationException("timer queries unsupported"); }
     public void deleteQuery(int query) { throw new UnsupportedOperationException("timer queries unsupported"); }
     public void queryCounter(int query) { throw new UnsupportedOperationException("timer queries unsupported"); }

@@ -18,6 +18,8 @@ public final class SystemProperties {
     // Backend selection
     public static final String KEY_USE_SDL_GPU = "angelica.sdlgpu.enable";
     public static final Boolean SDL_GPU_OVERRIDE = parseBooleanOverride(KEY_USE_SDL_GPU);
+    public static final String KEY_USE_VULKAN = "angelica.vulkan.enable";
+    public static final Boolean VULKAN_OVERRIDE = parseBooleanOverride(KEY_USE_VULKAN);
     public static final String GL_PROFILE = System.getProperty("angelica.glProfile", "");
     public static final boolean DISABLE_NVIDIA_WORKAROUND = Boolean.getBoolean("angelica.disableNvidiaWorkaround");
     public static final boolean DISABLE_LTW_WORKAROUND = Boolean.getBoolean("angelica.disableLtwWorkaround");
@@ -41,9 +43,15 @@ public final class SystemProperties {
     public static final boolean DISABLE_SDL_PRESENTER_THREAD = Boolean.getBoolean("angelica.sdlgpu.disablePresenterThread");
     public static final boolean SDL_DISABLE_IN_PASS_CLEAR = Boolean.getBoolean("angelica.sdlgpu.disableInPassClear");
 
+    public static final boolean VULKAN_DEBUG = Boolean.getBoolean("angelica.vulkan.debug");
+    public static final String VULKAN_DEVICE = System.getProperty("angelica.vulkan.device", "");
+    public static final boolean VULKAN_ALLOW_CPU_DEVICE = Boolean.getBoolean("angelica.vulkan.allowCpuDevice");
+    public static final String VULKAN_DISABLED_EXTENSIONS = System.getProperty("angelica.vulkan.disableExtension", "");
+
     // Tracy
     public static final Boolean TRACY_OVERRIDE = parseBooleanOverride("angelica.tracy");
     public static final Boolean TRACY_FINE_ZONES_OVERRIDE = parseBooleanOverride("angelica.tracy.fineZones");
+    public static final Boolean TRACY_GPU_ZONES_OVERRIDE = parseBooleanOverride("angelica.tracy.gpuZones");
     public static final String TRACY_DIR = System.getProperty("angelica.tracy.dir", "angelica" + File.separator + "natives" + File.separator + "tracy");
     public static final Integer TRACY_MAX_SRC_LOCS_OVERRIDE = Integer.getInteger("angelica.tracy.maxSrcLocs");
     public static final Boolean TRACY_FRAME_IMAGES_OVERRIDE = parseBooleanOverride("angelica.tracy.frameImages");

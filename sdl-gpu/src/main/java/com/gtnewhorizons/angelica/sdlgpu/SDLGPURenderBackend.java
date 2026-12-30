@@ -134,6 +134,7 @@ import org.lwjglx.opengl.Display;
 import me.eigenraven.lwjgl3ify.api.DisplayEvents;
 import com.gtnewhorizons.angelica.gpu.compat.Lwjgl3GLCapabilitiesShim;
 import com.gtnewhorizons.angelica.spirv.util.GlReturns;
+import com.gtnewhorizons.angelica.spirv.link.GlslTypes;
 import com.gtnewhorizons.angelica.spirv.link.UniformMemberInfo;
 import com.gtnewhorizons.angelica.spirv.link.UniformNames;
 import com.gtnewhorizons.angelica.spirv.object.ShaderObject;
@@ -2786,16 +2787,13 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
             } else {
                 UniformMemberInfo umi = prog.anyBlockMemberInfo(loc);
                 if (umi == null) umi = prog.locationToMemberInfo.get(loc);
+                glType = GlslTypes.UNKNOWN;
                 if (umi != null) {
-                    glType = FormatMap.mapMemberInfoToGlType(umi);
+                    glType = GlslTypes.of(umi.baseType(), umi.vectorSize(), umi.columns(), prog.boolUniforms.contains(UniformNames.withoutIndices(name)));
                     arrayLen = Math.max(1, umi.arrayLen());
                     array = umi.arrayStride() > 0;
-                } else {
-                    glType = GL20.GL_FLOAT_VEC4;
                 }
-                if (prog.boolUniforms.contains(UniformNames.withoutIndices(name))) {
-                    glType = FormatMap.remapUnsignedIntToBool(glType);
-                }
+                if (glType == GlslTypes.UNKNOWN) glType = GL20.GL_FLOAT_VEC4;
             }
             result.add(new UniformEntry(array ? name + "[0]" : name, glType, arrayLen));
         }
@@ -3135,14 +3133,7 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
     }
 
     @Override public int genBuffers() { return resourceManager.genBuffer(); }
-    @Override public void deleteBuffers(int buffer) { deleteBuffer(buffer); }
-    @Override public void deleteBuffers(IntBuffer buffers) {
-        for (int i = 0; i < buffers.remaining(); i++) {
-            deleteBuffer(buffers.get(buffers.position() + i));
-        }
-    }
-
-    private void deleteBuffer(int buffer) {
+    @Override public void deleteBuffers(int buffer) {
         if (buffer != 0) {
             freePlainMappingFor(buffer, false);
             unbindDeletedBuffer(s(), buffer);
@@ -3461,43 +3452,6 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
         } else if (previous != null) {
             MemoryUtil.memFree(previous);
         }
-    }
-
-
-    private static final int STACK_PRIM_BYTES_MAX = 64 * 1024;
-
-    @Override public void bufferData(int target, int[] data, int usage) {
-        final int bytes = data.length * 4;
-        if (bytes <= STACK_PRIM_BYTES_MAX) {
-            try (var stack = MemoryStack.stackPush()) {
-                final ByteBuffer buf = stack.malloc(bytes);
-                buf.asIntBuffer().put(data);
-                buf.position(0).limit(bytes);
-                bufferData(target, buf, usage);
-            }
-            return;
-        }
-        final ByteBuffer buf = MemoryUtil.memAlloc(bytes);
-        buf.asIntBuffer().put(data);
-        bufferData(target, buf, usage);
-        MemoryUtil.memFree(buf);
-    }
-
-    @Override public void bufferData(int target, float[] data, int usage) {
-        final int bytes = data.length * 4;
-        if (bytes <= STACK_PRIM_BYTES_MAX) {
-            try (var stack = MemoryStack.stackPush()) {
-                final ByteBuffer buf = stack.malloc(bytes);
-                buf.asFloatBuffer().put(data);
-                buf.position(0).limit(bytes);
-                bufferData(target, buf, usage);
-            }
-            return;
-        }
-        final ByteBuffer buf = MemoryUtil.memAlloc(bytes);
-        buf.asFloatBuffer().put(data);
-        bufferData(target, buf, usage);
-        MemoryUtil.memFree(buf);
     }
 
     @Override public void bufferSubData(int target, long offset, ByteBuffer data) {

@@ -49,7 +49,7 @@ public final class MainThreadPump {
     }
 
     public void pumpMessages() {
-        Tracy.beginZone(Z_DISPLAY_MESSAGES);
+        Tracy.beginCpuZone(Z_DISPLAY_MESSAGES);
         try {
             if (isMainThread.getAsBoolean()) {
                 pumpBody.run();

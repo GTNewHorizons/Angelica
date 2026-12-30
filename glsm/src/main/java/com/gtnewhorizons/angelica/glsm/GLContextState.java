@@ -3,6 +3,8 @@ package com.gtnewhorizons.angelica.glsm;
 import com.gtnewhorizon.gtnhlib.client.renderer.stacks.IStateStack;
 import it.unimi.dsi.fastutil.ints.Int2IntMap;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
+import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
+import it.unimi.dsi.fastutil.ints.Int2ObjectMaps;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import com.gtnewhorizons.angelica.glsm.stacks.AlphaStateStack;
 import com.gtnewhorizons.angelica.glsm.stacks.ArrayStateStack;
@@ -50,6 +52,7 @@ import org.joml.Matrix4d;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fStack;
 import org.joml.Vector4f;
+import org.jetbrains.annotations.Nullable;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
@@ -71,6 +74,8 @@ import java.nio.charset.CharsetDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+
+import static com.gtnewhorizons.angelica.glsm.backend.BackendManager.RENDER_BACKEND;
 
 public class GLContextState {
     final ExitStateCapture exitCapture = new ExitStateCapture(this);
@@ -243,7 +248,7 @@ public class GLContextState {
     public final Color4Stack clearColor = member(new Color4Stack(StackIdAllocator.nextId(), new Color4(0.0F, 0.0F, 0.0F, 0.0F)).restoreBit(StateSet.R_CLEAR_COLOR));
     public final ColorMaskStack colorMask = member(new ColorMaskStack(StackIdAllocator.nextId()));
     public final FramebufferState defaultFramebufferState = new FramebufferState(GLSMFramebuffer.DEFAULT_DRAW_BUFFER, GLSMFramebuffer.DEFAULT_DRAW_BUFFER);
-    public final Int2ObjectOpenHashMap<FramebufferState> framebufferStates = new Int2ObjectOpenHashMap<>();
+    public final Int2ObjectMap<FramebufferState> framebufferStates;
     public final DrawBuffersStack drawBuffer = member(new DrawBuffersStack(StackIdAllocator.nextId(), StateSet.R_DRAW_BUFFER, defaultFramebufferState));
     public final ReadBufferStack readBuffer = member(new ReadBufferStack(StackIdAllocator.nextId(), StateSet.R_READ_BUFFER, defaultFramebufferState));
     public final IntegerStateStack logicOpMode = member(new IntegerStateStack(GL11.GL_COPY, StackIdAllocator.nextId()).restoreBit(StateSet.R_LOGIC_OP));
@@ -407,7 +412,7 @@ public class GLContextState {
     public boolean vanillaBlendEnabledBefore;
     public int drawFramebuffer = 0;
     public int readFramebuffer = 0;
-    public final Int2ObjectOpenHashMap<int[]> framebufferTextures = new Int2ObjectOpenHashMap<>();
+    public final Int2ObjectMap<int[]> framebufferTextures;
     public int texGenGeneration;
     public int defaultVAO;
     public final VAOManager vaos = new VAOManager(generations);
@@ -439,6 +444,7 @@ public class GLContextState {
     public final FloatBuffer projectionMatrixBuffer = BufferUtils.createFloatBuffer(16);
     public final ShaderManager ffp = new ShaderManager();
     public final int[] genericCurrentIssued = new int[GENERIC_CURRENT_SLOTS];
+    public int genericIssuedGeneration;
 
     public void resetGenericCurrent() {
         for (int i = 0; i < GENERIC_CURRENT_SLOTS; i++) genericCurrent.setInt(i, genericCurrentDefault(i));
@@ -450,7 +456,10 @@ public class GLContextState {
 
     static final int GENERIC_CURRENT_ONE = Float.floatToRawIntBits(1.0f);
 
-    GLContextState() {
+    GLContextState(@Nullable GLContextState framebuffersOf) {
+        final boolean shared = RENDER_BACKEND.sharesFramebuffers();
+        framebufferStates = framebuffersOf != null ? framebuffersOf.framebufferStates : shared ? Int2ObjectMaps.synchronize(new Int2ObjectOpenHashMap<>()) : new Int2ObjectOpenHashMap<>();
+        framebufferTextures = framebuffersOf != null ? framebuffersOf.framebufferTextures : shared ? Int2ObjectMaps.synchronize(new Int2ObjectOpenHashMap<>()) : new Int2ObjectOpenHashMap<>();
         resetGenericCurrent();
         for (int i = 0; i < GENERIC_CURRENT_SLOTS; i++) genericCurrentIssued[i] = genericCurrentDefault(i);
         clipControl.setInt(0, GL20.GL_LOWER_LEFT);

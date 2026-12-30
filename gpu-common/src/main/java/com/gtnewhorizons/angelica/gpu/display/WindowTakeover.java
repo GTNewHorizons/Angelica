@@ -16,6 +16,8 @@ import java.util.function.LongConsumer;
 
 public final class WindowTakeover {
 
+    private static ByteBuffer[] icons;
+
     private final Logger log;
     private final String backend;
     private final @Nullable IntConsumer request;
@@ -24,7 +26,6 @@ public final class WindowTakeover {
     private volatile boolean disarmed;
     private volatile Throwable failure;
     private boolean listenersRegistered;
-    private ByteBuffer[] icons;
 
     public WindowTakeover(String logger, String backend, @Nullable IntConsumer request, LongConsumer take) {
         log = LogManager.getLogger(logger);
@@ -33,8 +34,8 @@ public final class WindowTakeover {
         this.take = take;
     }
 
-    public void rememberIcons(ByteBuffer[] icons) {
-        this.icons = icons;
+    public static void rememberIcons(ByteBuffer[] icons) {
+        WindowTakeover.icons = icons;
     }
 
     public boolean createWindow(PixelFormat format, ContextAttribs attribs) {

@@ -26,12 +26,16 @@ public final class ZeroValues {
     }
 
     public int[] sizes(GLSLParser.@Nullable Array_specifierContext declarator, GLSLParser.@Nullable Array_specifierContext type) {
+        return sizes(declarator, type, null);
+    }
+
+    public int[] sizes(GLSLParser.@Nullable Array_specifierContext declarator, GLSLParser.@Nullable Array_specifierContext type, @Nullable Integer unsizedOuter) {
         final List<GLSLParser.DimensionContext> outer = declarator == null ? List.of() : declarator.dimension();
         final List<GLSLParser.DimensionContext> inner = type == null ? List.of() : type.dimension();
         final int[] sizes = new int[outer.size() + inner.size()];
         for (int d = 0; d < sizes.length; d++) {
             final GLSLParser.DimensionContext dimension = d < outer.size() ? outer.get(d) : inner.get(d - outer.size());
-            final Integer size = constants.value(dimension.constant_expression());
+            final Integer size = d == 0 && dimension.constant_expression() == null ? unsizedOuter : constants.value(dimension.constant_expression());
             if (size == null) throw new UnsupportedOperationException("the array size " + dimension.getText() + " is not a constant expression");
             sizes[d] = size;
         }
@@ -47,17 +51,30 @@ public final class ZeroValues {
         return out;
     }
 
+    public void appendZeroGlobal(StringBuilder out, String type, String name, int[] sizes) {
+        appendDimensions(out.append(type).append(' ').append(name), sizes, 0).append(" = ").append(zero(type, sizes)).append("; ");
+    }
+
     public String zero(String type, int[] sizes) {
         final StringBuilder out = new StringBuilder();
         appendArray(out, type, sizes, 0, zero(type));
         return out.toString();
     }
 
+    public String zero(String struct, GLSLParser.Struct_declaration_listContext members, int[] sizes) {
+        final StringBuilder out = new StringBuilder();
+        appendArray(out, struct, sizes, 0, zero(struct, members));
+        return out.toString();
+    }
+
     public String zero(String type) {
         final GLSLParser.Struct_specifierContext struct = index.structs().get(type);
-        if (struct == null) return type + "(0)";
-        final StringBuilder out = new StringBuilder(type).append('(');
-        forEachField(struct.struct_declaration_list(), (member, field) -> {
+        return struct == null ? type + "(0)" : zero(type, struct.struct_declaration_list());
+    }
+
+    private String zero(String struct, GLSLParser.Struct_declaration_listContext members) {
+        final StringBuilder out = new StringBuilder(struct).append('(');
+        forEachField(members, (member, field) -> {
             if (out.charAt(out.length() - 1) != '(') out.append(", ");
             out.append(zero(typeName(member.type_specifier()), sizes(member, field)));
         });

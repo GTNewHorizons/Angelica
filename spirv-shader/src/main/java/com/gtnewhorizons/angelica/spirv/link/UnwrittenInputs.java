@@ -59,11 +59,11 @@ public final class UnwrittenInputs {
         }
         if (unwritten.isEmpty()) return null;
 
-        final ShaderIndex index = index(consumer);
+        final ShaderIndex index = index(consumer.source, consumer.type);
         final Set<String> locatedVariables = located(index, "in", false);
         final Set<String> locatedBlocks = located(index, "in", true);
         if (!Collections.disjoint(unwritten.keySet(), locatedVariables) || !Collections.disjoint(unwritten.keySet(), locatedBlocks)) {
-            final ShaderIndex producerIndex = index(producer);
+            final ShaderIndex producerIndex = index(producer.source, producer.type);
             final Set<String> outputVariables = located(producerIndex, "out", false);
             final Set<String> outputBlocks = located(producerIndex, "out", true);
             final BitSet written = new BitSet();
@@ -77,27 +77,32 @@ public final class UnwrittenInputs {
             if (unwritten.isEmpty()) return null;
         }
 
+        final String stage = consumer.type.name().toLowerCase(Locale.ROOT);
         for (GLSLParser.DeclarationContext declaration : index.globalDeclarations()) {
             if (declaration.LEFT_BRACE() == null || !ShaderIndex.hasStorageQualifier(declaration.type_qualifier(), "in")) continue;
             final String block = declaration.IDENTIFIER(0).getText();
-            if (unwritten.containsKey(block)) return error("input block '" + block + "' is not an output of the previous stage");
+            if (unwritten.containsKey(block)) return error(rejection(stage, block, true, glslVersion));
         }
-        if (glslVersion >= STRICT_VERSION) {
-            for (String name : unwritten.keySet()) {
-                if (CompatShaderTransformer.isBuiltinVarying(name)) continue;
-                return error(consumer.type.name().toLowerCase(Locale.ROOT) + " shader input '" + name + "' has no matching output in the previous stage");
-            }
+        for (String name : unwritten.keySet()) {
+            final String rejection = rejection(stage, name, false, glslVersion);
+            if (rejection != null) return error(rejection);
         }
         return new Resolution(null, zeroed(index, unwritten.keySet()), unwritten.keySet());
+    }
+
+    public static @Nullable String rejection(String consumer, String name, boolean block, int glslVersion) {
+        if (block) return "input block '" + name + "' is not an output of the previous stage";
+        if (glslVersion < STRICT_VERSION || CompatShaderTransformer.isBuiltinVarying(name)) return null;
+        return consumer + " shader input '" + name + "' has no matching output in the previous stage";
     }
 
     private static Resolution error(String error) {
         return new Resolution(error, null, Set.of());
     }
 
-    private static ShaderIndex index(Stage stage) {
-        final String preprocessed = SpirvCompiler.preprocess(stage.source, ShaderTransform.shaderKindFor(stage.type.id), "unwritten", SpirvCompiler.Options.vulkanForced460Core());
-        if (preprocessed == null) throw new UnsupportedOperationException("the " + stage.type + " source does not preprocess");
+    public static ShaderIndex index(String source, ShaderType stage) {
+        final String preprocessed = SpirvCompiler.preprocess(source, ShaderTransform.shaderKindFor(stage.id), "unwritten", SpirvCompiler.Options.vulkanForced460Core());
+        if (preprocessed == null) throw new UnsupportedOperationException("the " + stage + " source does not preprocess");
         return new ShaderIndex(GlslTransformUtils.parseFullQuiet(preprocessed), preprocessed);
     }
 
@@ -138,16 +143,13 @@ public final class UnwrittenInputs {
         for (GLSLParser.Typeless_declarationContext declarator : declarators) {
             final String name = declarator.IDENTIFIER().getText();
             final int[] sizes = zeros.sizes(declarator.array_specifier(), type.type_specifier().array_specifier());
-            final boolean unwritten = names.contains(name);
-            if (!unwritten) out.append(index.text(type.type_qualifier())).append(' ');
-            ZeroValues.appendDimensions(out.append(base).append(' ').append(name), sizes, 0);
-            if (unwritten) out.append(" = ").append(zeros.zero(base, sizes));
-            out.append("; ");
+            if (names.contains(name)) zeros.appendZeroGlobal(out, base, name, sizes);
+            else ZeroValues.appendDimensions(out.append(index.text(type.type_qualifier())).append(' ').append(base).append(' ').append(name), sizes, 0).append("; ");
         }
         edits.add(new Edit(startIdx(declaration), stopIdx(declaration), out.toString()));
     }
 
-    private static void dropInterpolation(ShaderIndex index, Set<String> zeroed, List<Edit> edits) {
+    public static void dropInterpolation(ShaderIndex index, Set<String> zeroed, List<Edit> edits) {
         for (String function : INTERPOLATE_CALLS) {
             for (GLSLParser.Postfix_expressionContext call : index.callsTo(function)) {
                 if (call.function_call_parameters() == null || call.function_call_parameters().assignment_expression().isEmpty()) continue;

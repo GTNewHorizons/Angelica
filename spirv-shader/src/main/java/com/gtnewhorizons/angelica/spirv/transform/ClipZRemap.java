@@ -26,7 +26,7 @@ public final class ClipZRemap {
     public static boolean collectEdits(ShaderIndex index, ShaderType stage, List<Edit> edits) {
         final GLSLParser.Translation_unitContext root = index.root();
         if (BackendOptions.precisePosition()) insertPrecise(root, edits);
-        if (stage == ShaderType.GEOMETRY) return remapBeforeEmits(index, edits);
+        if (stage == ShaderType.GEOMETRY) return insertBeforeEmits(index, INJECTION_STD, edits);
         return mainMayReturnEarly(index) ? MainWrapper.appendAfterMain(index, BODY, INJECTION_STD, edits) : remapAtMainEnd(root, edits);
     }
 
@@ -67,7 +67,7 @@ public final class ClipZRemap {
         return false;
     }
 
-    private static boolean remapBeforeEmits(ShaderIndex index, List<Edit> edits) {
+    static boolean insertBeforeEmits(ShaderIndex index, String code, List<Edit> edits) {
         boolean found = false;
         for (String name : EMIT_CALLS) {
             for (GLSLParser.Postfix_expressionContext call : index.callsTo(name)) {
@@ -75,7 +75,7 @@ public final class ClipZRemap {
                 if (statement == null) continue;
                 final int start = startIdx(statement);
                 final int stop = stopIdx(statement);
-                edits.add(new Edit(start, start - 1, "{ " + INJECTION_STD));
+                edits.add(new Edit(start, start - 1, "{ " + code));
                 edits.add(new Edit(stop + 1, stop, " }"));
                 found = true;
             }

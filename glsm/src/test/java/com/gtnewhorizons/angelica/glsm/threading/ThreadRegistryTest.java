@@ -5,9 +5,11 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ThreadRegistryTest {
 
@@ -68,6 +70,17 @@ class ThreadRegistryTest {
         final Entry[] before = r.snapshot();
         assertNull(r.release());
         assertSame(before, r.snapshot(), "a no-op release must not republish");
+    }
+
+    @Test
+    void removeDropsAnEndedThreadsEntryOnce() throws InterruptedException {
+        final ThreadRegistry<Entry> r = registry();
+        final Entry ended = registerOnOtherThread(r);
+        final Entry a = r.register(mine());
+        assertTrue(r.remove(ended));
+        assertArrayEquals(new Entry[]{a}, r.snapshot());
+        assertFalse(r.remove(ended));
+        assertSame(a, r.current());
     }
 
     @Test

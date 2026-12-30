@@ -87,7 +87,8 @@ public final class ShaderTransform {
         if (injected) {
             PerFrameBlockInjector.collectEdits(index, perFrame, perPass, edits);
         }
-        final GlslVulkanPreprocess.Metadata meta = GlslVulkanPreprocess.collectEdits(index, glShaderType, debugName, options.samplerlessReadonlyImages(), edits);
+        final GlslVulkanPreprocess.Metadata meta = GlslVulkanPreprocess.collectEdits(index, glShaderType, debugName, options.samplerlessReadonlyImages(), options.numberVertexInputs(),
+            options.instanceIdFromZero() ? GlslVulkanPreprocess.INSTANCE_INDEX_FROM_ZERO : GlslVulkanPreprocess.INSTANCE_INDEX, edits);
         final boolean clipZStage = stage == options.clipZStage();
         if (clipZStage && options.clipDistanceBlock()) {
             // Before ClipZRemap: `precise gl_Position;` must follow the gl_PerVertex redeclaration at the same offset.

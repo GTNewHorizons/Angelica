@@ -1,8 +1,11 @@
 package com.gtnewhorizons.angelica.spirv.link;
 
+import com.gtnewhorizons.angelica.spirv.patch.SpirvPatcher;
 import com.gtnewhorizons.angelica.spirv.reflect.StageReflection;
 import com.gtnewhorizons.angelica.spirv.reflect.StageVariable;
+import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import org.junit.jupiter.api.Test;
+import org.lwjgl.util.spvc.Spv;
 import org.lwjgl.util.spvc.Spvc;
 
 import java.nio.ByteBuffer;
@@ -125,6 +128,22 @@ class AttribLocationPatchTest {
             if (names[i].equals(name)) return i;
         }
         throw new IllegalArgumentException(name);
+    }
+
+    @Test
+    void patchBindingsTakesEachDecorationFromItsOwnMap() {
+        final int decorate = 4 << Spv.SpvWordCountShift | Spv.SpvOpDecorate;
+        final ByteBuffer spirv = ByteBuffer.allocateDirect(13 * Integer.BYTES).order(ByteOrder.nativeOrder());
+        spirv.asIntBuffer().put(new int[] { Spv.SpvMagicNumber, 0x00010000, 0, 9, 0,
+            decorate, 7, Spv.SpvDecorationBinding, 1,
+            decorate, 7, Spv.SpvDecorationDescriptorSet, 2 });
+        final Int2IntOpenHashMap bindings = new Int2IntOpenHashMap();
+        bindings.put(7, 5);
+
+        SpirvPatcher.patchBindings(spirv, new Int2IntOpenHashMap(), bindings);
+
+        assertEquals(5, spirv.asIntBuffer().get(8), "binding patched without a set entry");
+        assertEquals(2, spirv.asIntBuffer().get(12), "set left alone");
     }
 
     @Test

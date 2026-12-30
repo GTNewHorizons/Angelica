@@ -1,17 +1,13 @@
 package com.gtnewhorizons.angelica.sdlgpu.resource;
 
 import com.gtnewhorizons.angelica.glsm.GLTypes;
-import com.gtnewhorizons.angelica.spirv.link.UniformMemberInfo;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL15;
-import org.lwjgl.opengl.GL20;
-import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL31;
 import org.lwjgl.opengl.GL40;
 import org.lwjgl.opengl.GL43;
-import org.lwjgl.util.spvc.Spvc;
 
 import static org.lwjgl.sdl.SDLGPU.*;
 
@@ -146,61 +142,6 @@ public final class FormatMap {
             case GL11.GL_GEQUAL -> SDL_GPU_COMPAREOP_GREATER_OR_EQUAL;
             case GL11.GL_ALWAYS -> SDL_GPU_COMPAREOP_ALWAYS;
             default -> SDL_GPU_COMPAREOP_LESS;
-        };
-    }
-
-    public static int mapMemberInfoToGlType(UniformMemberInfo umi) {
-        final int base = umi.baseType();
-        final int v = umi.vectorSize();
-        final int c = umi.columns();
-        if (base == Spvc.SPVC_BASETYPE_FP32 || base == Spvc.SPVC_BASETYPE_FP16) {
-            if (c == 1) return switch (v) {
-                case 1 -> GL11.GL_FLOAT;
-                case 2 -> GL20.GL_FLOAT_VEC2;
-                case 3 -> GL20.GL_FLOAT_VEC3;
-                default -> GL20.GL_FLOAT_VEC4;
-            };
-            if (c == v) return switch (v) {
-                case 2 -> GL20.GL_FLOAT_MAT2;
-                case 3 -> GL20.GL_FLOAT_MAT3;
-                default -> GL20.GL_FLOAT_MAT4;
-            };
-            return GL20.GL_FLOAT_MAT4;
-        }
-        if (base == Spvc.SPVC_BASETYPE_INT32) {
-            return switch (v) {
-                case 1 -> GL11.GL_INT;
-                case 2 -> GL20.GL_INT_VEC2;
-                case 3 -> GL20.GL_INT_VEC3;
-                default -> GL20.GL_INT_VEC4;
-            };
-        }
-        if (base == Spvc.SPVC_BASETYPE_UINT32) {
-            return switch (v) {
-                case 1 -> GL30.GL_UNSIGNED_INT;
-                case 2 -> GL30.GL_UNSIGNED_INT_VEC2;
-                case 3 -> GL30.GL_UNSIGNED_INT_VEC3;
-                default -> GL30.GL_UNSIGNED_INT_VEC4;
-            };
-        }
-        if (base == Spvc.SPVC_BASETYPE_BOOLEAN) {
-            return switch (v) {
-                case 1 -> GL20.GL_BOOL;
-                case 2 -> GL20.GL_BOOL_VEC2;
-                case 3 -> GL20.GL_BOOL_VEC3;
-                default -> GL20.GL_BOOL_VEC4;
-            };
-        }
-        return GL20.GL_FLOAT_VEC4;
-    }
-
-    public static int remapUnsignedIntToBool(int glType) {
-        return switch (glType) {
-            case GL11.GL_UNSIGNED_INT -> GL20.GL_BOOL;
-            case GL30.GL_UNSIGNED_INT_VEC2 -> GL20.GL_BOOL_VEC2;
-            case GL30.GL_UNSIGNED_INT_VEC3 -> GL20.GL_BOOL_VEC3;
-            case GL30.GL_UNSIGNED_INT_VEC4 -> GL20.GL_BOOL_VEC4;
-            default -> glType;
         };
     }
 }

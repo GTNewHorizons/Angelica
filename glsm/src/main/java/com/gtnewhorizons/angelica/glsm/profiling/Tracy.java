@@ -196,7 +196,7 @@ public final class Tracy {
         if (srcLoc == null) {
             srcLoc = map.computeIfAbsent(name, n -> BACKEND.internSrcLoc((client ? "cl:" : "sv:") + n, client ? classifySection(n) : COLOR_SERVER));
         }
-        begin(srcLoc, name);
+        begin(srcLoc, name, false);
     }
 
     private static int classifySection(String name) {
@@ -237,7 +237,7 @@ public final class Tracy {
         if (srcLoc == null) {
             srcLoc = PLAIN_SRC_LOCS.computeIfAbsent(name, n -> BACKEND.internSrcLoc(n, color));
         }
-        begin(srcLoc, name);
+        begin(srcLoc, name, false);
     }
 
     public static final class ZoneId {
@@ -265,14 +265,19 @@ public final class Tracy {
 
     public static void beginZone(ZoneId zone) {
         if (!ENABLED || SHUTTING_DOWN) return;
-        begin(zone.srcLoc, zone.name);
+        begin(zone.srcLoc, zone.name, false);
+    }
+
+    public static void beginCpuZone(ZoneId zone) {
+        if (!ENABLED || SHUTTING_DOWN) return;
+        begin(zone.srcLoc, zone.name, true);
     }
 
     private static void skip(String name) {
         STACK.get().push(0L, false, name);
     }
 
-    private static void begin(long srcLoc, String name) {
+    private static void begin(long srcLoc, String name, boolean cpuOnly) {
         if (SHUTTING_DOWN) return;
         final ZoneStack stack = STACK.get();
         if (srcLoc == 0 || !CaptureGate.markersThisFrame || stack.atCap()) {
@@ -280,7 +285,7 @@ public final class Tracy {
             return;
         }
         final long ctx = BACKEND.beginZone(srcLoc);
-        final boolean gpu = gpuReady && gpuZonesEnabled && Thread.currentThread() == GLStateManager.getMainThread() && BACKEND.gpuBeginZone(srcLoc);
+        final boolean gpu = !cpuOnly && gpuReady && gpuZonesEnabled && Thread.currentThread() == GLStateManager.getMainThread() && BACKEND.gpuBeginZone(srcLoc);
         stack.push(ctx, gpu, name);
         if (srcLoc == BACKEND.dynamicSrcLoc()) {
             BACKEND.zoneText(ctx, name);
@@ -406,7 +411,7 @@ public final class Tracy {
     }
 
     public static boolean isConnected() {
-        return ENABLED && BACKEND.isConnected();
+        return ENABLED && !SHUTTING_DOWN && BACKEND.isConnected();
     }
 
     public static String captureStart(String path, int seconds) {
@@ -439,10 +444,11 @@ public final class Tracy {
     @Setter private static boolean gpuZonesEnabled = true;
 
     public static void gpuCollect() {
-        if (!ENABLED) return;
+        if (!ENABLED || SHUTTING_DOWN) return;
         if (!gpuInitAttempted) {
             gpuInitAttempted = true;
-            gpuReady = BACKEND.gpuInit();
+            if (TracyOptions.gpuZones()) gpuReady = BACKEND.gpuInit();
+            else LOGGER.info("Tracy: GPU zones switched off with -Dangelica.tracy.gpuZones=false");
         }
         if (gpuReady) BACKEND.gpuCollect();
     }

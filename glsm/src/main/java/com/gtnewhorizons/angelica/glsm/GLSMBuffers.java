@@ -262,7 +262,7 @@ public final class GLSMBuffers {
 
     private static final int MAP_PERSISTENT_BIT = 0x40;
 
-    private static int bufferForTarget(GLContextState glCtx, int target) {
+    static int bufferForTarget(GLContextState glCtx, int target) {
         if (target == GL15.GL_ARRAY_BUFFER) return glCtx.boundVBO;
         if (target == GL15.GL_ELEMENT_ARRAY_BUFFER) return glCtx.vaos.boundEBO;
         if (target == GL31.GL_COPY_READ_BUFFER) return glCtx.boundCopyReadBuffer;

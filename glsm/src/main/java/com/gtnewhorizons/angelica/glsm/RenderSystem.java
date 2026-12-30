@@ -124,7 +124,7 @@ public class RenderSystem {
         }
 
         supportsCompute = supportsCompute();
-        supportsTesselation = GLStateManager.capabilities.GL_ARB_tessellation_shader || GLStateManager.capabilities.OpenGL40;
+        supportsTesselation = (GLStateManager.capabilities.GL_ARB_tessellation_shader || GLStateManager.capabilities.OpenGL40) && RENDER_BACKEND.supportsTessellationShaders();
 
         supportsImageLoadStore = GLStateManager.capabilities.OpenGL42
                 || GLStateManager.capabilities.GL_ARB_shader_image_load_store
@@ -464,6 +464,11 @@ public class RenderSystem {
     }
 
     public static void clearShaderPrewarmCache() { RENDER_BACKEND.clearShaderPrewarmCache(); }
+
+    public static void onShaderPackReloaded(String pack) {
+        GLStateManager.rejectExitCapture();
+        RENDER_BACKEND.onShaderPackReloaded(pack);
+    }
 
     public static boolean isClipDistanceEmulated() {
         return clipDistanceEmulated;

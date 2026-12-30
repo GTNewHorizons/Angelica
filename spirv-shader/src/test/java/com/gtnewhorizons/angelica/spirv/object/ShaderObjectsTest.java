@@ -33,6 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 class ShaderObjectsTest {
 
@@ -55,12 +56,19 @@ class ShaderObjectsTest {
         """;
 
     private boolean policyThrows;
+    private String policySource;
 
     private final BindingPolicy<String> policy = new BindingPolicy<>() {
         @Override
         public BindingAssignment<String> assign(long compiler, long resources, MemoryStack stack, int glShaderType) {
             if (policyThrows) throw new IllegalStateException("policy");
             return new BindingAssignment<>(new Int2IntOpenHashMap(), new Int2IntOpenHashMap(), "assigned");
+        }
+
+        @Override
+        public BindingPolicy<String> forStage(ByteBuffer spirv, String source) {
+            policySource = source;
+            return this;
         }
 
         @Override
@@ -155,6 +163,13 @@ class ShaderObjectsTest {
 
         assertNull(objects.programNoLongerCurrent(id));
         assertNotNull(objects.program(id));
+    }
+
+    @Test
+    void policySeesTheSourceBeingCompiled() {
+        final ShaderObject<String> shader = newShader(GL20.GL_VERTEX_SHADER);
+        compile(shader, VERTEX);
+        assertEquals(shader.source, policySource);
     }
 
     @Test
@@ -265,6 +280,35 @@ class ShaderObjectsTest {
         assertSame(objects.shader(vertex), stages[ShaderType.VERTEX.ordinal()]);
         assertSame(objects.shader(control), stages[ShaderType.TESSELATION_CONTROL.ordinal()]);
         assertNull(stages[ShaderType.FRAGMENT.ordinal()]);
+    }
+
+    @Test
+    void stagesAreCopiedInStageOrderInsideTheMonitor() {
+        final int program = objects.createProgram();
+        final int fragment = objects.createShader(GL20.GL_FRAGMENT_SHADER);
+        objects.attach(program, fragment);
+        final int vertex = attachedVertexShader(program);
+        objects.deleteShader(vertex);
+        final Integer[] expected = new Integer[ShaderType.values().length];
+        expected[ShaderType.VERTEX.ordinal()] = vertex;
+        expected[ShaderType.FRAGMENT.ordinal()] = fragment;
+
+        final Integer[] ids = objects.copyStagesOrFailLink(objects.program(program), Integer[]::new, shader -> {
+            assertTrue(Thread.holdsLock(objects), "another thread could free the shader");
+            return shader.id;
+        });
+
+        assertArrayEquals(expected, ids);
+    }
+
+    @Test
+    void nothingIsCopiedWhenTwoShadersShareAStage() {
+        final int program = objects.createProgram();
+        attachedVertexShader(program);
+        attachedVertexShader(program);
+
+        assertNull(objects.copyStagesOrFailLink(objects.program(program), Integer[]::new, shader -> fail("copied shader " + shader.id)));
+        assertEquals("More than one vertex shader is attached", objects.program(program).infoLog);
     }
 
     @Test

@@ -17,5 +17,7 @@ public record TransformOptions(
     ShaderType clipZStage,
     Set<ShaderType> injectedStages,
     Set<ShaderType> reflectedStages,
-    Set<ShaderType> prewarmedStages
+    Set<ShaderType> prewarmedStages,
+    boolean numberVertexInputs,
+    boolean instanceIdFromZero
 ) {}
