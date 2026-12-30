@@ -31,6 +31,7 @@ import org.embeddedt.embeddium.impl.render.chunk.compile.ChunkBuildOutput;
 import org.embeddedt.embeddium.impl.render.chunk.compile.tasks.ChunkBuilderTask;
 import org.embeddedt.embeddium.impl.render.chunk.data.BuiltRenderSectionData;
 import org.embeddedt.embeddium.impl.render.chunk.fog.FogService;
+import org.embeddedt.embeddium.impl.render.chunk.lists.RenderVisualsService;
 import org.embeddedt.embeddium.impl.render.chunk.lists.SectionTicker;
 import org.embeddedt.embeddium.impl.render.chunk.occlusion.AsyncOcclusionMode;
 import org.embeddedt.embeddium.impl.render.chunk.sprite.GenericSectionSpriteTicker;
@@ -64,12 +65,15 @@ public class AngelicaRenderSectionManager extends RenderSectionManager {
     private static final Tracy.ZoneId Z_GRAPH_SEARCH = Tracy.zoneId("graphSearch", Tracy.COLOR_TERRAIN);
     private static final Tracy.ZoneId Z_SECTION_UPLOAD = Tracy.zoneId("sectionUpload", Tracy.COLOR_TERRAIN);
 
+    private static final int DRAWN_CONTENT = 1 << RenderVisualsService.HAS_BLOCK_GEOMETRY | 1 << RenderVisualsService.HAS_BLOCK_ENTITIES;
+
     private final WorldClient world;
     private final ClonedChunkSectionCache sectionCache;
     private final ChunkTaskProvider taskProvider;
     private final LongOpenHashSet biomeRebuildColumns = new LongOpenHashSet();
     private final DeferredMeshScheduler deferredScheduler;
     private int shadowSearchSubmissions;
+    private boolean renderListsMissContent;
 
     public AngelicaRenderSectionManager(RenderPassConfiguration<?> configuration, WorldClient world, int renderDistance, CommandList commandList, int minSection, int maxSection, int requestedThreads, ChunkTaskProvider taskProvider) {
         super(configuration, () -> new AngelicaChunkBuildContext(configuration, world), AngelicaChunkRenderer::new, renderDistance, commandList, minSection, maxSection, requestedThreads, true  /* hasShadowPass = true for Iris */);
@@ -160,7 +164,35 @@ public class AngelicaRenderSectionManager extends RenderSectionManager {
     @Override
     protected boolean updateSectionInfo(RenderSection render, @Nullable BuiltRenderSectionData info) {
         if (info instanceof AngelicaBuiltRenderSectionData data) data.applySectionBuilt();
-        return super.updateSectionInfo(render, info);
+        final boolean wasBuilt = render.isBuilt();
+        final int oldFlags = render.getVisualsServiceFlags();
+        final boolean changed = super.updateSectionInfo(render, info);
+        // The render lists only name sections that had geometry or tile entities at the time of the last graph search
+        if (wasBuilt && (render.getVisualsServiceFlags() & ~oldFlags & DRAWN_CONTENT) != 0
+            && this.renderListManager.isSectionVisible(render.getChunkX(), render.getChunkY(), render.getChunkZ())) {
+            this.renderListsMissContent = true;
+        }
+        return changed;
+    }
+
+    @Override
+    public void update(Viewport positionedViewport, int frame, boolean spectator) {
+        super.update(positionedViewport, frame, spectator);
+        this.completeRenderLists();
+    }
+
+    @Override
+    public void updateForShadowPass(Viewport playerViewport, Viewport shadowViewport, int frame, boolean spectator) {
+        super.updateForShadowPass(playerViewport, shadowViewport, frame, spectator);
+        this.completeRenderLists();
+    }
+
+    /** Waits for this frame's graph search if a visible section would otherwise miss its new content for a frame. */
+    private void completeRenderLists() {
+        if (this.renderListsMissContent) {
+            this.renderListsMissContent = false;
+            this.finishAllGraphUpdates();
+        }
     }
 
     @Override
