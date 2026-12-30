@@ -16,6 +16,7 @@ public enum Approximation {
     TWO_POLYGON_MODES("glPolygonMode with different front and back modes draws both faces in the front mode"),
     SMOOTH_LINES("GL_LINE_SMOOTH lines are not antialiased without smoothLines"),
     ADJACENCY("draws with adjacency primitives are skipped without geometryShader"),
+    LIST_RESTART("primitive restart is ignored in GL_POINTS, GL_LINES and GL_TRIANGLES draws without primitiveTopologyListRestart"),
     BASE_VERTEX("gl_BaseVertex in array draws is the first vertex instead of 0"),
     TIMESTAMPS("GL_TIMESTAMP and GL_TIME_ELAPSED read 0 because timestampValidBits is 0"),
     MULTISAMPLING("glRenderbufferStorageMultisample allocates one sample per pixel"),
