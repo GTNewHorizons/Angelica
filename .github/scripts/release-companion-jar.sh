@@ -6,4 +6,4 @@ set -euo pipefail
 jar="${1:?jar required}"
 notes="${2:?notes required}"
 
-gh release create "$TAG" "$jar" --latest=false --title "angelica-${TAG%%-v*} ${TAG#*-v}" --notes "$notes"
+gh release create "$TAG" "$jar" --latest=false --title "angelica-${TAG%-v*} ${TAG##*-v}" --notes "$notes"
