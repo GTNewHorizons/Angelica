@@ -97,6 +97,7 @@ DependencyHandlerScope.of(dependencies).apply {
     shadowImplementation(project(":gpu-common")) { isTransitive = false }
     shadowImplementation(project(":sdl-gpu")) { isTransitive = false }
     runtimeOnlyNonPublishable(project(":tracy-client")) { isTransitive = false }
+    runtimeOnlyNonPublishable(project(":lwjgl-vulkan")) { isTransitive = false }
     if (System.getProperty("os.name").lowercase().contains("mac")) {
         runtimeOnlyNonPublishable(project(":moltenvk")) { isTransitive = false }
         runtimeOnlyNonPublishable(project(":kosmickrisp")) { isTransitive = false }

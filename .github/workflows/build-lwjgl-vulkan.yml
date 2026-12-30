@@ -1,0 +1,27 @@
+name: Build angelica-lwjgl-vulkan
+
+on:
+  push:
+    tags:
+      - "lwjgl-vulkan-v*"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish angelica-lwjgl-vulkan.jar to the GTNH maven
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    uses: ./.github/workflows/build-companion.yml
+    with:
+      name: lwjgl-vulkan
+      catalog-key: lwjgl3Release
+      runs-on: ubuntu-24.04
+      notes: "LWJGL Vulkan and VMA bindings for the Vulkan renderer."
+      publish: ${{ inputs.publish || false }}
+    secrets: inherit
