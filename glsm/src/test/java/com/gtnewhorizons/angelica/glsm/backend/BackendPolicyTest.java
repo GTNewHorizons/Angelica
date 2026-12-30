@@ -31,6 +31,33 @@ class BackendPolicyTest {
         assertEquals(expected, RenderBackend.resolveTearFreeMode(preference, mode -> mailboxSupported || mode != VSyncMode.MAILBOX));
     }
 
+    @ParameterizedTest(name = "sdlgpu.enable={0} vulkan.enable={1} config {2}: SDL GPU {3}, Vulkan {4}")
+    @CsvSource({
+        ",      ,      OPENGL,  false, false",
+        ",      ,      SDL_GPU, true,  false",
+        ",      ,      VULKAN,  true,  true",
+        "true,  ,      OPENGL,  true,  false",
+        "true,  ,      SDL_GPU, true,  false",
+        "true,  ,      VULKAN,  true,  true",
+        "false, ,      OPENGL,  false, false",
+        "false, ,      SDL_GPU, false, false",
+        "false, ,      VULKAN,  false, true",
+        ",      true,  OPENGL,  true,  true",
+        ",      true,  SDL_GPU, true,  true",
+        ",      true,  VULKAN,  true,  true",
+        ",      false, OPENGL,  false, false",
+        ",      false, SDL_GPU, true,  false",
+        ",      false, VULKAN,  true,  false",
+        "false, true,  OPENGL,  false, true",
+        "true,  true,  OPENGL,  true,  true",
+        "true,  false, VULKAN,  true,  false",
+        "false, false, VULKAN,  false, false",
+    })
+    void eachFlagDecidesForItsOwnBackend(Boolean sdlGpuFlag, Boolean vulkanFlag, BackendOptions.Choice config, boolean sdlGpu, boolean vulkan) {
+        assertEquals(sdlGpu, BackendOptions.sdlGpuRequested(sdlGpuFlag, vulkanFlag, config));
+        assertEquals(vulkan, BackendOptions.vulkanRequested(vulkanFlag, config));
+    }
+
     @ParameterizedTest(name = "{0}/{1} or {2} Hz -> {3} ns")
     @CsvSource({
         "60000, 1001, 0.0, 16683333",

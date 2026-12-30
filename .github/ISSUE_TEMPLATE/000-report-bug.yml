@@ -72,7 +72,8 @@ body:
       options:
         - "OpenGL"
         - "SDL GPU"
-        - "Happens on both"
+        - "Vulkan"
+        - "Happens on all of them"
         - "Not sure"
     validations:
       required: true

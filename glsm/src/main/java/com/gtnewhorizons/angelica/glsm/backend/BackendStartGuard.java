@@ -15,70 +15,94 @@ public final class BackendStartGuard {
 
     static final int STRIKE_LIMIT = 3;
 
-    private static File marker;
-    private static File verified;
-    private static String key;
-    private static int strikes;
-    private static boolean pending;
-    private static boolean tripped;
-    private static boolean counting;
+    public static final BackendStartGuard SDL_GPU = new BackendStartGuard("SDL GPU", "sdlgpu");
+    public static final BackendStartGuard VULKAN = new BackendStartGuard("Vulkan", "vulkan");
 
-    private BackendStartGuard() {}
+    private final String backend;
+    private final String filePrefix;
+    private File marker;
+    private File verified;
+    private String key;
+    private String failure;
+    private int strikes;
+    private boolean pending;
+    private boolean tripped;
+    private boolean counting;
 
-    public static boolean begin(File dir, boolean sdlGpuConfigured, boolean flagForced, int requirementsRevision, String requestedDriver) {
-        marker = new File(dir, "sdlgpu-starting");
-        verified = new File(dir, "sdlgpu-verified");
-        key = requirementsRevision + "/" + requestedDriver;
+    private BackendStartGuard(String backend, String filePrefix) {
+        this.backend = backend;
+        this.filePrefix = filePrefix;
+    }
+
+    public boolean beginUntilFirstScreen(File dir, boolean configured, boolean flagForced) {
+        failure = "did not reach the first screen";
+        return begin(dir, configured, flagForced, null);
+    }
+
+    public boolean beginUntilVerified(File dir, boolean configured, boolean flagForced, int requirementsRevision, String requestedDriver) {
+        failure = "failed to bring up the device";
+        return begin(dir, configured, flagForced, requirementsRevision + "/" + requestedDriver);
+    }
+
+    private boolean begin(File dir, boolean configured, boolean flagForced, String key) {
+        marker = new File(dir, filePrefix + "-starting");
+        verified = new File(dir, filePrefix + "-verified");
+        this.key = key;
         pending = tripped = counting = false;
         strikes = 0;
         if (flagForced) return false;
-        if (!sdlGpuConfigured) {
+        if (!configured) {
             delete(marker);
             return false;
         }
         counting = true;
-        if (key.equals(read(verified))) return false;
+        if (key != null && key.equals(read(verified))) return false;
         final String count = read(marker);
         final Integer parsed = count == null ? null : Ints.tryParse(count.trim());
         strikes = parsed == null ? 0 : parsed;
         if (strikes >= STRIKE_LIMIT) {
-            LOGGER.warn("SDL GPU failed to bring up the device {} times in a row; resetting the render backend to OpenGL", strikes);
+            LOGGER.warn("{} {} {} times in a row; resetting the render backend to OpenGL", backend, failure, strikes);
             delete(marker);
             tripped = true;
             return true;
         }
         if (strikes == STRIKE_LIMIT - 1) {
-            LOGGER.warn("SDL GPU failed to bring up the device {} times in a row; one more and the render backend switches to OpenGL", strikes);
+            LOGGER.warn("{} {} {} times in a row; one more and the render backend switches to OpenGL", backend, failure, strikes);
         } else if (strikes > 0) {
-            LOGGER.info("The last start ended while bringing up the SDL GPU device");
+            if (key == null) LOGGER.info("The last start with {} ended before the first screen", backend);
+            else LOGGER.info("The last start ended while bringing up the {} device", backend);
         }
         pending = true;
         return false;
     }
 
-    public static void arm() {
+    public void arm() {
         if (pending) write(marker, Integer.toString(strikes + 1));
     }
 
-    public static void disarm() {
+    public void disarm() {
         if (pending) delete(marker);
     }
 
-    public static void strike() {
+    public void strike() {
         if (!counting) return;
         delete(verified);
         write(marker, Integer.toString(strikes + 1));
         pending = false;
     }
 
-    public static void latch() {
+    public void latch() {
         if (!pending) return;
         pending = false;
+        if (key == null) {
+            delete(marker);
+            return;
+        }
         write(verified, key);
-        LOGGER.info("SDL GPU booted; the startup guard stays off until the requirements revision or driver changes");
+        LOGGER.info("{} booted; the startup guard stays off until the requirements revision or driver changes", backend);
     }
 
-    public static boolean tripped() {
+    public boolean tripped() {
         return tripped;
     }
 

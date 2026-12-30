@@ -1092,6 +1092,7 @@ public class Iris {
             ShaderTransformExecutor.prepare();
             PerFrameUniformBlockHarvester.harvest(programs);
             long startTime = System.nanoTime();
+            RenderSystem.onShaderPackReloaded(currentPackName);
             final WorldRenderingPipeline pipeline = new DeferredWorldRenderingPipeline(programs);
             long endTime = System.nanoTime();
             logger.info("[Load #{}] Total shaderpack load time for '{}' in dimension '{}': {} ms", shaderPackLoadId, currentPackName, dimensionName, String.format("%.1f", (endTime - startTime) / 1_000_000.0));

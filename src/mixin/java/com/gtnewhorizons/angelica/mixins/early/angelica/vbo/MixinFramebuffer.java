@@ -4,6 +4,7 @@ import com.gtnewhorizon.gtnhlib.client.renderer.postprocessing.PostProcessingHel
 import com.gtnewhorizons.angelica.glsm.GLSMBlend;
 import com.gtnewhorizons.angelica.glsm.GLSMCurrentAttribs;
 import com.gtnewhorizons.angelica.glsm.GLSMDepthStencilAlpha;
+import com.gtnewhorizons.angelica.glsm.GLSMFramebuffer;
 import com.gtnewhorizons.angelica.glsm.GLSMLighting;
 import com.gtnewhorizons.angelica.glsm.GLSMMatrices;
 import com.gtnewhorizons.angelica.glsm.GLSMRasterizer;
@@ -41,10 +42,12 @@ public abstract class MixinFramebuffer {
         GLSMBlend.disableBlend();
         GLSMRasterizer.disableCull();
         GLSMCurrentAttribs.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
-        GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, framebufferTexture);
-        PostProcessingHelper.bindFullscreenVAO();
-        PostProcessingHelper.drawFullscreenQuad();
-        PostProcessingHelper.unbindVAO();
+        if (!GLSMFramebuffer.tryShowTexture(framebufferTexture)) {
+            GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, framebufferTexture);
+            PostProcessingHelper.bindFullscreenVAO();
+            PostProcessingHelper.drawFullscreenQuad();
+            PostProcessingHelper.unbindVAO();
+        }
         GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, 0);
         GLSMDepthStencilAlpha.glDepthMask(true);
         GLSMBlend.glColorMask(true, true, true, true);

@@ -1,6 +1,7 @@
 package com.gtnewhorizons.angelica.config;
 
 import com.gtnewhorizon.gtnhlib.config.Config;
+import com.gtnewhorizons.angelica.glsm.backend.BackendOptions;
 import com.gtnewhorizons.angelica.glsm.backend.MacVulkanDriver;
 import com.gtnewhorizons.angelica.rendering.culling.GpuCulling;
 import net.coderbot.iris.shadows.ShadowGraphGate;
@@ -518,7 +519,7 @@ public class AngelicaConfig {
     @Config.RequiresMcRestart
     public static int glVersion;
 
-    @Config.Comment("Render backend: OPENGL, or SDL_GPU (experimental; Vulkan/Metal/Direct3D 12 through SDL3, falls back to OpenGL when no device can be created). -Dangelica.sdlgpu.enable=true|false overrides this.")
+    @Config.Comment("Render backend: OPENGL, SDL_GPU or VULKAN. The last two are experimental. VULKAN needs angelica-lwjgl-vulkan in the mods folder and falls back to SDL_GPU, then OPENGL. -Dangelica.sdlgpu.enable=true|false and -Dangelica.vulkan.enable=true|false override this.")
     @Config.DefaultEnum("OPENGL")
     @Config.RequiresMcRestart
     public static RenderBackendChoice renderBackend;
@@ -625,8 +626,8 @@ public class AngelicaConfig {
         return enableEntityBatching && enableEntityShadowReplay;
     }
 
-    public static boolean sdlGpuConfigured() {
-        return renderBackend == RenderBackendChoice.SDL_GPU;
+    public static BackendOptions.Choice backend() {
+        return renderBackend == null ? BackendOptions.Choice.OPENGL : renderBackend.backend();
     }
 
     public static String sdlGpuDriverName() {
