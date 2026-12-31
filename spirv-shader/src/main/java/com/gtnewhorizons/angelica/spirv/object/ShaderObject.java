@@ -12,6 +12,7 @@ public final class ShaderObject<M> {
     public final int id;
     public final int type;
     public final ShaderType stage;
+    public String label = "";
     public String rawSource = "";
     public String source = "";
     public Set<String> boolUniforms = Set.of();

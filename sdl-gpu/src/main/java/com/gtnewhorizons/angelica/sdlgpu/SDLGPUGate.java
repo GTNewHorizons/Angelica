@@ -45,7 +45,7 @@ public final class SDLGPUGate {
     }
 
     public static void rememberIcons(ByteBuffer[] icons) {
-        Window.TAKEOVER.rememberIcons(icons);
+        WindowTakeover.rememberIcons(icons);
     }
 
     public static synchronized Device device() {
@@ -85,7 +85,7 @@ public final class SDLGPUGate {
         boolean ok;
         try {
             Sys.initialize();
-            BackendStartGuard.arm();
+            BackendStartGuard.SDL_GPU.arm();
             ok = MainThreadExec.runOnMainThread(device()::createDevice);
         } catch (Throwable t) {
             LOG.error("SDL GPU device probe failed", t);
@@ -93,7 +93,7 @@ public final class SDLGPUGate {
         }
         if (!ok) {
             resetSdlLogging();
-            BackendStartGuard.disarm();
+            BackendStartGuard.SDL_GPU.disarm();
         }
         deviceReady = ok;
         return ok;
@@ -139,8 +139,8 @@ public final class SDLGPUGate {
             throw new IllegalStateException("Celeritas already selected the SDL GPU LWJGL service; falling back to OpenGL would leave it bound to a dead backend");
         }
         SDLGPULWJGLService.unbind();
-        if (device().storageLimitProbeFinished()) BackendStartGuard.disarm();
-        else BackendStartGuard.strike();
+        if (device().storageLimitProbeFinished()) BackendStartGuard.SDL_GPU.disarm();
+        else BackendStartGuard.SDL_GPU.strike();
         engaged = false;
         deviceReady = false;
 

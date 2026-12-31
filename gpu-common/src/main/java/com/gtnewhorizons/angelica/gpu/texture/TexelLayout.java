@@ -1,8 +1,15 @@
 package com.gtnewhorizons.angelica.gpu.texture;
 
+import org.jetbrains.annotations.Nullable;
+import org.lwjgl.opengl.EXTTextureInteger;
+import org.lwjgl.opengl.EXTTextureSRGBR8;
+import org.lwjgl.opengl.EXTTextureSRGBRG8;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
+import org.lwjgl.opengl.GL21;
 import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.GL31;
+import org.lwjgl.opengl.GL33;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteOrder;
@@ -57,6 +64,20 @@ public record TexelLayout(int kind, int texelBytes, boolean packed, int unitByte
     public static final TexelLayout R32_SINT = components(K_SINT, 4, 1, GL30.GL_RED_INTEGER, GL11.GL_INT);
     public static final TexelLayout RG32_SINT = components(K_SINT, 4, 2, GL30.GL_RG_INTEGER, GL11.GL_INT);
     public static final TexelLayout RGBA32_SINT = components(K_SINT, 4, 4, GL30.GL_RGBA_INTEGER, GL11.GL_INT);
+    public static final TexelLayout R10G10B10A2_UINT = packedWord(K_UINT, 4, channels(10, 10, 10, 2), channels(0, 10, 20, 30), GL30.GL_RGBA_INTEGER, GL12.GL_UNSIGNED_INT_2_10_10_10_REV);
+    public static final TexelLayout RGB32_FLOAT = components(K_FLOAT, 4, 3, GL11.GL_RGB, GL11.GL_FLOAT);
+    public static final TexelLayout RGB32_UINT = components(K_UINT, 4, 3, GL30.GL_RGB_INTEGER, GL11.GL_UNSIGNED_INT);
+    public static final TexelLayout RGB32_SINT = components(K_SINT, 4, 3, GL30.GL_RGB_INTEGER, GL11.GL_INT);
+
+    private static final TexelLayout RGB8_UNORM = components(K_UNORM, 1, 3, GL11.GL_RGB, GL11.GL_UNSIGNED_BYTE);
+    private static final TexelLayout RGB8_SNORM = components(K_SNORM, 1, 3, GL11.GL_RGB, GL11.GL_BYTE);
+    private static final TexelLayout RGB8_UINT = components(K_UINT, 1, 3, GL30.GL_RGB_INTEGER, GL11.GL_UNSIGNED_BYTE);
+    private static final TexelLayout RGB8_SINT = components(K_SINT, 1, 3, GL30.GL_RGB_INTEGER, GL11.GL_BYTE);
+    private static final TexelLayout RGB16_UNORM = components(K_UNORM, 2, 3, GL11.GL_RGB, GL11.GL_UNSIGNED_SHORT);
+    private static final TexelLayout RGB16_SNORM = components(K_SNORM, 2, 3, GL11.GL_RGB, GL11.GL_SHORT);
+    private static final TexelLayout RGB16_FLOAT = components(K_FLOAT, 2, 3, GL11.GL_RGB, GL30.GL_HALF_FLOAT);
+    private static final TexelLayout RGB16_UINT = components(K_UINT, 2, 3, GL30.GL_RGB_INTEGER, GL11.GL_UNSIGNED_SHORT);
+    private static final TexelLayout RGB16_SINT = components(K_SINT, 2, 3, GL30.GL_RGB_INTEGER, GL11.GL_SHORT);
 
     private static final TexelLayout[] CLIENT_LAYOUTS = {
         R8_UNORM, RG8_UNORM, RGBA8_UNORM, BGRA8_UNORM, A8_UNORM, R16_UNORM, RG16_UNORM, RGBA16_UNORM,
@@ -85,11 +106,87 @@ public record TexelLayout(int kind, int texelBytes, boolean packed, int unitByte
         return new TexelLayout(kind, wordBytes, true, wordBytes, bits, shifts, glFormat, glType);
     }
 
+    public TexelLayout asAlpha() {
+        return new TexelLayout(kind, texelBytes, packed, unitBytes, channels(0, 0, 0, bits(CH_R)), channels(0, 0, 0, position(CH_R)),
+            isInteger() ? GL30.GL_ALPHA_INTEGER : GL11.GL_ALPHA, glType);
+    }
+
+    public TexelLayout asLuminanceAlpha() {
+        return new TexelLayout(kind, texelBytes, packed, unitBytes, channels(bits(CH_R), 0, 0, bits(CH_G)), channels(position(CH_R), 0, 0, position(CH_G)),
+            isInteger() ? EXTTextureInteger.GL_LUMINANCE_ALPHA_INTEGER_EXT : GL11.GL_LUMINANCE_ALPHA, glType);
+    }
+
     public static TexelLayout forClient(int format, int type) {
         for (TexelLayout layout : CLIENT_LAYOUTS) {
             if (layout.matches(format, type)) return layout;
         }
         return null;
+    }
+
+    public static @Nullable TexelLayout ofTexelBuffer(int glInternalFormat) {
+        return switch (glInternalFormat) {
+            case GL30.GL_R8 -> R8_UNORM;
+            case GL30.GL_R16 -> R16_UNORM;
+            case GL30.GL_R16F -> R16_FLOAT;
+            case GL30.GL_R32F -> R32_FLOAT;
+            case GL30.GL_R8I -> R8_SINT;
+            case GL30.GL_R16I -> R16_SINT;
+            case GL30.GL_R32I -> R32_SINT;
+            case GL30.GL_R8UI -> R8_UINT;
+            case GL30.GL_R16UI -> R16_UINT;
+            case GL30.GL_R32UI -> R32_UINT;
+            case GL30.GL_RG8 -> RG8_UNORM;
+            case GL30.GL_RG16 -> RG16_UNORM;
+            case GL30.GL_RG16F -> RG16_FLOAT;
+            case GL30.GL_RG32F -> RG32_FLOAT;
+            case GL30.GL_RG8I -> RG8_SINT;
+            case GL30.GL_RG16I -> RG16_SINT;
+            case GL30.GL_RG32I -> RG32_SINT;
+            case GL30.GL_RG8UI -> RG8_UINT;
+            case GL30.GL_RG16UI -> RG16_UINT;
+            case GL30.GL_RG32UI -> RG32_UINT;
+            case GL30.GL_RGB32F -> RGB32_FLOAT;
+            case GL30.GL_RGB32I -> RGB32_SINT;
+            case GL30.GL_RGB32UI -> RGB32_UINT;
+            case GL11.GL_RGBA8 -> RGBA8_UNORM;
+            case GL11.GL_RGBA16 -> RGBA16_UNORM;
+            case GL30.GL_RGBA16F -> RGBA16_FLOAT;
+            case GL30.GL_RGBA32F -> RGBA32_FLOAT;
+            case GL30.GL_RGBA8I -> RGBA8_SINT;
+            case GL30.GL_RGBA16I -> RGBA16_SINT;
+            case GL30.GL_RGBA32I -> RGBA32_SINT;
+            case GL30.GL_RGBA8UI -> RGBA8_UINT;
+            case GL30.GL_RGBA16UI -> RGBA16_UINT;
+            case GL30.GL_RGBA32UI -> RGBA32_UINT;
+            default -> null;
+        };
+    }
+
+    public static @Nullable TexelLayout ofSized(int glInternalFormat) {
+        return switch (glInternalFormat) {
+            case EXTTextureSRGBR8.GL_SR8_EXT -> R8_UNORM;
+            case EXTTextureSRGBRG8.GL_SRG8_EXT -> RG8_UNORM;
+            case GL11.GL_RGB8, GL21.GL_SRGB8 -> RGB8_UNORM;
+            case GL21.GL_SRGB8_ALPHA8 -> RGBA8_UNORM;
+            case GL31.GL_R8_SNORM -> R8_SNORM;
+            case GL31.GL_RG8_SNORM -> RG8_SNORM;
+            case GL31.GL_RGB8_SNORM -> RGB8_SNORM;
+            case GL31.GL_RGBA8_SNORM -> RGBA8_SNORM;
+            case GL31.GL_R16_SNORM -> R16_SNORM;
+            case GL31.GL_RG16_SNORM -> RG16_SNORM;
+            case GL31.GL_RGB16_SNORM -> RGB16_SNORM;
+            case GL31.GL_RGBA16_SNORM -> RGBA16_SNORM;
+            case GL30.GL_RGB8UI -> RGB8_UINT;
+            case GL30.GL_RGB8I -> RGB8_SINT;
+            case GL11.GL_RGB16 -> RGB16_UNORM;
+            case GL30.GL_RGB16F -> RGB16_FLOAT;
+            case GL30.GL_RGB16UI -> RGB16_UINT;
+            case GL30.GL_RGB16I -> RGB16_SINT;
+            case GL30.GL_R11F_G11F_B10F -> R11G11B10_UFLOAT;
+            case GL11.GL_RGB10_A2 -> R10G10B10A2_UNORM;
+            case GL33.GL_RGB10_A2UI -> R10G10B10A2_UINT;
+            default -> ofTexelBuffer(glInternalFormat);
+        };
     }
 
     public int bits(int ch) {

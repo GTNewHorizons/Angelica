@@ -214,6 +214,10 @@ public class CompositeRenderer {
 			}
 		}
 
+		for (Pass pass : this.passes) {
+			if (!(pass instanceof ComputeOnlyPass)) FullScreenQuadRenderer.INSTANCE.prepare(pass.framebuffer, pass.program, pass.blendModeOverride);
+		}
+
 		OpenGlHelper.func_153171_g/*glBindFramebuffer*/(GL30.GL_READ_FRAMEBUFFER, 0);
 	}
 

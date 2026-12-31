@@ -23,10 +23,18 @@ public final class Queries {
 
     public int around(int target, Runnable work) {
         final int query = gen();
+        again(target, query, work);
+        return query;
+    }
+
+    public static void again(int target, int query, Runnable work) {
         GLSMQueries.glBeginQuery(target, query);
         work.run();
         GLSMQueries.glEndQuery(target);
-        return query;
+    }
+
+    public static long samples(long exact) {
+        return GlSuite.backend().has(Need.SAMPLE_COUNTS) ? exact : Math.min(1L, exact);
     }
 
     public static int until(int wanted, IntSupplier poll) {

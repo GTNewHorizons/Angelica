@@ -114,7 +114,7 @@ public final class PrewarmCache<M> {
         try {
             result = PrecisePositionChain.chainPosition(result, positionChain);
             if (!options.reflectedStages().contains(stage)) return new Compiled<>(result, policy.emptyMap(), StageReflection.EMPTY);
-            final M bindingMap = SpirvPatcher.remap(result.spirv(), policy, glShaderType);
+            final M bindingMap = SpirvPatcher.remap(result.spirv(), policy.forStage(result.spirv(), source), glShaderType);
             return new Compiled<>(result, bindingMap, SpirvReflector.reflectStage(result.spirv(), stage, defaultUboBinding));
         } catch (Throwable t) {
             memFree(result.spirv());

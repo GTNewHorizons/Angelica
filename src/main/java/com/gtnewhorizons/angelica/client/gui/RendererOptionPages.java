@@ -13,6 +13,7 @@ import com.gtnewhorizons.angelica.glsm.backend.BackendOptions;
 import com.gtnewhorizons.angelica.glsm.backend.BackendStartGuard;
 import com.gtnewhorizons.angelica.glsm.backend.MacVulkanDriver;
 import com.gtnewhorizons.angelica.sdlgpu.SDLGPUGate;
+import com.gtnewhorizons.angelica.vulkan.VulkanGate;
 import me.flashyreese.mods.reeses_sodium_options.client.gui.ReeseSodiumVideoOptionsScreen;
 import me.jellysquid.mods.sodium.client.gui.options.ActionOption;
 import me.jellysquid.mods.sodium.client.gui.options.Option;
@@ -21,12 +22,14 @@ import me.jellysquid.mods.sodium.client.gui.options.OptionGroup;
 import me.jellysquid.mods.sodium.client.gui.options.OptionImpl;
 import me.jellysquid.mods.sodium.client.gui.options.OptionPage;
 import me.jellysquid.mods.sodium.client.gui.options.control.CyclingControl;
+import me.jellysquid.mods.sodium.client.gui.options.control.TickBoxControl;
 import me.jellysquid.mods.sodium.client.gui.options.storage.AngelicaOptionsStorage;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.Util;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Supplier;
@@ -38,7 +41,12 @@ public class RendererOptionPages {
     public static OptionPage renderer(Option<?> precisePosition) {
         final Util.EnumOS os = Util.getOSType();
         final boolean sdlAvailable = SDLGPUGate.isSDLGPUAvailable();
-        final RenderBackendChoice[] backends = sdlAvailable ? RenderBackendChoice.values() : new RenderBackendChoice[] { RenderBackendChoice.OPENGL };
+        final boolean vulkanAvailable = VulkanGate.isAvailable();
+        final BackendOptions.Choice shown = shownBackend();
+        final RenderBackendChoice[] backends = offeredBackends(sdlAvailable, vulkanAvailable, SystemProperties.VULKAN_OVERRIDE, shown);
+        final boolean offersVulkan = Arrays.asList(backends).contains(RenderBackendChoice.VULKAN);
+        final String vulkanProblem = sdlAvailable || offersVulkan ? VulkanGate.problem() : null;
+        final String backendFlag = lockingFlag(SystemProperties.SDL_GPU_OVERRIDE, SystemProperties.VULKAN_OVERRIDE, AngelicaConfig.backend());
         final SdlGpuDriver[] drivers = allowedDrivers(os);
         final GLVersionChoice[] glVersions = allowedGlVersions(glVersionCeiling(os));
         final String active = activeLabel();
@@ -55,10 +63,10 @@ public class RendererOptionPages {
         final OptionGroup.Builder settings = OptionGroup.createBuilder()
                 .add(OptionImpl.createBuilder(RenderBackendChoice.class, angelicaOpts)
                         .setName(I18n.format("options.angelica.renderer.backend"))
-                        .setTooltip(overrideTooltip(backendTooltip(sdlAvailable), SystemProperties.KEY_USE_SDL_GPU, SystemProperties.SDL_GPU_OVERRIDE != null))
+                        .setTooltip(overrideTooltip(backendTooltip(sdlAvailable, offersVulkan, vulkanProblem), backendFlag, backendFlag != null))
                         .setControl(o -> new CyclingControl<>(o, RenderBackendChoice.class, backends))
-                        .setBinding((opts, value) -> AngelicaConfig.renderBackend = value, opts -> backendOf(SystemProperties.SDL_GPU_OVERRIDE != null ? SystemProperties.SDL_GPU_OVERRIDE : AngelicaConfig.sdlGpuConfigured()))
-                        .setEnabled(SystemProperties.SDL_GPU_OVERRIDE == null)
+                        .setBinding((opts, value) -> AngelicaConfig.renderBackend = value, opts -> RenderBackendChoice.valueOf(shownBackend().name()))
+                        .setEnabled(backendFlag == null)
                         .setFlags(OptionFlag.REQUIRES_GAME_RESTART)
                         .build())
                 .add(OptionImpl.createBuilder(SdlGpuDriver.class, angelicaOpts)
@@ -81,6 +89,23 @@ public class RendererOptionPages {
                         .setBinding((opts, value) -> AngelicaConfig.macVulkanDriver = value, opts -> shownMacVulkanDriver())
                         .setEnabled(!envOverride)
                         .setFlags(OptionFlag.REQUIRES_GAME_RESTART)
+                        .build());
+            if (offersVulkan) {
+                settings.add(OptionImpl.createBuilder(boolean.class, angelicaOpts)
+                        .setName(I18n.format("options.angelica.renderer.metalpresenter"))
+                        .setTooltip(I18n.format("options.angelica.renderer.metalpresenter.tooltip"))
+                        .setControl(TickBoxControl::new)
+                        .setBinding((opts, value) -> AngelicaConfig.metalPresenter = value, opts -> AngelicaConfig.metalPresenter)
+                        .setFlags(OptionFlag.REQUIRES_GAME_RESTART)
+                        .build());
+            }
+        }
+        if (sdlAvailable || offersVulkan) {
+            settings.add(OptionImpl.createBuilder(boolean.class, angelicaOpts)
+                        .setName(I18n.format("options.angelica.renderer.asyncShaderCompilation"))
+                        .setTooltip(I18n.format("options.angelica.renderer.asyncShaderCompilation.tooltip"))
+                        .setControl(TickBoxControl::new)
+                        .setBinding((opts, value) -> AngelicaConfig.asyncShaderCompilation = value, opts -> AngelicaConfig.asyncShaderCompilation)
                         .build());
         }
         settings.add(OptionImpl.createBuilder(GLVersionChoice.class, angelicaOpts)
@@ -117,8 +142,42 @@ public class RendererOptionPages {
             .build());
     }
 
-    private static RenderBackendChoice backendOf(boolean sdlGpu) {
-        return sdlGpu ? RenderBackendChoice.SDL_GPU : RenderBackendChoice.OPENGL;
+    private static BackendOptions.Choice shownBackend() {
+        return shownBackend(SystemProperties.SDL_GPU_OVERRIDE, SystemProperties.VULKAN_OVERRIDE, AngelicaConfig.backend());
+    }
+
+    static BackendOptions.Choice shownBackend(Boolean sdlGpuFlag, Boolean vulkanFlag, BackendOptions.Choice config) {
+        if (BackendOptions.vulkanRequested(vulkanFlag, config)) return BackendOptions.Choice.VULKAN;
+        return BackendOptions.sdlGpuRequested(sdlGpuFlag, vulkanFlag, config) ? BackendOptions.Choice.SDL_GPU : BackendOptions.Choice.OPENGL;
+    }
+
+    static String lockingFlag(Boolean sdlGpuFlag, Boolean vulkanFlag, BackendOptions.Choice config) {
+        if (BackendOptions.vulkanRequested(vulkanFlag, config)) return vulkanFlag != null ? SystemProperties.KEY_USE_VULKAN : null;
+        return sdlGpuFlag != null ? SystemProperties.KEY_USE_SDL_GPU : null;
+    }
+
+    static String statusKey(BackendOptions.Choice shown, String resetKey, boolean vulkanRuns, boolean sdlGpuRuns, boolean backendForced, boolean driverForced) {
+        if (resetKey != null && shown == BackendOptions.Choice.OPENGL) return resetKey;
+        final String failed = failureKey(shown, vulkanRuns, sdlGpuRuns);
+        if (failed != null) return failed;
+        final boolean driverCounts = driverForced && shown != BackendOptions.Choice.VULKAN;
+        return backendForced || driverCounts ? "options.angelica.renderer.status.forced" : "options.angelica.renderer.status.active";
+    }
+
+    static RenderBackendChoice[] offeredBackends(boolean sdlAvailable, boolean vulkanAvailable, Boolean vulkanFlag, BackendOptions.Choice shown) {
+        final List<RenderBackendChoice> offered = new ArrayList<>(3);
+        offered.add(RenderBackendChoice.OPENGL);
+        if (sdlAvailable) offered.add(RenderBackendChoice.SDL_GPU);
+        if (!Boolean.FALSE.equals(vulkanFlag) && (vulkanAvailable || shown == BackendOptions.Choice.VULKAN)) offered.add(RenderBackendChoice.VULKAN);
+        return offered.toArray(new RenderBackendChoice[0]);
+    }
+
+    static String failureKey(BackendOptions.Choice chosen, boolean vulkanRuns, boolean sdlGpuRuns) {
+        return switch (chosen) {
+            case VULKAN -> vulkanRuns ? null : "options.angelica.renderer.status.failed.vulkan";
+            case SDL_GPU -> sdlGpuRuns ? null : "options.angelica.renderer.status.failed";
+            case OPENGL -> null;
+        };
     }
 
     private static SdlGpuDriver shownDriver() {
@@ -158,9 +217,13 @@ public class RendererOptionPages {
         return names;
     }
 
-    private static String backendTooltip(boolean sdlAvailable) {
-        final String base = EnumChatFormatting.RED + I18n.format("options.angelica.renderer.backend.experimental") + EnumChatFormatting.RESET + " " + I18n.format("options.angelica.renderer.backend.tooltip");
-        return sdlAvailable ? base : base + " " + I18n.format("options.angelica.renderer.backend.unavailable", SDLGPUGate.missingRequirement());
+    private static String backendTooltip(boolean sdlAvailable, boolean offersVulkan, String vulkanProblem) {
+        final String warning = I18n.format(offersVulkan ? "options.angelica.renderer.backend.experimental.vulkan" : "options.angelica.renderer.backend.experimental");
+        String tooltip = EnumChatFormatting.RED + warning + EnumChatFormatting.RESET + " " + I18n.format("options.angelica.renderer.backend.tooltip");
+        if (offersVulkan) tooltip += " " + I18n.format("options.angelica.renderer.backend.tooltip.vulkan");
+        if (!sdlAvailable) tooltip += " " + I18n.format("options.angelica.renderer.backend.unavailable", SDLGPUGate.missingRequirement());
+        if (vulkanProblem != null) tooltip += " " + I18n.format("options.angelica.renderer.backend.unavailable.vulkan", vulkanProblem);
+        return tooltip;
     }
 
     private static String driverTooltip(Util.EnumOS os) {
@@ -172,23 +235,28 @@ public class RendererOptionPages {
         };
     }
 
+    private static String resetKey() {
+        if (BackendStartGuard.VULKAN.tripped()) return "options.angelica.renderer.status.reset.vulkan";
+        return BackendStartGuard.SDL_GPU.tripped() ? "options.angelica.renderer.status.reset" : null;
+    }
+
     private static Supplier<String> statusLabel() {
         final String restartLabel = I18n.format("options.angelica.status.restart");
-        final String forcedLabel = I18n.format("options.angelica.renderer.status.forced");
-        final String failedLabel = I18n.format("options.angelica.renderer.status.failed");
-        final String activeLabel = I18n.format("options.angelica.renderer.status.active");
-        final String resetLabel = I18n.format("options.angelica.renderer.status.reset");
+        final String settledLabel = I18n.format(statusKey(
+            shownBackend(SystemProperties.SDL_GPU_OVERRIDE, SystemProperties.VULKAN_OVERRIDE, BackendOptions.configBackend()),
+            resetKey(), VulkanGate.isActive(), SDLGPUGate.isActive(),
+            lockingFlag(SystemProperties.SDL_GPU_OVERRIDE, SystemProperties.VULKAN_OVERRIDE, BackendOptions.configBackend()) != null,
+            SystemProperties.SDL_GPU_DRIVER_OVERRIDE != null));
         return () -> {
-            if (AngelicaConfig.sdlGpuConfigured() != BackendOptions.configSdlGpu()
+            if (AngelicaConfig.backend() != BackendOptions.configBackend()
                 || !AngelicaConfig.sdlGpuDriverName().equals(BackendOptions.configDriver())
                 || AngelicaConfig.glVersion != BackendOptions.configGlVersion()
                 || AngelicaConfig.macVulkanDriver() != BackendOptions.configMacVulkanDriver()
+                || AngelicaConfig.metalPresenter != BackendOptions.metalPresenter()
                 || AngelicaConfig.precisePosition != BackendOptions.precisePosition()) {
                 return restartLabel;
             }
-            if (BackendStartGuard.tripped() && !AngelicaConfig.sdlGpuConfigured()) return resetLabel;
-            if (BackendOptions.sdlGpuRequested() && RenderSystem.isOpenGL()) return failedLabel;
-            return SystemProperties.SDL_GPU_OVERRIDE != null || SystemProperties.SDL_GPU_DRIVER_OVERRIDE != null ? forcedLabel : activeLabel;
+            return settledLabel;
         };
     }
 

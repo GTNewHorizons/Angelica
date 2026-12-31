@@ -81,6 +81,18 @@ public class GLSM_SharedDrawableContext_GLTest {
     }
 
     @Test
+    void onOpenGLTheDrawableItselfAnswers() throws Exception {
+        final SharedDrawable own = new SharedDrawable(Display.getDrawable());
+        DrawableContexts.run(own, "SharedDrawableContext-IsCurrent-Thread", () -> {
+            assertTrue(GLStateManager.isCurrent(own));
+            assertFalse(GLStateManager.isCurrent(Display.getDrawable()));
+        });
+        assertTrue(GLStateManager.isCurrent(Display.getDrawable()));
+        assertFalse(GLStateManager.isCurrent(own));
+        DrawableContexts.destroy(own);
+    }
+
+    @Test
     void failedContextSwitchRestoresPreviousBinding() throws Exception {
         final GLContextState primary = GLStateManager.ctx();
         sharedDrawable = new SharedDrawable(Display.getDrawable());

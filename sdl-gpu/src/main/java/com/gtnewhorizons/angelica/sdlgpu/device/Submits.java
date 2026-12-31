@@ -2,6 +2,7 @@ package com.gtnewhorizons.angelica.sdlgpu.device;
 
 import static org.lwjgl.sdl.SDLGPU.SDL_AcquireGPUCommandBuffer;
 import static org.lwjgl.sdl.SDLGPU.SDL_ReleaseGPUFence;
+import static org.lwjgl.sdl.SDLGPU.SDL_ReleaseWindowFromGPUDevice;
 import static org.lwjgl.sdl.SDLGPU.SDL_SetGPUSwapchainParameters;
 import static org.lwjgl.sdl.SDLGPU.SDL_SubmitGPUCommandBuffer;
 import static org.lwjgl.sdl.SDLGPU.SDL_SubmitGPUCommandBufferAndAcquireFence;
@@ -50,10 +51,16 @@ public final class Submits {
         }
     }
 
+    // Changing the mode or releasing a window waits for the GPU, which SDL on Metal can't do safely while another thread submits
     public static boolean setSwapchainParameters(long device, long window, int composition, int presentMode) {
-        if (!fenceWorkaround) return SDL_SetGPUSwapchainParameters(device, window, composition, presentMode);
         synchronized (LOCK) {
             return SDL_SetGPUSwapchainParameters(device, window, composition, presentMode);
+        }
+    }
+
+    public static void releaseWindow(long device, long window) {
+        synchronized (LOCK) {
+            SDL_ReleaseWindowFromGPUDevice(device, window);
         }
     }
 

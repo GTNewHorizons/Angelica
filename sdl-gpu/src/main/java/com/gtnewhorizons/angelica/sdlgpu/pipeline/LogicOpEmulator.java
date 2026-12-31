@@ -10,7 +10,6 @@ import com.gtnewhorizons.angelica.sdlgpu.resource.FboState;
 import com.gtnewhorizons.angelica.sdlgpu.resource.PixelOps;
 import com.gtnewhorizons.angelica.sdlgpu.resource.ResourceManager;
 import com.gtnewhorizons.angelica.sdlgpu.resource.TextureOps;
-import com.gtnewhorizons.angelica.sdlgpu.shader.LogicOpFormats;
 import com.gtnewhorizons.angelica.sdlgpu.shader.LogicOpVariant;
 import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager;
 import org.apache.logging.log4j.LogManager;
@@ -55,7 +54,7 @@ public final class LogicOpEmulator {
         for (int loc = 0; loc < limit; loc++) {
             if (targetTexture(fbo, loc) == 0L) continue;
             final int format = targetFormat(fbo, loc);
-            final int cls = LogicOpFormats.classOf(format);
+            final int cls = PixelOps.logicOpClass(format);
             if (cls == 0) {
                 if (!loggedSignedOrInteger && !formatsWithoutLog.get(format)) logIfSignedOrInteger(format);
                 continue;

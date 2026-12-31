@@ -42,6 +42,13 @@ public final class Reflect {
         }
     }
 
+    @SuppressWarnings("removal")
+    public static Object getStaticUninitialized(Class<?> owner, String name) {
+        final Unsafe unsafe = getStatic(Unsafe.class, "theUnsafe");
+        final Field field = field(owner, name);
+        return unsafe.getObject(unsafe.staticFieldBase(field), unsafe.staticFieldOffset(field));
+    }
+
     public static void set(Object target, String name, Object value) {
         try {
             field(target.getClass(), name).set(target, value);

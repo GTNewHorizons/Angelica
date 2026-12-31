@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import com.gtnewhorizons.angelica.glsm.backend.GLDebugMessageListener;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.KHRDebug;
 import org.lwjgl.system.MemoryUtil;
 
@@ -23,33 +24,46 @@ public final class DebugMessageRelay {
     private static final String[] ringMessages = new String[RING_CAPACITY];
     private static final int[] ringSeverities = new int[RING_CAPACITY];
     private static final int[] ringTypes = new int[RING_CAPACITY];
+    private static final int[] ringSources = new int[RING_CAPACITY];
+    private static final int[] ringIds = new int[RING_CAPACITY];
     private static int ringHead;
     private static int ringCount;
 
     private DebugMessageRelay() {}
 
-    public static void setListener(GLDebugMessageListener newListener, long userParam) {
+    public static synchronized void setListener(GLDebugMessageListener newListener, long userParam) {
         registration = newListener != null ? new Registration(newListener, userParam) : null;
     }
 
+    public static synchronized void release(@Nullable GLDebugMessageListener listener) {
+        final Registration now = registration;
+        if (now != null && now.listener == listener) registration = null;
+    }
+
     public static void deliver(int severity, int type, long utf8Message) {
+        deliver(KHRDebug.GL_DEBUG_SOURCE_API, type, 0, severity, utf8Message);
+    }
+
+    public static void deliver(int source, int type, int id, int severity, long utf8Message) {
         final Registration target = registration;
 
-        record(severity, type, utf8Message);
+        record(source, type, id, severity, utf8Message);
 
         if (target == null) return;
         final int length = MemoryUtil.memByteBufferNT1(utf8Message).remaining();
         try {
-            target.listener().onMessage(KHRDebug.GL_DEBUG_SOURCE_API, type, 0, severity, length, utf8Message, target.userParam());
+            target.listener().onMessage(source, type, id, severity, length, utf8Message, target.userParam());
         } catch (Throwable t) {
             LOG.warn("GL debug message callback threw", t);
         }
     }
 
-    private static synchronized void record(int severity, int type, long message) {
+    private static synchronized void record(int source, int type, int id, int severity, long message) {
         ringMessages[ringHead] = MemoryUtil.memUTF8(message);
         ringSeverities[ringHead] = severity;
         ringTypes[ringHead] = type;
+        ringSources[ringHead] = source;
+        ringIds[ringHead] = id;
         ringHead = (ringHead + 1) % RING_CAPACITY;
         if (ringCount < RING_CAPACITY) ringCount++;
     }
@@ -67,9 +81,9 @@ public final class DebugMessageRelay {
                 messageLog.put(utf8).put((byte) 0);
             }
             final int severity = ringSeverities[tail];
-            if (sources != null) sources.put(KHRDebug.GL_DEBUG_SOURCE_API);
+            if (sources != null) sources.put(ringSources[tail]);
             if (types != null) types.put(ringTypes[tail]);
-            if (ids != null) ids.put(0);
+            if (ids != null) ids.put(ringIds[tail]);
             if (severities != null) severities.put(severity);
             if (lengths != null) lengths.put(needed);
 

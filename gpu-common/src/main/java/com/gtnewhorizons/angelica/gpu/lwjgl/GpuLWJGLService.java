@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.gpu.lwjgl;
 
+import com.gtnewhorizons.angelica.config.SystemProperties;
 import com.gtnewhorizons.angelica.glsm.GLSMBlend;
 import com.gtnewhorizons.angelica.glsm.GLSMBuffers;
 import com.gtnewhorizons.angelica.glsm.GLSMDepthStencilAlpha;
@@ -26,6 +27,15 @@ import java.nio.FloatBuffer;
 public abstract class GpuLWJGLService implements LWJGLService {
 
     private static final ThreadLocal<MemoryStackWrapper> STACK = ThreadLocal.withInitial(MemoryStackWrapper::current);
+
+    protected static void bindService(Class<? extends GpuLWJGLService> service) {
+        System.setProperty(SystemProperties.KEY_CELERITAS_LWJGL_SERVICE, service.getName());
+    }
+
+    protected static void unbindService(Class<? extends GpuLWJGLService> service) {
+        final String key = SystemProperties.KEY_CELERITAS_LWJGL_SERVICE;
+        if (service.getName().equals(System.getProperty(key))) System.clearProperty(key);
+    }
 
     @Override public boolean isOpenGLVersionSupported(int major, int minor) {
         return major < 4 || (major == 4 && minor <= 6);

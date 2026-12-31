@@ -15,6 +15,13 @@ public class ParityFramebuffer extends GlFramebuffer {
 
 	public void setOdd(GlFramebuffer odd) {
 		this.odd = odd;
+		if (isRedrawnEachFrame()) odd.markRedrawnEachFrame();
+	}
+
+	@Override
+	public void markRedrawnEachFrame() {
+		super.markRedrawnEachFrame();
+		if (odd != null) odd.markRedrawnEachFrame();
 	}
 
 	@Nullable

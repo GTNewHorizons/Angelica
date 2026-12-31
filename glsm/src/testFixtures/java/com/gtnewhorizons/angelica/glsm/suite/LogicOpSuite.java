@@ -281,6 +281,16 @@ public abstract class LogicOpSuite extends GlSuite {
     }
 
     @Test
+    void anIntegerTargetIsCombined() {
+        final int color = tex.texture(GL30.GL_RGBA8UI, TARGET_SIZE, TARGET_SIZE, GL30.GL_RGBA_INTEGER, GL11.GL_UNSIGNED_BYTE, Tex.texels(TARGET_SIZE, TARGET_SIZE, (x, y) -> DST));
+        tex.fbo(FBO, C0, color);
+        use("out uvec4 color;\nvoid main() { color = uvec4(0x33, 0x99, 0xE6, 0x80); }\n");
+        logicOp(XOR);
+        draw.fill();
+        Tex.assertAll(DST ^ A, Buf.ints(Tex.level(GL11.GL_TEXTURE_2D, color, 0, GL30.GL_RGBA_INTEGER, GL11.GL_UNSIGNED_BYTE, TARGET_SIZE * TARGET_SIZE * 4)), "RGBA8UI");
+    }
+
+    @Test
     void aFloatTargetTakesTheColorAsItIs() {
         final int bytes = tex.target(GL11.GL_RGBA8, TARGET_SIZE, TARGET_SIZE);
         final int floats = tex.target(GL30.GL_RGBA16F, TARGET_SIZE, TARGET_SIZE);

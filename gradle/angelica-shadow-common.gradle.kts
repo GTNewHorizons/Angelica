@@ -16,6 +16,7 @@ tasks.named<ShadowJar>("shadowJar") {
         exclude(project(":spirv-shader"))
         exclude(project(":gpu-common"))
         exclude(project(":sdl-gpu"))
+        findProject(":vulkan")?.let { exclude(project(it.path)) }
         exclude(dependency("org.taumc:.*:.*"))
         exclude(dependency("org.embeddedt.celeritas:.*:.*"))
         exclude(dependency("org.antlr:.*:.*"))
@@ -29,4 +30,5 @@ tasks.named<ShadowJar>("shadowJar") {
     relocate("com.gtnewhorizons.angelica.spirv", "com.gtnewhorizons.angelica.spirv")
     relocate("com.gtnewhorizons.angelica.gpu", "com.gtnewhorizons.angelica.gpu")
     relocate("com.gtnewhorizons.angelica.sdlgpu", "com.gtnewhorizons.angelica.sdlgpu")
+    relocate("com.gtnewhorizons.angelica.vulkan", "com.gtnewhorizons.angelica.vulkan")
 }

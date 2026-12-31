@@ -21,6 +21,7 @@ class WindowTakeoverTest {
     @BeforeEach
     void reset() {
         Display.reset();
+        WindowTakeover.rememberIcons(null);
     }
 
     private static WindowTakeover backend(String name, LongConsumer take) {
@@ -53,7 +54,7 @@ class WindowTakeoverTest {
     void whatTheBackendThrowsIsKeptAndTheNextBackendStartsClean() {
         final WindowTakeover a = backend("A", fails("A"));
         final WindowTakeover b = backend("B", takes("B"));
-        a.rememberIcons(ICONS);
+        WindowTakeover.rememberIcons(ICONS);
 
         assertFalse(a.createWindow(null, null));
         assertEquals(List.of("glContext false", "A requests 5", "window 1"), calls(), "lwjgl3ify must not be the one that swallows it");

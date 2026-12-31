@@ -53,17 +53,12 @@ public final class GpuTestPrograms {
         final ShaderManager.ProgramObject po = sm.getProgram(program);
         final ContextState cs = new ContextState();
         final PipelineCache cache = cs.pipeline;
-        cache.vertexShader = po.sdl(ShaderType.VERTEX).sdlShader;
-        cache.fragmentShader = po.sdl(ShaderType.FRAGMENT).sdlShader;
-        cache.programId = program;
-        cache.maxFragOutputLocation = po.maxFragOutputLocation;
-        cache.setVertexInputs(po.vertexInputMask, po.vertexInputVecSize, po.vertexInputBaseType, po.vertexInputName, po.vertexInputSetId);
+        cache.useProgram(po, program);
         cache.setColorTargetFormats(new int[]{ colorFormat });
         cache.setDrawBuffers(new int[]{ 0 });
         cache.hasDepthTarget = true;
         cache.depthTargetFormat = depthFormat;
         state.accept(cache);
-        cache.markShaderDirty();
         cache.markOutputDirty();
 
         final long pipeline = cache.getOrCreatePipeline(store, cs);

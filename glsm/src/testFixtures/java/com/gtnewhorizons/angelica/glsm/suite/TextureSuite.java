@@ -26,6 +26,7 @@ import org.lwjgl.opengl.GL21;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL31;
 import org.lwjgl.opengl.GL32;
+import org.lwjgl.opengl.GL40;
 import org.lwjgl.opengl.GL43;
 import org.lwjgl.opengl.GL44;
 
@@ -191,10 +192,30 @@ public abstract class TextureSuite extends GlSuite {
             new Conversion("bytes as floats", RGBA8, new Texels(RGBA, UBYTE, 51, 102, 0, 255), new Texels(RGBA, FLOAT, 0.2, 0.4, 0, 1)),
             new Conversion("floats as half floats", GL30.GL_RGBA16F, new Texels(RGBA, FLOAT, -3, -0.25, 0.25, 2), new Texels(RGBA, GL30.GL_HALF_FLOAT, 0xC200, 0xB400, 0x3400, 0x4000)),
             new Conversion("float depth in 24 bits", GL14.GL_DEPTH_COMPONENT24, new Texels(DEPTH, FLOAT, 0.1, 0.65, 1), new Texels(DEPTH, FLOAT, 0.1, 0.65, 1)),
+            new Conversion("int depth in 24 bits", GL14.GL_DEPTH_COMPONENT24, new Texels(DEPTH, GL11.GL_UNSIGNED_INT, 0x12345612, 0xFFFFFFFFL), new Texels(DEPTH, FLOAT, 0x123456 / (double) 0xFFFFFF, 1)),
+            new Conversion("byte depth in 16 bits", GL14.GL_DEPTH_COMPONENT16, new Texels(DEPTH, UBYTE, 51, 255), new Texels(DEPTH, FLOAT, 0.2, 1)),
+            new Conversion("depth outside of 0 to 1", GL14.GL_DEPTH_COMPONENT24, new Texels(DEPTH, FLOAT, 3, -1), new Texels(DEPTH, FLOAT, 1, 0)),
             new Conversion("R8 as RGBA", GL30.GL_R8, red, new Texels(RGBA, UBYTE, 51, 0, 0, 255)),
             new Conversion("RG8 as RGBA", GL30.GL_RG8, new Texels(GL30.GL_RG, UBYTE, 51, 102), new Texels(RGBA, UBYTE, 51, 102, 0, 255)),
             new Conversion("RGB8 as RGBA", GL11.GL_RGB8, new Texels(GL11.GL_RGB, UBYTE, 51, 102, 153), new Texels(RGBA, UBYTE, 51, 102, 153, 255)),
-            new Conversion("R8 as RGBA floats", GL30.GL_R8, red, new Texels(RGBA, FLOAT, 0.2, 0, 0, 1)));
+            new Conversion("R8 as RGBA floats", GL30.GL_R8, red, new Texels(RGBA, FLOAT, 0.2, 0, 0, 1)),
+            new Conversion("words with red on top", RGBA8, new Texels(RGBA, GL12.GL_UNSIGNED_INT_8_8_8_8, 0x04030201), new Texels(RGBA, UBYTE, 4, 3, 2, 1)),
+            new Conversion("RGB into RGBA8", RGBA8, new Texels(GL11.GL_RGB, UBYTE, 1, 2, 3), new Texels(RGBA, UBYTE, 1, 2, 3, 255)),
+            new Conversion("BGR into RGB8", GL11.GL_RGB8, new Texels(GL12.GL_BGR, UBYTE, 1, 2, 3), new Texels(RGBA, UBYTE, 3, 2, 1, 255)),
+            new Conversion("RGBA into RGB8", GL11.GL_RGB8, new Texels(RGBA, UBYTE, 1, 2, 3, 4), new Texels(RGBA, UBYTE, 1, 2, 3, 255)),
+            new Conversion("BGRA into RGB8", GL11.GL_RGB8, new Texels(GL12.GL_BGRA, UBYTE, 1, 2, 3, 4), new Texels(RGBA, UBYTE, 3, 2, 1, 255)),
+            new Conversion("red into RGBA8", RGBA8, red, new Texels(RGBA, UBYTE, 51, 0, 0, 255)),
+            new Conversion("RGBA into R8", GL30.GL_R8, new Texels(RGBA, UBYTE, 1, 2, 3, 4), new Texels(RGBA, UBYTE, 1, 0, 0, 255)),
+            new Conversion("RGBA into ALPHA", GL11.GL_ALPHA, new Texels(RGBA, UBYTE, 1, 2, 3, 4), new Texels(GL11.GL_ALPHA, UBYTE, 4)),
+            new Conversion("RGBA into LUMINANCE", GL11.GL_LUMINANCE, new Texels(RGBA, UBYTE, 1, 2, 3, 4), new Texels(GL11.GL_LUMINANCE, UBYTE, 1)),
+            new Conversion("RGBA into LUMINANCE_ALPHA", GL11.GL_LUMINANCE_ALPHA, new Texels(RGBA, UBYTE, 1, 2, 3, 4), new Texels(GL11.GL_LUMINANCE_ALPHA, UBYTE, 1, 4)),
+            new Conversion("RGBA into INTENSITY", GL11.GL_INTENSITY, new Texels(RGBA, UBYTE, 1, 2, 3, 4), new Texels(GL11.GL_LUMINANCE, UBYTE, 1)),
+            new Conversion("5 6 5 into RGBA8", RGBA8, new Texels(GL11.GL_RGB, GL12.GL_UNSIGNED_SHORT_5_6_5, 0xF81F), new Texels(RGBA, UBYTE, 255, 0, 255, 255)),
+            new Conversion("RGB integers into RGBA8UI", GL30.GL_RGBA8UI, new Texels(GL30.GL_RGB_INTEGER, UBYTE, 1, 2, 3), new Texels(GL30.GL_RGBA_INTEGER, UBYTE, 1, 2, 3, 1)),
+            new Conversion("byte depth", GL30.GL_DEPTH_COMPONENT32F, new Texels(DEPTH, GL11.GL_BYTE, 127), new Texels(DEPTH, FLOAT, 1)),
+            new Conversion("short depth", GL30.GL_DEPTH_COMPONENT32F, new Texels(DEPTH, GL11.GL_SHORT, Short.MAX_VALUE), new Texels(DEPTH, FLOAT, 1)),
+            new Conversion("int depth", GL30.GL_DEPTH_COMPONENT32F, new Texels(DEPTH, GL11.GL_INT, Integer.MAX_VALUE), new Texels(DEPTH, FLOAT, 1)),
+            new Conversion("half float depth", GL30.GL_DEPTH_COMPONENT32F, new Texels(DEPTH, GL30.GL_HALF_FLOAT, 0x3800), new Texels(DEPTH, FLOAT, 0.5)));
     }
 
     @ParameterizedTest(name = "{0}")
@@ -208,6 +229,42 @@ public abstract class TextureSuite extends GlSuite {
         Tex.define(T2D, 0, c.internalFormat, data.capacity() / GLTypes.pixelBytes(from.format, from.type), 1, 1, from.format, from.type, data);
         final byte[] out = Tex.level(T2D, texture, 0, to.format, to.type, to.elements.length * GLTypes.pixelBytes(GL11.GL_RED, to.type));
         for (int i = 0; i < to.elements.length; i++) assertEquals(to.elements[i], Buf.element(out, to.type, i), 1e-6, "element " + i);
+    }
+
+    static Stream<Conversion> stencils() {
+        final int stencil = GL11.GL_STENCIL_INDEX;
+        final Texels five = new Texels(stencil, UBYTE, 5);
+        return Stream.of(
+            new Conversion("bytes", GL30.GL_STENCIL_INDEX8, five, five),
+            new Conversion("shorts", GL30.GL_STENCIL_INDEX8, new Texels(stencil, GL11.GL_SHORT, 0x105), five),
+            new Conversion("ints", GL30.GL_STENCIL_INDEX8, new Texels(stencil, GL11.GL_UNSIGNED_INT, 0x105), five),
+            new Conversion("floats", GL30.GL_STENCIL_INDEX8, new Texels(stencil, FLOAT, 5), five),
+            new Conversion("half floats", GL30.GL_STENCIL_INDEX8, new Texels(stencil, GL30.GL_HALF_FLOAT, 0x4500), five));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("stencils")
+    void aStencilHasTheLowBitsOfItsPixel(Conversion c) {
+        require(Need.GL_45);
+        texelsAreConverted(c);
+    }
+
+    private static double swapped(float value) {
+        return Float.intBitsToFloat(Integer.reverseBytes(Float.floatToRawIntBits(value)));
+    }
+
+    static Stream<Conversion> swappedConversions() {
+        return Stream.of(
+            new Conversion("RGBA words", RGBA8, new Texels(RGBA, GL12.GL_UNSIGNED_INT_8_8_8_8_REV, 0x04030201), new Texels(RGBA, UBYTE, 4, 3, 2, 1)),
+            new Conversion("BGRA words", RGBA8, new Texels(GL12.GL_BGRA, GL12.GL_UNSIGNED_INT_8_8_8_8_REV, 0x04030201), new Texels(RGBA, UBYTE, 2, 3, 4, 1)),
+            new Conversion("floats", GL30.GL_RGBA16F, new Texels(RGBA, FLOAT, swapped(1), swapped(-2), 0, 0), new Texels(RGBA, FLOAT, 1, -2, 0, 0)));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("swappedConversions")
+    void swappedTexelsAreConverted(Conversion c) {
+        GLSMTextures.glPixelStorei(GL11.GL_UNPACK_SWAP_BYTES, GL11.GL_TRUE);
+        texelsAreConverted(c);
     }
 
     static Stream<Arguments> legacyFormats() {
@@ -235,12 +292,18 @@ public abstract class TextureSuite extends GlSuite {
     }
 
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = {"UNSIGNED_INT_24_8", "FLOAT_32_UNSIGNED_INT_24_8_REV"})
+    @ValueSource(strings = {"UNSIGNED_INT_24_8", "FLOAT_32_UNSIGNED_INT_24_8_REV", "FLOAT_32_UNSIGNED_INT_24_8_REV with swapped bytes"})
     void depthAndStencilGoToTheirAspects(String type) {
-        final int depthStencil = GL30.GL_DEPTH_STENCIL;
+        final boolean swapped = type.endsWith("swapped bytes");
+        final int[] words = type.startsWith("FLOAT") ? new int[] {Float.floatToRawIntBits(1f), 7, Float.floatToRawIntBits(0.25f), 9} : new int[] {0xFFFFFF07, 0x40000009};
+        if (swapped) {
+            GLSMTextures.glPixelStorei(GL11.GL_UNPACK_SWAP_BYTES, GL11.GL_TRUE);
+            for (int i = 0; i < 4; i++) words[i] = Integer.reverseBytes(words[i]);
+        }
         final int texture = type.startsWith("FLOAT")
-            ? tex.texture(GL30.GL_DEPTH32F_STENCIL8, 2, 1, depthStencil, GL30.GL_FLOAT_32_UNSIGNED_INT_24_8_REV, Float.floatToRawIntBits(1f), 7, Float.floatToRawIntBits(0.25f), 9)
-            : tex.texture(GL30.GL_DEPTH24_STENCIL8, 2, 1, depthStencil, GL30.GL_UNSIGNED_INT_24_8, 0xFFFFFF07, 0x40000009);
+            ? tex.texture(GL30.GL_DEPTH32F_STENCIL8, 2, 1, GL30.GL_DEPTH_STENCIL, GL30.GL_FLOAT_32_UNSIGNED_INT_24_8_REV, words)
+            : tex.texture(GL30.GL_DEPTH24_STENCIL8, 2, 1, GL30.GL_DEPTH_STENCIL, GL30.GL_UNSIGNED_INT_24_8, words);
+        GLSMTextures.glPixelStorei(GL11.GL_UNPACK_SWAP_BYTES, GL11.GL_FALSE);
         tex.fbo(GL30.GL_FRAMEBUFFER, C0, tex.target(RGBA8, 2, 1));
         Tex.attach(GL30.GL_FRAMEBUFFER, GL30.GL_DEPTH_STENCIL_ATTACHMENT, texture);
         assertArrayEquals(new float[] {1f, 0.25f}, Tex.readDepth(0, 0, 2, 1), 1e-6f);
@@ -583,6 +646,7 @@ public abstract class TextureSuite extends GlSuite {
             Arguments.of("R8", GL30.GL_R8, "samplerBuffer", UBYTE, "51 255", "0.2 0 0 1 1 0 0 1"), Arguments.of("RG16", GL30.GL_RG16, "samplerBuffer", GL11.GL_UNSIGNED_SHORT, "13107 0 65535 26214", "0.2 0 0 1 1 0.4 0 1"),
             Arguments.of("RGBA8", RGBA8, "samplerBuffer", UBYTE, "0 51 102 153 204 255 0 51", "0 0.2 0.4 0.6 0.8 1 0 0.2"),
             Arguments.of("RGBA16F", GL30.GL_RGBA16F, "samplerBuffer", GL30.GL_HALF_FLOAT, "15360 49152 14336 17408 0 15360 16384 16896", "1 -2 0.5 4 0 1 2 3"),
+            Arguments.of("RGB32F", GL30.GL_RGB32F, "samplerBuffer", FLOAT, "1 2 3 4 5 6", "1 2 3 1 4 5 6 1"),
             Arguments.of("R32F", GL30.GL_R32F, "samplerBuffer", FLOAT, "-7.5 1024", "-7.5 0 0 1 1024 0 0 1"), Arguments.of("R32I", GL30.GL_R32I, "isamplerBuffer", GL11.GL_INT, "-70000 5", "-70000 0 0 1 5 0 0 1"),
             Arguments.of("RG8I", GL30.GL_RG8I, "isamplerBuffer", GL11.GL_BYTE, "-128 127 -1 1", "-128 127 0 1 -1 1 0 1"), Arguments.of("R16UI", GL30.GL_R16UI, "usamplerBuffer", GL11.GL_UNSIGNED_SHORT, "40000 3", "40000 0 0 1 3 0 0 1"));
     }
@@ -599,16 +663,32 @@ public abstract class TextureSuite extends GlSuite {
         return Arrays.stream(names).map(name -> GLSMTextures.glGetTexLevelParameteri(target, level, name)).toArray();
     }
 
+    private static int firstTexel() {
+        return Math.max(GLSMQueries.glGetInteger(GL43.GL_TEXTURE_BUFFER_OFFSET_ALIGNMENT), 16) / 4;
+    }
+
+    @Test
+    void aBufferTextureAnswersForItsRange() {
+        require(Need.GL_43);
+        final int first = firstTexel();
+        final int buffer = buf.empty(first * 4L + 32L);
+        bufferTexture(0, GL30.GL_RG32UI, buffer);
+        final int[] names = {GL11.GL_TEXTURE_WIDTH, GL11.GL_TEXTURE_HEIGHT, GL43.GL_TEXTURE_BUFFER_OFFSET, GL43.GL_TEXTURE_BUFFER_SIZE, GL11.GL_TEXTURE_RED_SIZE, GL11.GL_TEXTURE_BLUE_SIZE, GL30.GL_TEXTURE_RED_TYPE};
+        final int[] whole = parameters(TB, 0, names);
+        GLSMTextures.glTexBufferRange(TB, GL30.GL_R32UI, buffer, first * 4L, 14);
+        final int[] range = parameters(TB, 0, names);
+        GLSMTextures.glTexBufferRange(TB, GL30.GL_R32UI, 0, -1L, 0L);
+        assertArrayEquals(new int[] {first / 2 + 4, 1, 0, first * 4 + 32, 32, 0, GL11.GL_UNSIGNED_INT}, whole, "the whole buffer");
+        assertArrayEquals(new int[] {3, 1, first * 4, 14, 32, 0, GL11.GL_UNSIGNED_INT}, range, "a range");
+    }
+
     @Test
     void aRangeOfABufferIsViewed() {
         require(Need.GL_43);
-        final int first = Math.max(GLSMQueries.glGetInteger(GL43.GL_TEXTURE_BUFFER_OFFSET_ALIGNMENT), 16) / 4;
+        final int first = firstTexel();
         final int buffer = buf.filled(Buf.words(Tex.texels(first + 8, 1, (x, y) -> 100 + x)));
         bufferTexture(0, GL30.GL_RG32UI, buffer);
-        final int[] names = {GL11.GL_TEXTURE_WIDTH, GL11.GL_TEXTURE_HEIGHT, GL43.GL_TEXTURE_BUFFER_OFFSET, GL43.GL_TEXTURE_BUFFER_SIZE, GL11.GL_TEXTURE_RED_SIZE, GL11.GL_TEXTURE_BLUE_SIZE, GL30.GL_TEXTURE_RED_TYPE};
-        assertArrayEquals(new int[] {first / 2 + 4, 1, 0, first * 4 + 32, 32, 0, GL11.GL_UNSIGNED_INT}, parameters(TB, 0, names), "the whole buffer");
         GLSMTextures.glTexBufferRange(TB, GL30.GL_R32UI, buffer, first * 4L, 14);
-        assertArrayEquals(new int[] {3, 1, first * 4, 14, 32, 0, GL11.GL_UNSIGNED_INT}, parameters(TB, 0, names), "a range");
         assertArrayEquals(new float[] {100 + first, 3, 0, 1, 101 + first, 3, 0, 1, 102 + first, 3, 0, 1}, draw.fetch(3, "uniform usamplerBuffer tex;", "vec4(texelFetch(tex, i).r, textureSize(tex), 0, 1)"));
         GLSMBuffers.glBindBuffer(TB, buffer);
         GLSMBuffers.glBufferData(TB, first * 4L + 4L, GL15.GL_STATIC_DRAW);
@@ -718,6 +798,13 @@ public abstract class TextureSuite extends GlSuite {
                 part(T2D, 0, 1);
             }),
             error("a part past the edge", value, s -> part(T2D, 1, 2)),
+            error("a part far past the edge", value, s -> part(T2D, Integer.MAX_VALUE, 1)),
+            error("a part before the edge", value, s -> part(T2D, -1, 1)),
+            error("a slice past the last", value, s -> {
+                s.tex.texture(T3D);
+                Tex.image3D(T3D, RGBA8, 1, 1, 2, RGBA, UBYTE);
+                GLSMTextures.glTexSubImage3D(T3D, 0, 0, 0, 2, 1, 1, 1, RGBA, UBYTE, Buf.words(1));
+            }),
             error("a part of a multisampled texture", enumeration, s -> part(GL32.GL_TEXTURE_2D_MULTISAMPLE, 0, 1)),
             error("an unknown internal format in 1D", value, s -> Tex.define(T1D, 0, 0xDEAD, 2, 1, 1, RGBA, UBYTE, null)),
             error("an unknown internal format in 2D", value, s -> Tex.define(T2D, 0, 0xDEAD, 2, 1, 1, RGBA, UBYTE, null)),
@@ -736,7 +823,28 @@ public abstract class TextureSuite extends GlSuite {
             error("a sampler parameter of a buffer texture", enumeration, s -> GLSMTextures.glTexParameteri(TB, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST)),
             error("an image of a buffer texture", enumeration, s -> Tex.define(TB, 0, RGBA8, 1, 1, 1, RGBA, UBYTE, null)),
             error("a base level of a rectangle", operation, s -> GLSMTextures.glTexParameteri(RECT, GL12.GL_TEXTURE_BASE_LEVEL, 1)),
-            error("a second level of a rectangle", value, s -> Tex.define(RECT, 1, RGBA8, 4, 4, 1, RGBA, UBYTE, null)));
+            error("a second level of a rectangle", value, s -> Tex.define(RECT, 1, RGBA8, 4, 4, 1, RGBA, UBYTE, null)),
+            error("a negative level", value, s -> Tex.define(T2D, -1, RGBA8, 1, 1, 1, RGBA, UBYTE, null)),
+            error("a level past the limit", value, s -> Tex.define(T2D, 31, RGBA8, 1, 1, 1, RGBA, UBYTE, null)),
+            error("a border", value, s -> GLSMTextures.glTexImage2D(T2D, 0, RGBA8, 3, 3, 1, RGBA, UBYTE, (ByteBuffer) null)),
+            error("a negative size", value, s -> Tex.define(T2D, 0, RGBA8, -1, 1, 1, RGBA, UBYTE, null)),
+            error("more lines than an array has", value, s -> Tex.define(LINES, 0, RGBA8, 1, GLSMQueries.glGetInteger(GL30.GL_MAX_ARRAY_TEXTURE_LAYERS) + 1, 1, RGBA, UBYTE, null)),
+            error("a rectangle past the limit", value, s -> Tex.define(RECT, 0, RGBA8, GLSMQueries.glGetInteger(GL31.GL_MAX_RECTANGLE_TEXTURE_SIZE) + 1, 1, 1, RGBA, UBYTE, null)),
+            error("a cube array of seven faces", value, s -> Tex.define(GL40.GL_TEXTURE_CUBE_MAP_ARRAY, 0, RGBA8, 4, 4, 7, RGBA, UBYTE, null)),
+            error("a cube face that is not square", value, s -> Tex.define(GL13.GL_TEXTURE_CUBE_MAP_POSITIVE_X, 0, RGBA8, 4, 8, 1, RGBA, UBYTE, null)),
+            error("a cube map without a face", enumeration, s -> Tex.define(GL13.GL_TEXTURE_CUBE_MAP, 0, RGBA8, 4, 4, 1, RGBA, UBYTE, null)),
+            error("an unknown pixel format", enumeration, s -> Tex.define(T2D, 0, RGBA8, 2, 1, 1, 0xDEAD, UBYTE, null)),
+            error("a packed type of three channels for one", operation, s -> Tex.define(T2D, 0, RGBA8, 2, 1, 1, GL11.GL_RED, GL12.GL_UNSIGNED_SHORT_5_6_5, null)),
+            error("depth pixels for a color texture", operation, s -> Tex.define(T2D, 0, RGBA8, 2, 1, 1, DEPTH, FLOAT, null)),
+            error("stencil pixels for depth with stencil", operation, s -> Tex.define(T2D, 0, GL30.GL_DEPTH24_STENCIL8, 2, 1, 1, GL11.GL_STENCIL_INDEX, UBYTE, null)),
+            error("integer pixels for a color texture", operation, s -> Tex.define(T2D, 0, RGBA8, 2, 1, 1, GL30.GL_RGBA_INTEGER, UBYTE, null)),
+            error("color pixels for an integer texture", operation, s -> Tex.define(T2D, 0, GL30.GL_RGBA8UI, 2, 1, 1, RGBA, UBYTE, null)),
+            error("depth in 3D", operation, s -> Tex.define(T3D, 0, GL14.GL_DEPTH_COMPONENT24, 2, 1, 1, DEPTH, FLOAT, null)),
+            error("a part in an unknown format", enumeration, s -> GLSMTextures.glTexSubImage2D(T2D, 0, 0, 0, 1, 1, 0xDEAD, UBYTE, Buf.words(1))),
+            error("a part in depth", operation, s -> GLSMTextures.glTexSubImage2D(T2D, 0, 0, 0, 1, 1, DEPTH, FLOAT, Buf.words(1))),
+            error("a negative row length", value, s -> GLSMTextures.glPixelStorei(GL11.GL_UNPACK_ROW_LENGTH, -1)),
+            error("a part at an offset without a pixel buffer", operation, s -> GLSMTextures.glTexSubImage2D(T2D, 0, 0, 0, 1, 1, RGBA, UBYTE, 4L)),
+            error("a read to an offset without a pixel buffer", operation, s -> GLSMTextures.glGetTexImage(T2D, 0, RGBA, UBYTE, 4L)));
     }
 
     @ParameterizedTest(name = "{0}")
@@ -767,6 +875,13 @@ public abstract class TextureSuite extends GlSuite {
             error("a range off the alignment", value, s -> GLSMTextures.glTexBufferRange(TB, r32f, s.buf.empty(64), 1L, 4L)),
             error("storage of an unknown format", enumeration, s -> GLSMTextures.glTexStorage2D(T2D, 1, 0xDEAD, 4, 4)),
             error("storage of an unsized format", enumeration, s -> GLSMTextures.glTexStorage2D(T2D, 1, RGBA, 1, 1)),
+            error("storage without levels", value, s -> GLSMTextures.glTexStorage2D(T2D, 0, RGBA8, 4, 4)),
+            error("storage without a height", value, s -> GLSMTextures.glTexStorage2D(T2D, 1, RGBA8, 4, 0)),
+            error("storage with too many levels", operation, s -> GLSMTextures.glTexStorage2D(T2D, 4, RGBA8, 4, 4)),
+            error("storage of texture 0", operation, s -> {
+                GLSMTextures.glBindTexture(T2D, 0);
+                GLSMTextures.glTexStorage2D(T2D, 1, RGBA8, 4, 4);
+            }),
             error("storage of a rectangle with two levels", operation, s -> GLSMTextures.glTexStorage2D(RECT, 2, RGBA8, 4, 4)),
             error("storage twice", operation, s -> {
                 s.stored();

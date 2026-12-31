@@ -357,12 +357,15 @@ public class RenderTargets {
 
 	public GlFramebuffer createGbufferFramebuffer(ImmutableSet<Integer> stageWritesToAlt, int[] drawBuffers) {
 		if (drawBuffers.length == 0) {
-			return createEmptyFramebuffer();
+			final GlFramebuffer empty = createEmptyFramebuffer();
+			empty.markRedrawnEachFrame();
+			return empty;
 		}
 
 		ImmutableSet<Integer> stageWritesToMain = invert(stageWritesToAlt, drawBuffers);
         GlFramebuffer framebuffer =  createColorFramebuffer(stageWritesToMain, drawBuffers);
         framebuffer.addDepthAttachment(currentDepthTexture);
+        framebuffer.markRedrawnEachFrame();
 
 		return framebuffer;
 	}

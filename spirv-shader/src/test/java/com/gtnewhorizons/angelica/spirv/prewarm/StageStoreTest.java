@@ -119,7 +119,7 @@ class StageStoreTest {
     @Test
     void everythingThatChangesAStageIsInItsKey() {
         final Ints others = new Ints(3, new TransformOptions(true, true, true, true, 16, 8, false, ShaderTransformChain.SDL_OPTIONS.compileOptions(), ShaderTransformChain.SDL_OPTIONS.clipZStage(),
-            ShaderTransformChain.SDL_OPTIONS.injectedStages(), ShaderTransformChain.SDL_OPTIONS.reflectedStages(), ShaderTransformChain.SDL_OPTIONS.prewarmedStages()));
+            ShaderTransformChain.SDL_OPTIONS.injectedStages(), ShaderTransformChain.SDL_OPTIONS.reflectedStages(), ShaderTransformChain.SDL_OPTIONS.prewarmedStages(), true, false));
         final PerFrameUniformBlock m = block("m", UniformType.VEC3);
         assertEquals(store.transformKey("a", VS, m, null).hex(), store.transformKey("a", VS, block("m", UniformType.VEC3), null).hex());
         final List<String> keys = Stream.of(store.stageKey("a", VS, false), store.stageKey("b", VS, false), store.stageKey("a", GL20.GL_FRAGMENT_SHADER, false), store.stageKey("a", VS, true),

@@ -49,12 +49,17 @@ public final class GLSMFramebuffer {
         defaults.readBuffer = DEFAULT_DRAW_BUFFER;
     }
 
+    public static void markRedrawnEachFrame(int framebuffer) {
+        framebufferState(ctx(), framebuffer).redrawnEachFrame = true;
+    }
+
     static FramebufferState framebufferState(GLContextState glCtx, int framebuffer) {
         if (framebuffer == 0) return glCtx.defaultFramebufferState;
         FramebufferState state = glCtx.framebufferStates.get(framebuffer);
         if (state == null) {
             state = new FramebufferState(GL30.GL_COLOR_ATTACHMENT0, GL30.GL_COLOR_ATTACHMENT0);
-            glCtx.framebufferStates.put(framebuffer, state);
+            final FramebufferState other = glCtx.framebufferStates.putIfAbsent(framebuffer, state);
+            if (other != null) return other;
         }
         return state;
     }
@@ -680,6 +685,11 @@ public final class GLSMFramebuffer {
         rejectExitCapture();
         GLSMTextureLifetime.beginAttach(target, attachment, 0);
         RENDER_BACKEND.framebufferRenderbuffer(target, attachment, renderbuffertarget, renderbuffer);
+    }
+
+    public static boolean tryShowTexture(int texture) {
+        rejectExitCapture();
+        return !DisplayListManager.isRecording() && RENDER_BACKEND.tryShowTexture(texture);
     }
 
     public static void glBlitFramebuffer(int srcX0, int srcY0, int srcX1, int srcY1, int dstX0, int dstY0, int dstX1, int dstY1, int mask, int filter) {

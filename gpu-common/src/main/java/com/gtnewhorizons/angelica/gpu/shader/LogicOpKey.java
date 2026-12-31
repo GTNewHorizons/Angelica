@@ -1,5 +1,9 @@
 package com.gtnewhorizons.angelica.gpu.shader;
 
+import com.gtnewhorizons.angelica.gpu.texture.PixelCodec;
+import com.gtnewhorizons.angelica.gpu.texture.TexelLayout;
+import org.jetbrains.annotations.Nullable;
+
 public final class LogicOpKey {
 
     public static final int OP_COPY = 12;
@@ -35,8 +39,21 @@ public final class LogicOpKey {
 
     private LogicOpKey() {}
 
+    public static int classOf(@Nullable TexelLayout layout) {
+        if (layout == null || layout.kind() != PixelCodec.K_UNORM) return 0;
+        for (int cls = 1; cls < BITS.length; cls++) {
+            final byte[] bits = BITS[cls];
+            if (bits[0] == layout.bits(0) && bits[1] == layout.bits(1) && bits[2] == layout.bits(2) && bits[3] == layout.bits(3)) return cls;
+        }
+        return 0;
+    }
+
     public static int mesaOp(int glOpcode) {
         return MESA_OP[glOpcode & 0xF];
+    }
+
+    public static boolean readsDestination(int mesaOp) {
+        return ((mesaOp ^ mesaOp >> 1) & 0b0101) != 0;
     }
 
     public static float channelMax(int cls, int channel) {

@@ -21,6 +21,7 @@ public class GlFramebuffer extends GlResource {
 	private final int maxDrawBuffers;
 	private final int maxColorAttachments;
 	private boolean hasDepthAttachment;
+	private boolean redrawnEachFrame;
 
 	public GlFramebuffer() {
 		super(RenderSystem.createFramebuffer());
@@ -98,6 +99,15 @@ public class GlFramebuffer extends GlResource {
 
 	public boolean hasDepthAttachment() {
 		return hasDepthAttachment;
+	}
+
+	public void markRedrawnEachFrame() {
+		redrawnEachFrame = true;
+		GLSMFramebuffer.markRedrawnEachFrame(getGlId());
+	}
+
+	public boolean isRedrawnEachFrame() {
+		return redrawnEachFrame;
 	}
 
 	public void bind() {

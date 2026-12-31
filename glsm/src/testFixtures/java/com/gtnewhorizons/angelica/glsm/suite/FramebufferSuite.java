@@ -113,6 +113,13 @@ public abstract class FramebufferSuite extends GlSuite {
                 GLSMTextures.glDeleteTextures(texture);
                 bind(fbo);
             }),
+            scene("texture attached by name", s -> {
+                require(Need.GL_45);
+                final int fbo = GLSMQueries.glGetInteger(GL30.GL_FRAMEBUFFER_BINDING);
+                bind(0);
+                GLSMFramebuffer.glNamedFramebufferTexture(fbo, C0, s.image(RGBA8, 4), 0);
+                bind(fbo);
+            }),
             scene("level of a whole chain", s -> {
                 final int chain = s.image(RGBA8, 4);
                 level(T2D, 1, RGBA8, 2, 2, 1);
@@ -158,6 +165,8 @@ public abstract class FramebufferSuite extends GlSuite {
             scene("nothing attached", GL30.GL_FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT, s -> {}),
             scene("texture without an image", attachment, s -> attach(C0, s.tex.texture(T2D))),
             scene("texture with an empty image", attachment, s -> attach(C0, s.image(RGBA8, 0))),
+            scene("renderbuffer without storage", attachment, s -> attachBuffer(C0, s.tex.renderbuffer())),
+            scene("renderbuffer with empty storage", attachment, s -> attachBuffer(C0, s.tex.renderbuffer(RGBA8, 0, 4, 0))),
             scene("level that was never defined", attachment, s -> attachLevel(s.image(RGBA8, 4), 1)),
             scene("depth format on a color point", attachment, s -> attach(C0, s.image(D24S8, 4))),
             scene("color format on the depth point", attachment, s -> attach(D, s.image(RGBA8, 4))),
@@ -278,6 +287,13 @@ public abstract class FramebufferSuite extends GlSuite {
     private int array;
     private int depth;
 
+    private static Arguments named(String name, Consumer<FramebufferSuite> call) {
+        return scene(name, GL11.GL_INVALID_OPERATION, s -> {
+            require(Need.GL_45);
+            call.accept(s);
+        });
+    }
+
     static Stream<Arguments> errors() {
         final int enumeration = GL11.GL_INVALID_ENUM;
         final int value = GL11.GL_INVALID_VALUE;
@@ -318,8 +334,13 @@ public abstract class FramebufferSuite extends GlSuite {
             scene("bind a renderbuffer never generated", operation, s -> GLSMFramebuffer.glBindRenderbuffer(RB, UNKNOWN)),
             scene("storage without a renderbuffer", operation, s -> GLSMFramebuffer.glRenderbufferStorage(RB, RGBA8, 4, 4)),
             scene("storage of a format nothing renders to", enumeration, s -> s.storage(0, GL11.GL_LUMINANCE8, 4)),
+            scene("storage of a negative size", value, s -> s.storage(0, RGBA8, -1)),
+            scene("storage past the limit", value, s -> s.storage(0, RGBA8, GLSMQueries.glGetInteger(GL30.GL_MAX_RENDERBUFFER_SIZE) + 1)),
             scene("storage of a negative number of samples", value, s -> s.storage(-1, RGBA8, 4)),
-            scene("storage with too many samples", operation, s -> s.storage(65, RGBA8, 4)));
+            scene("storage with too many samples", operation, s -> s.storage(65, RGBA8, 4)),
+            named("attach to a name never generated", s -> GLSMFramebuffer.glNamedFramebufferTexture(UNKNOWN, C0, s.color, 0)),
+            named("draw buffers of a name never generated", s -> GLSMFramebuffer.glNamedFramebufferDrawBuffers(UNKNOWN, Buf.intBuffer(C0))),
+            named("a read buffer of a name never generated", s -> GLSMFramebuffer.glNamedFramebufferReadBuffer(UNKNOWN, C0)));
     }
 
     @ParameterizedTest(name = "{0}")

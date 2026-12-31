@@ -34,7 +34,7 @@ class GlslVulkanPreprocessUniformDefaultTest {
     private static Collected collect(String declarations) {
         final String source = "#version 430 core\n" + declarations + "\nvoid main() {}\n";
         final List<Edit> edits = new ArrayList<>();
-        final GlslVulkanPreprocess.Metadata meta = GlslVulkanPreprocess.collectEdits(new ShaderIndex(GlslTransformUtils.parseFullQuiet(source), source), GL20.GL_FRAGMENT_SHADER, "test", true, edits);
+        final GlslVulkanPreprocess.Metadata meta = GlslVulkanPreprocess.collectEdits(new ShaderIndex(GlslTransformUtils.parseFullQuiet(source), source), GL20.GL_FRAGMENT_SHADER, "test", true, true, GlslVulkanPreprocess.INSTANCE_INDEX, edits);
         return new Collected(meta.uniformDefaults(), GlslVulkanPreprocess.applyEdits(source, edits));
     }
 

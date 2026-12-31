@@ -487,6 +487,7 @@ public final class PipelineApplier {
             LOG.warn("applyPipelineAndState: boundFboId={} but FboState is null - bound FBO was deleted; draws will use viewport-derived fallback height", st.boundFboId);
         }
         final long pipeline = st.pipeline.getOrCreatePipeline(pipelineStore, st, renderingToFbo);
+        if (pipeline == PipelineStore.LEFT_OUT) return false;
         if (pipeline == 0) {
             if (pipelineZeroWarned.add(st.boundProgram)) {
                 LOG.warn("applyPipelineAndState: pipeline==0 for boundProgram={} vs={} fs={} inputMask=0x{}; draw skipped",

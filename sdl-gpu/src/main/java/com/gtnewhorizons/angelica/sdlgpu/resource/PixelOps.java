@@ -1,6 +1,7 @@
 package com.gtnewhorizons.angelica.sdlgpu.resource;
 
 import com.gtnewhorizons.angelica.glsm.GLTypes;
+import com.gtnewhorizons.angelica.gpu.shader.LogicOpKey;
 import com.gtnewhorizons.angelica.gpu.texture.PixelCodec;
 import com.gtnewhorizons.angelica.gpu.texture.TexelLayout;
 import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
@@ -75,6 +76,10 @@ public final class PixelOps {
     public static boolean isSdlFormatInteger(int sdlFormat) {
         final TexelLayout layout = PixelPack.layout(sdlFormat);
         return layout != null && layout.isInteger();
+    }
+
+    public static int logicOpClass(int sdlFormat) {
+        return sdlFormat == SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB || sdlFormat == SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM_SRGB ? 0 : LogicOpKey.classOf(PixelPack.layout(sdlFormat));
     }
 
     public static boolean isSdlFormatSignedOrInteger(int sdlFormat) {

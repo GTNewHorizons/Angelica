@@ -26,6 +26,7 @@ public abstract class GpuRenderBackend extends RenderBackend {
     @Override public boolean hidesMacOsFromShaderPacks() { return true; }
     @Override public boolean hasSwapchainBackpressure() { return true; }
     @Override public boolean wantsDisplayUpdateGateTiming() { return false; }
+    @Override public boolean preparesDraws() { return true; }
     @Override public void parkNanos(long nanos) { SDLTimer.SDL_DelayNS(nanos); }
 
     @Override public void genTextures(IntBuffer textures) {
@@ -33,6 +34,26 @@ public abstract class GpuRenderBackend extends RenderBackend {
     }
     @Override public void genQueries(IntBuffer ids) {
         for (int i = ids.position(); i < ids.limit(); i++) ids.put(i, genQueries());
+    }
+
+    @Override public void deleteBuffers(IntBuffer buffers) {
+        for (int i = buffers.position(); i < buffers.limit(); i++) deleteBuffers(buffers.get(i));
+    }
+    @Override public void bufferData(int target, int[] data, int usage) {
+        final IntBuffer copy = MemoryUtil.memAllocInt(data.length);
+        try {
+            bufferData(target, copy.put(0, data), usage);
+        } finally {
+            MemoryUtil.memFree(copy);
+        }
+    }
+    @Override public void bufferData(int target, float[] data, int usage) {
+        final FloatBuffer copy = MemoryUtil.memAllocFloat(data.length);
+        try {
+            bufferData(target, copy.put(0, data), usage);
+        } finally {
+            MemoryUtil.memFree(copy);
+        }
     }
 
     @Override public void bufferData(int target, ShortBuffer data, int usage) { bufferData(target, bytes(data), usage); }

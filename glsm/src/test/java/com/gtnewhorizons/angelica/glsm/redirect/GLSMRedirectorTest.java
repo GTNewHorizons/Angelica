@@ -129,6 +129,31 @@ class GLSMRedirectorTest {
         assertDoesNotThrow(() -> cn.accept(new ClassWriter(ClassWriter.COMPUTE_MAXS)));
     }
 
+    @ParameterizedTest(name = "{0}.{1}")
+    @CsvSource({
+        "Drawable, isCurrent, ()Z, isCurrent",
+        "SharedDrawable, isCurrent, ()Z, isCurrent",
+        "Drawable, makeCurrent, ()V, makeCurrent",
+        "SharedDrawable, releaseContext, ()V, releaseContext"
+    })
+    void aCallOnADrawableBecomesAStaticOneThatTakesIt(String owner, String method, String desc, String expectedName) throws Exception {
+        final ClassNode cn = makeClassWithMethodCall("org/lwjgl/opengl/" + owner, method, desc);
+
+        assertTrue(new GLSMRedirector().transformClassNode("com.example.TestClass", cn));
+
+        final MethodInsnNode call = firstCall(cn);
+        assertEquals(List.of(Opcodes.INVOKESTATIC, GLSM, expectedName, desc.replace("()", "(Lorg/lwjgl/opengl/Drawable;)")), List.of(call.getOpcode(), call.owner, call.name, call.desc));
+        assertTrue(glsmDeclares(call.name, call.desc), () -> GLSM + " has no " + call.name + call.desc);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"org/lwjgl/opengl/Display, destroy, ()V", "org/lwjgl/opengl/Pbuffer, destroy, ()V", "com/example/Drawable, isCurrent, ()Z"})
+    void theSameNamesOnOtherClassesStay(String owner, String method, String desc) {
+        final ClassNode cn = makeClassWithMethodCall(owner, method, desc);
+        assertFalse(new GLSMRedirector().transformClassNode("com.example.TestClass", cn));
+        assertEquals(owner, firstCall(cn).owner);
+    }
+
     @Test
     void invokeDynamicNonGLHandleIsNotTouched() {
         final Handle impl = new Handle(Opcodes.H_INVOKESTATIC, "java/lang/System", "currentTimeMillis", "()J", false);

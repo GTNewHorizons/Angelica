@@ -12,7 +12,9 @@ import java.nio.FloatBuffer;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class Std140WriterTest {
     private static final int FP32 = Spvc.SPVC_BASETYPE_FP32;
@@ -100,6 +102,7 @@ class Std140WriterTest {
         try {
             Std140Writer.write(ubo, info, src, srcCount);
             for (int i = 0; i < expectedUbo.length; i++) assertEq(expectedUbo[i], ubo.get(i), "[" + i + "]");
+            assertTrue(Std140Writer.matches(ubo, info, src, srcCount));
         } finally {
             MemoryUtil.memFree(ubo);
         }
@@ -116,6 +119,42 @@ class Std140WriterTest {
             assertEq(2f, ubo.get(9));
             assertEq(3f, ubo.get(10));
             assertEq(-7f, ubo.get(11), "preserved (vec3 leaves 4th lane untouched)");
+        } finally {
+            MemoryUtil.memFree(ubo);
+        }
+    }
+
+    static Stream<Arguments> bulkLayouts() {
+        return Stream.of(
+            Arguments.of("vec4", single(0, 16, 4, 1), ramp(4), 16),
+            Arguments.of("mat4", single(0, 64, 4, 4), ramp(16), 16),
+            Arguments.of("float[3] at stride 16", array(0, 16, 3, 1, 1), ramp(3), 12));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("bulkLayouts")
+    void matchesSeesAChangedLastValue(String name, UniformMemberInfo info, float[] src, int floats) {
+        final FloatBuffer ubo = outBuf(floats);
+        try {
+            Std140Writer.write(ubo, info, src, 3);
+            src[src.length - 1]++;
+            assertFalse(Std140Writer.matches(ubo, info, src, 3));
+        } finally {
+            MemoryUtil.memFree(ubo);
+        }
+    }
+
+    @Test
+    void matchesSeesADirtyPadLaneAndDoesNotWrite() {
+        final float[] src = {1, 2, 3, 4, 5, 6, 7, 8, 9};
+        final UniformMemberInfo mat3 = single(0, 48, 3, 3);
+        final FloatBuffer ubo = outBuf(12);
+        try {
+            assertFalse(Std140Writer.matches(ubo, mat3, src, 1));
+            assertEq(0f, ubo.get(0));
+            Std140Writer.write(ubo, mat3, src, 1);
+            ubo.put(3, -0.0f);
+            assertFalse(Std140Writer.matches(ubo, mat3, src, 1));
         } finally {
             MemoryUtil.memFree(ubo);
         }

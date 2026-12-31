@@ -36,13 +36,16 @@ public final class GlslVulkanPreprocess {
         "const_cast", "dynamic_cast", "reinterpret_cast", "static_cast", "export",
         "and", "or", "xor", "bitand", "bitor", "compl", "and_eq", "or_eq", "xor_eq", "not_eq");
 
+    public static final String INSTANCE_INDEX = "gl_InstanceIndex";
+    public static final String INSTANCE_INDEX_FROM_ZERO = "(gl_InstanceIndex - gl_BaseInstance)";
+
     private static final Object2ObjectLinkedOpenHashMap<String, String> IDENTIFIER_RENAMES = identifierRenames();
 
     private static Object2ObjectLinkedOpenHashMap<String, String> identifierRenames() {
         final Object2ObjectLinkedOpenHashMap<String, String> renames = new Object2ObjectLinkedOpenHashMap<>();
         renames.put("sampler", SAMPLER_RENAMED);
         renames.put("gl_VertexID", "gl_VertexIndex");
-        renames.put("gl_InstanceID", "gl_InstanceIndex");
+        renames.put("gl_InstanceID", INSTANCE_INDEX);
         for (String reserved : TARGET_RESERVED) renames.put(reserved, RESERVED_RENAMED_PREFIX + reserved);
         return renames;
     }
@@ -121,7 +124,7 @@ public final class GlslVulkanPreprocess {
         }
 
         final List<Edit> edits = new ArrayList<>();
-        final Metadata meta = collectEdits(new ShaderIndex(root, source), glShaderType, debugName, sdlGpuTarget, edits);
+        final Metadata meta = collectEdits(new ShaderIndex(root, source), glShaderType, debugName, sdlGpuTarget, true, INSTANCE_INDEX, edits);
 
         final Result out = new Result(applyEdits(source, edits), meta.boolUniforms(), meta.uniformDefaults(), meta.explicitVsInputs(), meta.uniformBlocks());
         synchronized (CACHE) {
@@ -134,7 +137,7 @@ public final class GlslVulkanPreprocess {
     /** An empty array in {@code uniformDefaults} is an initializer that could not be evaluated. */
     public record Metadata(Set<String> boolUniforms, Map<String, int[]> uniformDefaults, Set<String> explicitVsInputs, boolean needsSamplerless, Map<String, UniformBlock> uniformBlocks) {}
 
-    public static Metadata collectEdits(ShaderIndex index, int glShaderType, String debugName, boolean sdlGpuTarget, List<Edit> edits) {
+    public static Metadata collectEdits(ShaderIndex index, int glShaderType, String debugName, boolean sdlGpuTarget, boolean numberUnlocatedInputs, String instanceId, List<Edit> edits) {
         final boolean isVertex = glShaderType == GL20.GL_VERTEX_SHADER;
         final Set<String> bools = new HashSet<>();
         final Map<String, int[]> defaults = new HashMap<>();
@@ -259,10 +262,10 @@ public final class GlslVulkanPreprocess {
 
         for (var it = IDENTIFIER_RENAMES.object2ObjectEntrySet().fastIterator(); it.hasNext(); ) {
             final var rename = it.next();
-            rename(index, rename.getKey(), rename.getValue(), edits);
+            rename(index, rename.getKey(), rename.getValue().equals(INSTANCE_INDEX) ? instanceId : rename.getValue(), edits);
         }
 
-        if (maxExplicitLoc >= 0 && !unlocatedVsInputStarts.isEmpty()) {
+        if (numberUnlocatedInputs && maxExplicitLoc >= 0 && !unlocatedVsInputStarts.isEmpty()) {
             int next = maxExplicitLoc + 1;
             int dropped = 0;
             for (int start : unlocatedVsInputStarts) {

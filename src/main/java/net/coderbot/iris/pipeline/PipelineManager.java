@@ -1,6 +1,7 @@
 package net.coderbot.iris.pipeline;
 
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
+import com.gtnewhorizons.angelica.glsm.RenderSystem;
 import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
 import com.gtnewhorizons.angelica.rendering.celeritas.api.IrisShaderProviderHolder;
 import lombok.Getter;
@@ -52,6 +53,7 @@ public class PipelineManager {
 			}
 			if (Iris.getCurrentPack().isPresent()) RetainedPrograms.afterPipelineBuilt();
 			BlockRenderingSettings.INSTANCE.reloadRendererIfRequired();
+			RenderSystem.onShaderPackReloaded(pipeline instanceof DeferredWorldRenderingPipeline ? Iris.getCurrentPackName() : "");
 			if (Tracy.ENABLED) {
 				shaderSection = Tracy.sectionEnter(Tracy.SECTION_SHADERS, "shaders " + Iris.getCurrentPackName() + " / " + currentDimension);
 			}
@@ -99,6 +101,7 @@ public class PipelineManager {
 		pipeline = null;
 		lastPreparedDimension = null;
 		versionCounterForSodiumShaderReload++;
+		RenderSystem.onShaderPackReloaded("");
 	}
 
 	public void discardPipeline(WorldRenderingPipeline unused) {

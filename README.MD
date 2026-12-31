@@ -11,7 +11,7 @@
 * Shaders - Iris backport & enhancements
 * Terrain - Celeritas 2.5.12 with threaded chunk building and translucency sorting
 * GL 3.3 core profile with Java based fixed function pipeline emulation
-* Renderer selection - OpenGL, or SDL GPU for Vulkan/Metal/Direct3D 12
+* Renderer selection - OpenGL, or SDL GPU for Vulkan/Metal/Direct3D 12, or native Vulkan
 * Batching and instancing for entities, tile entities, items, particles and weather
 * Dynamic lights
 * HUD caching
@@ -25,6 +25,7 @@
    * Complementary + Euphoria Patches is the primary compatibility target
    * Sildurs, Seus, and any other shaders might work
 * SDL GPU renderer - Experimental
+* Vulkan renderer - Experimental
 * MCPatcher features - Alpha
 * HUD caching - Semi-stable
 
@@ -34,6 +35,15 @@ Optional, OpenGL is the default
 * Needs [LWJGL3ify](https://github.com/GTNewHorizons/lwjgl3ify/releases/) 3.0.25+
 * Falls back to OpenGL when no device can be created
 * Vulkan on macOS via KosmicKrisp (macOS 26+, Apple Silicon) or MoltenVK, from the optional `angelica-kosmickrisp` or `angelica-moltenvk` jar
+
+## Vulkan renderer
+Optional, off by default: choose it in Video Settings > Renderer
+* Renders with Vulkan directly, without SDL GPU indirection
+* Needs the `angelica-lwjgl-vulkan` jar in the mods folder
+* Needs [LWJGL3ify](https://github.com/GTNewHorizons/lwjgl3ify/releases/) 3.0.37+, and the jar must include the same LWJGL release (3.4.3)
+* On macOS it also needs KosmicKrisp (macOS 26+, Apple Silicon) or MoltenVK, neither bundled: add the `angelica-kosmickrisp` or `angelica-moltenvk` jar, or install one on the system
+* When it cannot start, SDL GPU is tried, then OpenGL
+* Tested primarily on Linux/AMD and OSX/M5.  Limited testing on Windows 10 with an AMD card.
 
 ## Core Profile
 Targets GL 3.3+ core profile
@@ -50,7 +60,7 @@ Targets GL 3.3+ core profile
 * NOTE: Some mods are not required, but a specific version is required if present - see: `Minimum versions` below.
 
 # Minimum versions (if present)
-* [LWJGL3ify](https://github.com/GTNewHorizons/lwjgl3ify/releases/) 1.5.3+ (3.0.25+ for the SDL GPU renderer)
+* [LWJGL3ify](https://github.com/GTNewHorizons/lwjgl3ify/releases/) 1.5.3+ (3.0.25+ for the SDL GPU renderer, 3.0.37+ for the Vulkan renderer)
 * [Hodgepodge](https://github.com/GTNewHorizons/Hodgepodge/releases) 2.4.4+
 * [ArchaicFix](https://www.curseforge.com/minecraft/mc-mods/archaicfix/files/all?page=1&pageSize=20) 0.7.0+
 * [CodeChickenCore](https://github.com/GTNewHorizons/CodeChickenCore/releases) 1.2.0+ - Threading issues below that
@@ -76,7 +86,7 @@ Targets GL 3.3+ core profile
 
 # Building
 * `./gradlew build`, `./gradlew test`
-* Subprojects: `glsm` (state manager, FFP emulation, backends), `lwjgl3-backend`, `spirv-shader`, `gpu-common`, `sdl-gpu`, `tracy-client`, `moltenvk`, `kosmickrisp`
+* Subprojects: `glsm` (state manager, FFP emulation, backends), `lwjgl3-backend`, `spirv-shader`, `gpu-common`, `sdl-gpu`, `vulkan`, `lwjgl-vulkan`, `tracy-client`, `moltenvk`, `kosmickrisp`
 * Read the [AI policy](AI_POLICY.md) before opening a PR
 
 # Credits

@@ -19,6 +19,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL31;
@@ -802,6 +803,22 @@ public abstract class BufferSuite extends GlSuite {
         assertEquals(0, GLSMBuffers.glGetBufferParameteri(target, GL15.GL_BUFFER_SIZE));
     }
 
+    private static void assertStorage(int flags, int immutable) {
+        assertEquals(flags, GLSMBuffers.glGetBufferParameteri(W, GL44.GL_BUFFER_STORAGE_FLAGS), "flags");
+        assertEquals(immutable, GLSMBuffers.glGetBufferParameteri(W, GL44.GL_BUFFER_IMMUTABLE_STORAGE), "immutable");
+    }
+
+    @Test
+    void theStorageFlagsOfAMutableBufferAllowEverything() {
+        require(Need.BUFFER_STORAGE);
+        GLSMBuffers.glBindBuffer(W, buf.gen());
+        assertStorage(0, 0);
+        GLSMBuffers.glBufferData(W, 16L, STATIC);
+        assertStorage(GL30.GL_MAP_READ_BIT | GL30.GL_MAP_WRITE_BIT | GL44.GL_DYNAMIC_STORAGE_BIT, 0);
+        GLSMBuffers.glBufferStorage(W, 16L, GL30.GL_MAP_READ_BIT);
+        assertStorage(GL30.GL_MAP_READ_BIT, 1);
+    }
+
     private static final int UNKNOWN = GL11.GL_TEXTURE_2D;
     private static final int NEVER_MADE = 123456;
     private static final Consumer<BufferSuite> MUTABLE = s -> {};
@@ -848,6 +865,14 @@ public abstract class BufferSuite extends GlSuite {
         return () -> GLSMBuffers.glFlushMappedBufferRange(UBO, offset, 4L);
     }
 
+    private static Runnable clear(int internalFormat, int format, int type, long offset, long size) {
+        return () -> GLSMBuffers.glClearBufferSubData(W, internalFormat, offset, size, format, type, null);
+    }
+
+    private static Runnable clearWords(long offset, long size) {
+        return clear(GL30.GL_R32UI, GL30.GL_RED_INTEGER, GL11.GL_UNSIGNED_INT, offset, size);
+    }
+
     static Stream<Arguments> refusedByGlsm() {
         return Stream.of(
             unknown("bind to an unknown target", () -> GLSMBuffers.glBindBuffer(UNKNOWN, 0)),
@@ -859,6 +884,8 @@ public abstract class BufferSuite extends GlSuite {
         final Consumer<BufferSuite> storage = storage(0);
         final Consumer<BufferSuite> withStorage = s -> require(Need.BUFFER_STORAGE);
         final Consumer<BufferSuite> withNames = s -> require(Need.GL_45);
+        final Consumer<BufferSuite> withClears = s -> require(Need.GL_43);
+        final Consumer<BufferSuite> withClearsAndMapped = withClears.andThen(mapped(W, WRITE));
         return Stream.of(
             operation("bind of a name never made", MUTABLE, () -> GLSMBuffers.glBindBuffer(ARRAY, NEVER_MADE)),
             operation("indexed bind of a name never made", MUTABLE, () -> GLSMBuffers.glBindBufferBase(UBO, 0, NEVER_MADE)),
@@ -897,6 +924,17 @@ public abstract class BufferSuite extends GlSuite {
             value("copy past the end of the source", MUTABLE, copy(61, 0, 4)),
             value("copy past the end of the destination", MUTABLE, copy(0, 61, 4)),
             value("copy onto itself", s -> GLSMBuffers.glBindBuffer(W, s.first), copy(0, 8, 16)),
+            value("clear past the end", withClears, clearWords(60, 8)),
+            value("clear from inside an element", withClears, clearWords(2, 4)),
+            value("clear of a part of an element", withClears, clearWords(0, 6)),
+            operation("clear of a mapped range", withClearsAndMapped, clearWords(16, 32)),
+            operation("clear of a whole mapped buffer", withClearsAndMapped, () -> GLSMBuffers.glClearBufferData(W, GL30.GL_R8, GL11.GL_RED, GL11.GL_UNSIGNED_BYTE, null)),
+            Arguments.of("clear in a format that buffer textures lack", GL11.GL_INVALID_ENUM, withClears, clear(GL11.GL_RGB8, GL11.GL_RGB, GL11.GL_UNSIGNED_BYTE, 0, 48)),
+            operation("clear of integers with a color", withClears, clear(GL30.GL_R32UI, GL11.GL_RED, GL11.GL_UNSIGNED_INT, 0, 64)),
+            operation("clear of floats with an integer", withClears, clear(GL30.GL_R32F, GL30.GL_RED_INTEGER, GL11.GL_UNSIGNED_INT, 0, 64)),
+            value("clear with a depth", withClears, clear(GL30.GL_R32F, GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, 0, 64)),
+            value("clear with an integer of type float", withClears, clear(GL30.GL_R32I, GL30.GL_RED_INTEGER, GL11.GL_FLOAT, 0, 64)),
+            value("clear with one channel of a packed type", withClears, clear(GL30.GL_R8, GL11.GL_RED, GL12.GL_UNSIGNED_SHORT_5_6_5, 0, 64)),
             value("map from before the start", MUTABLE, map(-1, 4, WRITE)),
             value("map of a negative length", MUTABLE, map(0, -1, WRITE)),
             operation("map of length 0", MUTABLE, map(0, 0, WRITE)),

@@ -76,6 +76,7 @@ dependencies {
 }
 
 val glesTag = "gles"
+val glWindowTag = "gl-window"
 
 val glsmRedirectAgent: Configuration by configurations.creating {
     isCanBeConsumed = false
@@ -111,9 +112,15 @@ dependencies {
     testRuntimeOnly(libs.asm.tree.test)
 }
 
+val lwjgl3ifyFakes = objects.sourceDirectorySet("lwjgl3ifyFakes", "lwjgl3ify's main thread as vulkan fakes it").apply {
+    srcDir("../vulkan/src/test/java")
+    include("me/eigenraven/lwjgl3ify/client/MainThreadExec.java", "com/gtnewhorizons/retrofuturabootstrap/MainStartOnFirstThread.java")
+}
+sourceSets["test"].java.source(lwjgl3ifyFakes)
+
 tasks.test {
     useJUnitPlatform {
-        excludeTags(glesTag)
+        excludeTags(glesTag, glWindowTag)
     }
 }
 
@@ -139,8 +146,23 @@ val glesTest by tasks.registering(Test::class) {
     mustRunAfter(tasks.test)
 }
 
+val glWindowTest by tasks.registering(Test::class) {
+    description = "Shows textures in extra windows through the LWJGL3 GL backend."
+    group = "verification"
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath.withoutLwjgl2()
+    useJUnitPlatform {
+        includeTags(glWindowTag)
+    }
+    if (System.getProperty("os.name").startsWith("Mac")) jvmArgs("-XstartOnFirstThread")
+    loadLwjgl3NativesFrom(unpackLwjgl3Natives)
+    outputs.cacheIf { false }
+    limitRunTime()
+    mustRunAfter(tasks.test)
+}
+
 if (!providers.environmentVariable("CI").isPresent) {
-    tasks.check { dependsOn(glesTest) }
+    tasks.check { dependsOn(glesTest, glWindowTest) }
 }
 
 tasks.named<JavaCompile>("compileJava") {

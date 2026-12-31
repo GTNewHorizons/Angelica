@@ -148,12 +148,60 @@ public abstract class ComputeSuite extends GlSuite {
     }
 
     @Test
-    void aRangeBindingWritesOnlyTheRange() {
+    void whatIsDeclaredAndNotUsedNeedsNothing() {
+        final int out = storage(0, 0);
+        dispatch(programs.compute(GROUP + """
+            uniform samplerBuffer texels;
+            layout(rgba8) uniform imageBuffer texelImage;
+            layout(rgba8) uniform image2D image;
+            layout(std430, binding = 1) buffer Unused { uint data[]; } storage;
+            layout(std430, binding = 0) buffer Out { uint value; };
+            vec4 unused() { storage.data[0] = 1u; return texelFetch(texels, 0) + imageLoad(texelImage, 0) + imageLoad(image, ivec2(0)); }
+            void main() { value = 3u; }
+            """), 1, 1, 1);
+        assertEquals(3, Buf.ints(out, 1)[0]);
+    }
+
+    private static final String COUNTER = GROUP + "layout(binding = 0, offset = 0) uniform atomic_uint counter;\nlayout(std430, binding = 0) buffer Out { uint value; };\n";
+
+    private static int counted(int program, int out) {
+        dispatch(program, 1, 1, 1);
+        GLSMBuffers.glMemoryBarrier(GL42.GL_ALL_BARRIER_BITS);
+        return Buf.ints(out, 1)[0];
+    }
+
+    @Test
+    void anAtomicCounterStartsAtItsOffsetAndFollowsItsBuffer() {
+        final int first = GLSMQueries.glGetInteger(GL43.GL_SHADER_STORAGE_BUFFER_OFFSET_ALIGNMENT) / 4;
+        final int out = storage(0, 0);
+        final int counters = buf.filled(Buf.words(sequence(first + 2, 10)));
+        final int program = programs.compute(COUNTER + "void main() { value = atomicCounterIncrement(counter); }\n");
+        GLSMBuffers.glBindBufferRange(GL42.GL_ATOMIC_COUNTER_BUFFER, 0, counters, first * 4L, 4);
+        for (int i = 0; i < 2; i++) assertEquals(10 + first + i, counted(program, out));
+        Buf.write(counters, first * 4L, Buf.words(77));
+        assertEquals(77, counted(program, out));
+        final int[] expected = sequence(first + 2, 10);
+        expected[first] = 78;
+        assertArrayEquals(expected, Buf.ints(counters, first + 2));
+    }
+
+    @Test
+    void aCounterThatIsOnlyReadLeavesTheBufferToTheOtherBlock() {
+        final int out = storage(0, 0);
+        final int counters = storage(1, 5, 6);
+        GLSMBuffers.glBindBufferRange(GL42.GL_ATOMIC_COUNTER_BUFFER, 0, counters, 0L, 4);
+        assertEquals(5, counted(programs.compute(COUNTER + "layout(std430, binding = 1) buffer Same { uint data[]; } same;\nvoid main() { value = atomicCounter(counter); same.data[1] = 9u; }\n"), out));
+        assertArrayEquals(new int[] {5, 9}, Buf.ints(counters, 2));
+    }
+
+    @ParameterizedTest(name = "{0} bytes")
+    @ValueSource(ints = {256, 4096})
+    void aRangeBindingWritesOnlyTheRange(int bytes) {
         final int first = GLSMQueries.glGetInteger(GL43.GL_SHADER_STORAGE_BUFFER_OFFSET_ALIGNMENT) / 4;
         final int out = buf.filled(Buf.words(new int[first + 128]));
-        GLSMBuffers.glBindBufferRange(SSBO, 0, out, first * 4L, 256L);
+        GLSMBuffers.glBindBufferRange(SSBO, 0, out, first * 4L, bytes);
         dispatch(programs.compute(GROUP + "layout(std430, binding = 0) writeonly buffer Out { uint values[]; };\nvoid main() { for (int i = 0; i < values.length(); i++) values[i] = 1u + uint(i); }\n"), 1, 1, 1);
-        assertArrayEquals(Tex.texels(first + 128, 1, (x, y) -> x >= first && x < first + 64 ? 1 + x - first : 0), Buf.ints(out, first + 128));
+        assertArrayEquals(Tex.texels(first + 128, 1, (x, y) -> x >= first && x < first + Math.min(bytes / 4, 128) ? 1 + x - first : 0), Buf.ints(out, first + 128));
     }
 
     @ParameterizedTest(name = "{0}, {1}, {2}")
@@ -433,6 +481,28 @@ public abstract class ComputeSuite extends GlSuite {
         for (int i = 0; i < TEXELS; i++) assertArrayEquals(new float[] {i % WIDTH, i / WIDTH, 0.5f, -2f}, Arrays.copyOfRange(out, i * 4, i * 4 + 4), "texel " + i);
     }
 
+    @Test
+    void eachLevelIsMadeByADispatchThatSamplesThemAll() {
+        final int texture = tex.filled(GL11.GL_RGBA8, 4, 4, Tex.texels(4, 4, (x, y) -> Tex.RED));
+        for (int level = 1; level < 3; level++) Tex.image(GL11.GL_TEXTURE_2D, level, GL11.GL_RGBA8, 4 >> level, 4 >> level, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, new int[16 >> 2 * level]);
+        GLSMTextures.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST_MIPMAP_NEAREST);
+        final int program = programs.compute(GROUP + """
+            layout(binding = 0) uniform sampler2D tex;
+            layout(rgba8, binding = 1) writeonly uniform image2D image;
+            uniform int above;
+            void main() { for (int i = 0; i < 4; i++) imageStore(image, ivec2(i & 1, i >> 1), texelFetch(tex, ivec2(0), above) + vec4(0.0, 0.2, 0.0, 0.0)); }
+            """);
+        GLSMPrograms.glUseProgram(program);
+        for (int level = 1; level < 3; level++) {
+            GLSMPrograms.glUniform1i(location(program, "above"), level - 1);
+            GLSMTextures.glBindImageTexture(1, texture, level, false, 0, GL15.GL_WRITE_ONLY, GL11.GL_RGBA8);
+            GLSMPrograms.glDispatchCompute(1, 1, 1);
+            GLSMBuffers.glMemoryBarrier(GL42.GL_ALL_BARRIER_BITS);
+        }
+        Tex.assertAll(Tex.rgba(255, 51, 0, 255), Tex.rgbaOf(texture, 1, 2, 2), "level 1");
+        Tex.assertAll(Tex.rgba(255, 102, 0, 255), Tex.rgbaOf(texture, 2, 1, 1), "level 2");
+    }
+
     enum Bound { AFTER_THE_TEXELS, BEFORE_THE_TEXELS, AFTER_ITS_OWN_FORMAT }
 
     @ParameterizedTest(name = "{0}")
@@ -450,10 +520,10 @@ public abstract class ComputeSuite extends GlSuite {
     }
 
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = {"every slice", "one layer"})
+    @ValueSource(strings = {"every slice", "one slice", "one layer"})
     void aStoreReachesTheLayersOfItsBinding(String kind) {
         final boolean every = kind.equals("every slice");
-        final int target = every ? VOLUME : LAYERS;
+        final int target = kind.equals("one layer") ? LAYERS : VOLUME;
         final int texture = tex.texture(target);
         Tex.image3D(target, R32UI, WIDTH, HEIGHT, 3, RED, UINT, new int[TEXELS * 3]);
         GLSMTextures.glBindImageTexture(0, texture, 0, every, every ? 0 : 2, GL15.GL_WRITE_ONLY, R32UI);

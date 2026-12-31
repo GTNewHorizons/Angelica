@@ -78,6 +78,8 @@ public class GLSM_PerThread_UnitTest {
         final GLContextState worker = GLStateManager.enterWorkerContext();
         try {
             assertNotSame(primary, worker);
+            assertNotSame(primary.framebufferStates, worker.framebufferStates);
+            assertNotSame(primary.framebufferTextures, worker.framebufferTextures);
             assertSame(worker, GLStateManager.ctx());
             assertSame(worker, GLStateManager.ctx());
         } finally {

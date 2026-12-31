@@ -36,6 +36,21 @@ public final class TestThreads {
             return error.get();
         }
 
+        public Worker awaitBlocked() throws InterruptedException {
+            while (thread.getState() != Thread.State.WAITING && thread.getState() != Thread.State.TIMED_WAITING) {
+                if (!thread.isAlive()) {
+                    join();
+                    fail(thread.getName() + " ended without waiting");
+                }
+                Thread.onSpinWait();
+            }
+            return this;
+        }
+
+        public void interrupt() {
+            thread.interrupt();
+        }
+
         public void join() throws InterruptedException {
             thread.join(JOIN_TIMEOUT_MS);
             assertFalse(thread.isAlive(), thread.getName() + " did not finish");

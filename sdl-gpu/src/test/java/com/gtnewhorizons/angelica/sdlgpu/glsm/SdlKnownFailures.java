@@ -31,7 +31,8 @@ final class SdlKnownFailures {
             onMetal(failures);
         } else {
             onVulkan(failures);
-            if (!device.startsWith("llvmpipe")) onVulkanHardware(failures);
+            if (device.startsWith("llvmpipe")) onLlvmpipe(failures);
+            else onVulkanHardware(failures);
         }
         if (kosmicKrisp) onKosmicKrisp(failures);
         else withLineMode(failures);
@@ -55,6 +56,9 @@ final class SdlKnownFailures {
             "FramebufferSuite.oneDrawBufferIsWrittenOrNone[with glDrawBuffers: false]");
         failures.bug("a unit without a texture reads transparent black, and integers read the bits of 1.0",
             "SamplerSuite.anEmptyUnitReadsOpaqueBlack");
+        failures.bug("a texture bound to one target of a unit pushes out those of the others, texture 0 too",
+            "SamplerSuite.onlyACompleteTextureIsSampled[a 2D array with more layers than texels]",
+            "SamplerSuite.onlyACompleteTextureIsSampled[a volume whose depth is the longest]");
         failures.bug("GL_RGB8 keeps an alpha, which blending reads",
             "StateSuite.aTargetWithoutAlphaBlendsAsAlphaOne");
         failures.bug("a texture that changes between two draws changes for the wrong one",
@@ -123,6 +127,13 @@ final class SdlKnownFailures {
             "TextureCopySuite.depthIsAveraged[DEPTH_COMPONENT16]",
             "TextureCopySuite.depthIsCopiedIntoAnyFormat[DEPTH_COMPONENT16]",
             "TextureSuite.depthAndStencilGoToTheirAspects",
+            "TextureSuite.texelsAreConverted[byte depth in 16 bits]",
+            "TextureSuite.texelsAreConverted[byte depth]",
+            "TextureSuite.texelsAreConverted[depth outside of 0 to 1]",
+            "TextureSuite.texelsAreConverted[half float depth]",
+            "TextureSuite.texelsAreConverted[int depth in 24 bits]",
+            "TextureSuite.texelsAreConverted[int depth]",
+            "TextureSuite.texelsAreConverted[short depth]",
             "TextureSuite.whatIsUploadedIsReadBack[DEPTH24_STENCIL8]");
         failures.bug("a depth blit copies depth and stencil together, unscaled and past the scissor",
             "BlitSuite.aStretchedStencilKeepsItsHighBit",
@@ -159,6 +170,7 @@ final class SdlKnownFailures {
         failures.bug("glUniformBlockBinding after a draw waits for the next program",
             "StateSuite.theNextDrawShowsAChange[the block's binding]");
         failures.bug("explicit uniform locations are ignored",
+            "ProgramSuite.aProgramAnswersFromItsShaders[locations that nothing reads]",
             "ProgramSuite.anExplicitLocationIsTheOneOfTheUniform");
         failures.bug("the draws of one multi draw do not see each other in a logic op",
             "LogicOpSuite.theDrawsOfAMultiDrawReadEachOther[ELEMENTS]",
@@ -166,7 +178,8 @@ final class SdlKnownFailures {
         failures.bug("a program with 16 samplers has none left for the logic op",
             "LogicOpSuite.aProgramWithAllItsSamplersStillTakesALogicOp");
         failures.bug("a store goes to layer 0, whatever layer is bound",
-            "ComputeSuite.aStoreReachesTheLayersOfItsBinding[one layer]");
+            "ComputeSuite.aStoreReachesTheLayersOfItsBinding[one layer]",
+            "ComputeSuite.aStoreReachesTheLayersOfItsBinding[one slice]");
         failures.bug("an image unit has the format of its texture, whatever format is bound",
             "ComputeSuite.anImageUnitOfAnotherFormatHasTheSameBits");
         failures.bug("gl_BaseVertex is the first vertex of glDrawArrays",
@@ -194,6 +207,7 @@ final class SdlKnownFailures {
             "TextureCopySuite.thePackStateGivesEachTexelItsPlace[VOLUME, into a pack buffer: true]");
         failures.bug("GL_UNPACK_IMAGE_HEIGHT, GL_UNPACK_SKIP_IMAGES and GL_UNPACK_SWAP_BYTES are ignored",
             "TextureSuite.swappedShortsStartAtTheSkippedImage",
+            "TextureSuite.swappedTexelsAreConverted",
             "TextureSuite.theUnpackStateGivesEachTexelItsPlace[FLAT_ARRAY, space between the images: true]",
             "TextureSuite.theUnpackStateGivesEachTexelItsPlace[VOLUME, space between the images: true]");
         failures.bug("a 1D array is a 2D texture, whose levels lose lines",
@@ -210,6 +224,16 @@ final class SdlKnownFailures {
             "QuerySuite.aWaitEndsWhenTheWorkIsDone[WITHOUT_THE_FLUSH_BIT]");
         failures.bug("a call that GL refuses raises no error, and some of them draw, write or throw",
             "BlitSuite.anErrorWritesNothing",
+            "BufferSuite.aRefusedCallChangesNothing[clear from inside an element]",
+            "BufferSuite.aRefusedCallChangesNothing[clear in a format that buffer textures lack]",
+            "BufferSuite.aRefusedCallChangesNothing[clear of a mapped range]",
+            "BufferSuite.aRefusedCallChangesNothing[clear of a part of an element]",
+            "BufferSuite.aRefusedCallChangesNothing[clear of a whole mapped buffer]",
+            "BufferSuite.aRefusedCallChangesNothing[clear of floats with an integer]",
+            "BufferSuite.aRefusedCallChangesNothing[clear of integers with a color]",
+            "BufferSuite.aRefusedCallChangesNothing[clear with a depth]",
+            "BufferSuite.aRefusedCallChangesNothing[clear with an integer of type float]",
+            "BufferSuite.aRefusedCallChangesNothing[clear with one channel of a packed type]",
             "BufferSuite.aRefusedCallChangesNothing[coherent map of data]",
             "BufferSuite.aRefusedCallChangesNothing[copy from a mapped buffer]",
             "BufferSuite.aRefusedCallChangesNothing[copy into a mapped buffer]",
@@ -242,6 +266,13 @@ final class SdlKnownFailures {
             "ProgramSuite.aValueThatDoesNotFitChangesNothing[a vec3 from two]");
         failures.bug("an incomplete texture is sampled, not black",
             "SamplerSuite.anIncompleteTextureReadsOpaqueBlack[without mipmaps]",
+            "SamplerSuite.onlyACompleteTextureIsSampled[a base level without an image]",
+            "SamplerSuite.onlyACompleteTextureIsSampled[a level of another format]",
+            "SamplerSuite.onlyACompleteTextureIsSampled[a maximum below the base level]",
+            "SamplerSuite.onlyACompleteTextureIsSampled[a volume without the last level of its depth]",
+            "SamplerSuite.onlyACompleteTextureIsSampled[from base level 1 without its last level]",
+            "SamplerSuite.onlyACompleteTextureIsSampled[not square, up to the last of the shorter side]",
+            "SamplerSuite.onlyACompleteTextureIsSampled[without its last level]",
             "StateSuite.theNextDrawShowsAChange[a texture that becomes complete]",
             "StateSuite.theNextDrawShowsAChange[the texture's completeness]",
             "TextureSuite.aLinearFilterMakesAnIntegerTextureIncomplete");
@@ -264,6 +295,8 @@ final class SdlKnownFailures {
             "ProgramSuite.aProgramAnswersFromItsShaders[uniforms]");
         failures.bug("an image is listed as a vec4",
             "ProgramSuite.aProgramAnswersFromItsShaders[images]");
+        failures.bug("a sampler is listed as a sampler2D",
+            "ProgramSuite.aProgramAnswersFromItsShaders[types of samplers]");
         failures.bug("the elements of a sampler array have no location",
             "ProgramSuite.aProgramAnswersFromItsShaders[locations of a sampler array]");
         failures.bug("a uniform that nothing reads has a location",
@@ -282,6 +315,7 @@ final class SdlKnownFailures {
             "SamplerSuite.parametersOfLaterVersionsReadBack",
             "SamplerSuite.parametersReadBack");
         failures.bug("levels tell their size and internal format only",
+            "SamplerSuite.aCompressedLevelTellsItsSize",
             "SamplerSuite.aLevelAnswersForItsImage");
         failures.bug("attached levels have one format, and no component type",
             "FramebufferSuite.anAttachedLevelAnswersForItself");
@@ -293,7 +327,12 @@ final class SdlKnownFailures {
             "BufferSuite.theFirstBindMakesTheBuffer",
             "FramebufferSuite.aNameIsAnObjectFromItsFirstBind",
             "QuerySuite.aNameIsAQueryOnceItWasUsed",
-            "TextureSuite.aNameIsATextureFromItsFirstBindUntilItsDelete");
+            "TextureSuite.aNameIsATextureFromItsFirstBindUntilItsDelete",
+            "VertexInputSuite.aNameIsAVertexArrayFromItsFirstBindUntilItsDelete");
+        failures.bug("glBufferData leaves GL_BUFFER_STORAGE_FLAGS at 0",
+            "BufferSuite.theStorageFlagsOfAMutableBufferAllowEverything");
+        failures.bug("a uniform that GLSM renames, because it is a word of another version, keeps its new name",
+            "ProgramSuite.aProgramAnswersFromItsShaders[names that Vulkan reserves]");
     }
 
     private static void missingFeatures(KnownFailures failures) {
@@ -326,6 +365,7 @@ final class SdlKnownFailures {
             "TextureCopySuite.mipmapsAverageEachImage[CUBE_MAP]");
         failures.missing("geometry and tessellation shaders; SDL has none",
             "ComputeSuite.aGeometryShaderStoresIntoAVolume",
+            "DrawSuite.aGeometryShaderTakesTheModesOfItsInput",
             "DrawSuite.aUniformAndASamplerOfTheGeometryStageReachThePixels",
             "DrawSuite.everyModeCoversItsPixels[line strip with adjacency]",
             "DrawSuite.everyModeCoversItsPixels[triangles with adjacency]",
@@ -379,6 +419,10 @@ final class SdlKnownFailures {
         failures.missing("border colors; the texture repeats",
             "SamplerSuite.aWrapModeChoosesTheTexelOutsideTheTexture[clamp to border]",
             "SamplerSuite.theBorderHasItsColor");
+        failures.missing("GL_MIRROR_CLAMP_TO_EDGE; the texture is mirrored on and on",
+            "SamplerSuite.aWrapModeChoosesTheTexelOutsideTheTexture[mirror clamp to edge]");
+        failures.missing("logic ops on integers",
+            "LogicOpSuite.anIntegerTargetIsCombined");
         failures.missing("glPointSize",
             "StateSuite.aFixedFunctionPointHasTheSizeOfTheState",
             "StateSuite.aPointHasTheSizeOfTheStateOrTheProgram[the maximum]",
@@ -398,6 +442,7 @@ final class SdlKnownFailures {
         failures.missing("sample masks and coverage; they need more than one sample, and SDL has the mask reserved",
             "StateSuite.samplesAreDropped");
         failures.missing("divisors above 1; reserved in SDL",
+            "VertexInputSuite.aDivisorRepeatsAnElement[2147483647]",
             "VertexInputSuite.aDivisorRepeatsAnElement[2]",
             "VertexInputSuite.aDivisorRepeatsAnElement[3]");
         failures.missing("clip control",
@@ -427,10 +472,14 @@ final class SdlKnownFailures {
             "ComputeSuite.aBufferIsLoadedAndStoredAsAnImage",
             "ComputeSuite.anImageBufferIsViewedAs");
         failures.missing("atomic counter buffers",
+            "ComputeSuite.aCounterThatIsOnlyReadLeavesTheBufferToTheOtherBlock",
+            "ComputeSuite.anAtomicCounterStartsAtItsOffsetAndFollowsItsBuffer",
             "ComputeSuite.theUseThatTheBarrierNamesSeesTheStoreOfADispatch[ATOMIC_COUNTERS]",
             "ComputeSuite.theUseThatTheBarrierNamesSeesTheStoreOfADraw[ATOMIC_COUNTERS]");
         failures.missing("buffer textures of other formats than 32-bit unsigned integers, and of a range",
+            "ComputeSuite.whatIsDeclaredAndNotUsedNeedsNothing",
             "TextureSuite.aBufferIsReadInItsFormat",
+            "TextureSuite.aBufferTextureAnswersForItsRange",
             "TextureSuite.aRangeOfABufferIsViewed");
         failures.missing("rectangle textures",
             "TextureSuite.aRectangleIsAddressedInTexels");
@@ -473,7 +522,9 @@ final class SdlKnownFailures {
             "BlitSuite.anIntegerTakesOneSample[FLIPPED_X]",
             "BlitSuite.integers[LARGER]",
             "BlitSuite.integers[LARGER_BETWEEN_TEXELS]",
-            "BlitSuite.integers[TURNED_AND_CUT]");
+            "BlitSuite.integers[TURNED_AND_CUT]",
+            "SamplerSuite.aFilterThatTheFormatDoesNotTakeMakesItIncomplete[integers between texels]",
+            "SamplerSuite.aFilterThatTheFormatDoesNotTakeMakesItIncomplete[integers between two levels]");
         failures.unsafe("a copy between ranges that overlap reaches the driver, and Metal can stop the process",
             "BufferSuite.aRefusedCallChangesNothing[copy onto itself]",
             "BufferSuite.aRefusedCallRaisesAnError[copy onto itself]");
@@ -483,6 +534,7 @@ final class SdlKnownFailures {
             "BufferSuite.aRefusedCallRaisesAnError[sub data before the start]",
             "BufferSuite.aRefusedCallRaisesAnError[sub data past the end]",
             "BufferSuite.theCopyIsWhatTheBufferHolds[sub data past the end]",
+            "ReadbackSuite.anErrorOfThePackBufferReadsNothing[before the start]",
             "ReadbackSuite.anErrorOfThePackBufferReadsNothing[past the end]",
             "TextureSuite.anErrorChangesNothing[a part past the edge]");
         failures.unsafe("group counts that are too large, or that a mapped write has not brought yet, reach the driver, which can hang or lose the device",
@@ -506,12 +558,40 @@ final class SdlKnownFailures {
             "SamplerSuite.anEmptyUnitFailsEveryComparison");
         failures.unsafe("blending beside an integer attachment stops the process",
             "StateSuite.aGapInTheDrawBuffersLeavesTheIntegerSlotUnblended");
+        failures.unsafe("an upload of stencil is as long as its pixels, and the texture has depth beside them",
+            "TextureSuite.aStencilHasTheLowBitsOfItsPixel");
+        failures.unsafe("depth and stencil are uploaded with one copy, and only depth is sampled",
+            "SamplerSuite.aFilterThatTheFormatDoesNotTakeMakesItIncomplete[depth beside stencil between texels]",
+            "SamplerSuite.aFilterThatTheFormatDoesNotTakeMakesItIncomplete[stencil alone between texels]",
+            "SamplerSuite.aFilterThatTheFormatDoesNotTakeMakesItIncomplete[stencil alone]",
+            "SamplerSuite.aFilterThatTheFormatDoesNotTakeMakesItIncomplete[stencil beside depth between texels]",
+            "SamplerSuite.aFilterThatTheFormatDoesNotTakeMakesItIncomplete[stencil beside depth]");
+        failures.unsafe("a 1D array and each face of a cube are 2D textures, which the shader reads as what it declares",
+            "SamplerSuite.onlyACompleteTextureIsSampled[a 1D array with more lines than texels]",
+            "SamplerSuite.onlyACompleteTextureIsSampled[a cube without one face of its last level]",
+            "SamplerSuite.onlyACompleteTextureIsSampled[a cube]",
+            "SamplerSuite.onlyACompleteTextureIsSampled[a face of another size]",
+            "SamplerSuite.onlyACompleteTextureIsSampled[five faces]");
         failures.unsafe("a size or a place that the image does not have reaches the driver, which can stop the process",
+            "FramebufferSuite.anErrorChangesNothing[storage of a negative size]",
+            "FramebufferSuite.anErrorChangesNothing[storage past the limit]",
+            "FramebufferSuite.theseFramebuffersAreIncomplete[renderbuffer with empty storage]",
+            "SamplerSuite.onlyACompleteTextureIsSampled[a level of another size]",
             "TextureCopySuite.aBoxOfTexelsIsCopied[CUBE_MAP to FLAT, level 0 to 0]",
             "TextureCopySuite.aBoxOfTexelsIsCopied[FLAT_ARRAY to LINE_ARRAY, level 0 to 0]",
             "TextureCopySuite.aBoxOfTexelsIsCopied[LINE_ARRAY to FLAT_ARRAY, level 0 to 0]",
             "TextureCopySuite.aBoxOfTexelsIsCopied[VOLUME to CUBE_MAP, level 0 to 0]",
-            "TextureCopySuite.anErrorChangesNothing");
+            "TextureCopySuite.anErrorChangesNothing",
+            "TextureSuite.anErrorChangesNothing[a cube array of seven faces]",
+            "TextureSuite.anErrorChangesNothing[a cube face that is not square]",
+            "TextureSuite.anErrorChangesNothing[a level past the limit]",
+            "TextureSuite.anErrorChangesNothing[a negative size]",
+            "TextureSuite.anErrorChangesNothing[a part before the edge]",
+            "TextureSuite.anErrorChangesNothing[a part far past the edge]",
+            "TextureSuite.anErrorChangesNothing[a rectangle past the limit]",
+            "TextureSuite.anErrorChangesNothing[a slice past the last]",
+            "TextureSuite.anErrorChangesNothing[depth in 3D]",
+            "TextureSuite.anErrorChangesNothing[more lines than an array has]");
     }
 
     private static void onMetal(KnownFailures failures) {
@@ -528,6 +608,10 @@ final class SdlKnownFailures {
         failures.missing("gl_DrawID",
             "DrawSuite.aShaderReadsWhatGlSaysOfItsDraw[gl_DrawID, commands]",
             "VertexInputSuite.sixteenAttributesFromArraysAndConstants[no arrays, with gl_DrawID]");
+        failures.missing("GL_TEXTURE_LOD_BIAS",
+            "SamplerSuite.aClampPicksTheLevel[bias 1 and level 0]");
+        failures.unsafe("black by chance: the volume reads black with all of its levels too",
+            "SamplerSuite.onlyACompleteTextureIsSampled[a volume without the last level of its depth]");
         failures.unsafe("a point has an undefined size on Metal without gl_PointSize",
             "DrawSuite.everyModeCoversItsPixels[points]");
     }
@@ -561,6 +645,13 @@ final class SdlKnownFailures {
             "SamplerSuite.eachElementOfASamplerArrayReadsItsUnit");
         failures.unsafe("Vulkan leaves a draw undefined that samples its own target",
             "StateSuite.anAttachedTextureIsSampledWhereItIsNotWritten");
+        failures.unsafe("a cube map without a face gets one layer, and Vulkan forbids a cube view of it, which stops the process on KosmicKrisp",
+            "TextureSuite.anErrorChangesNothing[a cube map without a face]");
+    }
+
+    private static void onLlvmpipe(KnownFailures failures) {
+        failures.unsafe("black by chance: the volume reads black with all of its levels too",
+            "SamplerSuite.onlyACompleteTextureIsSampled[a volume without the last level of its depth]");
     }
 
     /** What Vulkan forbids and can hang a graphics card. */
@@ -591,6 +682,8 @@ final class SdlKnownFailures {
             "StateSuite.theNextDrawShowsAChange[the storage buffer's data]");
         failures.unsafe("SDL makes views of slices that the smaller levels of a volume do not have",
             "ComputeSuite.aClearReachesEverySliceOfAVolumeOfIntegers",
+            "SamplerSuite.onlyACompleteTextureIsSampled[a volume whose depth is the longest]",
+            "SamplerSuite.onlyACompleteTextureIsSampled[a volume without the last level of its depth]",
             "TextureCopySuite.aBoxOfTexelsIsCopied[FLAT_ARRAY to VOLUME, level 0 to 0]",
             "TextureCopySuite.aBoxOfTexelsIsCopied[VOLUME to VOLUME, level 0 to 0]",
             "TextureCopySuite.aClearTakesAllImagesOfOneLevel[VOLUME]",
@@ -612,6 +705,7 @@ final class SdlKnownFailures {
             "ComputeSuite.anImageUnitOfAnotherFormatHasTheSameBits",
             "ComputeSuite.theUseThatTheBarrierNamesSeesTheStoreOfADispatch[IMAGE_LOAD]",
             "SamplerSuite.anEmptyUnitReadsOpaqueBlack",
+            "SamplerSuite.onlyACompleteTextureIsSampled[a 2D array with more layers than texels]",
             "SamplerSuite.theEdgesOfACubeAreFilteredAcrossFaces",
             "StateSuite.theNextDrawShowsAChange[the image unit's image]",
             "TextureSuite.aLinearFilterMakesAnIntegerTextureIncomplete",
@@ -634,6 +728,7 @@ final class SdlKnownFailures {
         failures.unsafe("the image has a format that cannot be attached there",
             "FramebufferSuite.theseFramebuffersAreIncomplete");
         failures.unsafe("one image is read and written at the same time in the layout of one of both",
+            "ComputeSuite.eachLevelIsMadeByADispatchThatSamplesThemAll",
             "TextureCopySuite.aDrawSamplesOneLevelWhileAnotherIsAttached",
             "TextureCopySuite.aTextureIsCopiedIntoItself[LEFT into RIGHT]");
         failures.unsafe("the smaller levels of a 1D array lose lines, and uploads go past their edge",
@@ -650,7 +745,8 @@ final class SdlKnownFailures {
             "VertexInputSuite.aVertexFormatReachesTheShader[unsigned int]",
             "VertexInputSuite.aVertexFormatReachesTheShader[unsigned short]",
             "VertexInputSuite.anAttributeIsReadAtAnyOffsetAndStride[one float, stride 0, offset 2]",
-            "VertexInputSuite.anAttributeIsReadAtAnyOffsetAndStride[one float, stride 6, offset 0]");
+            "VertexInputSuite.anAttributeIsReadAtAnyOffsetAndStride[one float, stride 6, offset 0]",
+            "VertexInputSuite.twoAttributesOfOneBufferStartApart[bytes, 8 KiB behind the cells]");
     }
 
     private static void onKosmicKrisp(KnownFailures failures) {

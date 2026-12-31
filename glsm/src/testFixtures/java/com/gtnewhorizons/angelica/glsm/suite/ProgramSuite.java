@@ -20,6 +20,7 @@ import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL20;
+import org.lwjgl.opengl.GL21;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL31;
 import org.lwjgl.opengl.GL32;
@@ -314,6 +315,10 @@ public abstract class ProgramSuite extends GlSuite {
             mismatch("two bvec2 for one", OPERATION, "bvec2 u", "vec4(u, u)", at -> GLSMPrograms.glUniform2(at, intBuffer(1, 0, 1, 0))),
             mismatch("a mat4 from a vector", OPERATION, "mat4 u", "u[0]", at -> GLSMPrograms.glUniform4f(at, 1f, 2f, 3f, 4f)),
             mismatch("a mat4 from a mat3", OPERATION, "mat4 u", "u[0]", at -> GLSMPrograms.glUniformMatrix3(at, false, floats(1f, 2f, 3f, 4f, 5f, 6f, 7f, 8f, 9f))),
+            mismatch("a vec3 from a mat3", OPERATION, "vec3 u", "vec4(u, 0.0)", at -> GLSMPrograms.glUniformMatrix3(at, false, floats(1f, 2f, 3f, 4f, 5f, 6f, 7f, 8f, 9f))),
+            mismatch("two mat2 for one", OPERATION, "mat2 u", "vec4(u[0], u[1])", at -> GLSMPrograms.glUniformMatrix2(at, false, floats(1f, 2f, 3f, 4f, 5f, 6f, 7f, 8f))),
+            mismatch("a location past the last one", OPERATION, "float u", "vec4(u)", at -> GLSMPrograms.glUniform1f(at + 1000, 1f)),
+            mismatch("a location of -2", OPERATION, "float u", "vec4(u)", at -> GLSMPrograms.glUniform1f(-2, 1f)),
             mismatch("two units for one sampler", OPERATION, "sampler2D u", sampled, at -> GLSMPrograms.glUniform1(at, intBuffer(1, 2))),
             mismatch("a sampler from two ints", OPERATION, "sampler2D u", sampled, at -> GLSMPrograms.glUniform2(at, intBuffer(1, 2))),
             mismatch("a sampler from a float", OPERATION, "sampler2D u", sampled, at -> GLSMPrograms.glUniform1f(at, 1f)),
@@ -350,6 +355,7 @@ public abstract class ProgramSuite extends GlSuite {
         GLSMPrograms.glUniform4(-1, floats(1f, 2f, 3f, 4f));
         GLSMPrograms.glUniform4(-1, new float[4]);
         GLSMPrograms.glUniform1(-1, intBuffer(1));
+        GLSMPrograms.glUniformMatrix2(-1, false, floats(1f, 2f, 3f, 4f));
         assertEquals(last, readInt(program, location(program, "u")));
     }
 
@@ -579,10 +585,18 @@ public abstract class ProgramSuite extends GlSuite {
                 Map.entry("mvp", List.of(1, GL20.GL_FLOAT_MAT4)), Map.entry("weights[0]", List.of(3, GL11.GL_FLOAT)), Map.entry("lone[0]", List.of(1, GL11.GL_FLOAT)),
                 Map.entry("flags", List.of(1, GL20.GL_BOOL_VEC2)), Map.entry("view", List.of(1, GL20.GL_FLOAT_MAT4)), Map.entry("Bones.bone[0]", List.of(4, GL20.GL_FLOAT_VEC4)),
                 Map.entry("albedo", List.of(1, GL20.GL_SAMPLER_2D)), Map.entry("sky", List.of(1, GL20.GL_SAMPLER_CUBE)), Map.entry("shadows[0]", List.of(2, GL20.GL_SAMPLER_2D_SHADOW)))),
+            query("types of values", null, p -> p.link(TRIVIAL_VS, shows("uniform ivec3 i;\nuniform uvec4 u;\nuniform mat3x4 m;", "vec4(i, 0) + vec4(u) + m[0]")), ProgramSuite::activeUniforms,
+                Map.of("i", List.of(1, GL20.GL_INT_VEC3), "u", List.of(1, GL30.GL_UNSIGNED_INT_VEC4), "m", List.of(1, GL21.GL_FLOAT_MAT3x4))),
+            query("types of samplers", null, p -> p.link(TRIVIAL_VS, shows("uniform sampler2DArrayShadow s;\nuniform usampler3D u;", "vec4(texture(s, vec4(0.0))) + vec4(texture(u, vec3(0.0)))")), ProgramSuite::activeUniforms,
+                Map.of("s", List.of(1, GL30.GL_SAMPLER_2D_ARRAY_SHADOW), "u", List.of(1, GL30.GL_UNSIGNED_INT_SAMPLER_3D))),
+            query("names that Vulkan reserves", null, p -> p.link(TRIVIAL_VS, "uniform float new;\nuniform sampler2D sampler;\nout vec4 color;\nvoid main() { color = texture(sampler, vec2(0.0)) * new; }\n"), ProgramSuite::activeUniforms,
+                Map.of("new", List.of(1, GL11.GL_FLOAT), "sampler", List.of(1, GL20.GL_SAMPLER_2D))),
             rich("locations of elements", p -> uniforms(p, "weights", "weights[0]", "weights[2]", "weights[3]", "weights[-1]", "weights[01]"), List.of(0, 0, 2, -1, -1, -1)),
             rich("locations of an array of one", p -> uniforms(p, "lone", "lone[0]"), List.of(0, 0)),
             rich("locations of a sampler array", p -> uniforms(p, "shadows", "shadows[1]"), List.of(0, 1)),
             rich("names without a location", p -> uniforms(p, "nothing", "idle", "view", "Bones.bone"), List.of(-1, -1, -1, -1)),
+            query("locations that nothing reads", Need.GL_43, p -> p.link("uniform float used;\nvoid main() { gl_Position = vec4(used); }\n", "#version 430 core\nlayout(location = 0) uniform sampler2D idle[2];\nout vec4 color;\nvec4 uncalled() { return texture(idle[1], vec2(0.0)); }\nvoid main() { color = vec4(1.0); }\n"),
+                p -> location(p, "used") >= 2, true),
             rich("attributes", ProgramSuite::activeAttributes, Map.of("position", List.of(1, GL20.GL_FLOAT_VEC3), "basis", List.of(1, GL20.GL_FLOAT_MAT3))),
             rich("an attribute nothing reads", p -> GLSMPrograms.glGetAttribLocation(p, "unused"), -1),
             rich("blocks", p -> answers(p, GL31.GL_ACTIVE_UNIFORM_BLOCKS, GL31.GL_ACTIVE_UNIFORM_BLOCK_MAX_NAME_LENGTH), List.of(3, "Bones[0]".length() + 1)),

@@ -10,8 +10,11 @@ import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL31;
 import org.lwjgl.opengl.GL33;
 import org.lwjgl.opengl.GL41;
+import org.lwjgl.opengl.ARBTextureCompressionBPTC;
 import org.lwjgl.opengl.ARBTextureFloat;
+import org.lwjgl.opengl.EXTTextureCompressionS3TC;
 import org.lwjgl.opengl.EXTTextureInteger;
+import org.lwjgl.opengl.EXTTextureSRGB;
 import org.lwjgl.opengl.EXTTextureSRGBR8;
 import org.lwjgl.opengl.EXTTextureSRGBRG8;
 import org.lwjgl.opengl.EXTTextureSnorm;
@@ -246,11 +249,6 @@ public final class PixelCodec {
         }
     }
 
-    private static final PackState TIGHT = new PackState();
-    static {
-        TIGHT.alignment = 1;
-    }
-
     /** Returns src itself when it already has the storage's layout or no conversion is known; the caller frees any other result. */
     public static ByteBuffer convertForUpload(int format, int type, TexelLayout storage, ByteBuffer src, int width, int height) {
         if (storage == null || storage.matches(format, type) || !isColorFormat(format) || isIntegerFormat(format) != storage.isInteger()) return src;
@@ -274,7 +272,7 @@ public final class PixelCodec {
             if (storage.matches(layout.glFormat(), layout.glType())) return pixels;
         }
         final ByteBuffer dst = MemoryUtil.memAlloc(width * height * storage.texelBytes());
-        packColor(MemoryUtil.memAddress(pixels), layout, GL11.GL_RGBA, width * layout.texelBytes(), width, height, false, false, storage.glFormat(), storage.glType(), TIGHT, MemoryUtil.memAddress(dst));
+        packColor(MemoryUtil.memAddress(pixels), layout, GL11.GL_RGBA, width * layout.texelBytes(), width, height, false, false, storage.glFormat(), storage.glType(), PackState.TIGHT, MemoryUtil.memAddress(dst));
         if (pixels != src) MemoryUtil.memFree(pixels);
         return dst;
     }
@@ -781,19 +779,27 @@ public final class PixelCodec {
                  GL41.GL_RGB565, GL13.GL_COMPRESSED_RGB, GL21.GL_SRGB, GL21.GL_SRGB8, GL21.GL_COMPRESSED_SRGB,
                  GL30.GL_RGB16F, GL30.GL_RGB32F, EXTTextureSnorm.GL_RGB_SNORM, GL31.GL_RGB8_SNORM, GL31.GL_RGB16_SNORM,
                  GL30.GL_RGB8UI, GL30.GL_RGB16UI, GL30.GL_RGB32UI, GL30.GL_RGB8I, GL30.GL_RGB16I, GL30.GL_RGB32I,
-                 GL30.GL_RGB9_E5, GL30.GL_R11F_G11F_B10F -> GL11.GL_RGB;
+                 GL30.GL_RGB9_E5, GL30.GL_R11F_G11F_B10F,
+                 EXTTextureCompressionS3TC.GL_COMPRESSED_RGB_S3TC_DXT1_EXT, EXTTextureSRGB.GL_COMPRESSED_SRGB_S3TC_DXT1_EXT,
+                 ARBTextureCompressionBPTC.GL_COMPRESSED_RGB_BPTC_SIGNED_FLOAT_ARB, ARBTextureCompressionBPTC.GL_COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT_ARB -> GL11.GL_RGB;
             case 4, GL11.GL_RGBA, GL11.GL_RGBA2, GL11.GL_RGBA4, GL11.GL_RGB5_A1, GL11.GL_RGBA8, GL11.GL_RGB10_A2, GL11.GL_RGBA12, GL11.GL_RGBA16,
                  GL12.GL_BGRA, EXTTextureStorage.GL_BGRA8_EXT, GL13.GL_COMPRESSED_RGBA,
                  GL21.GL_SRGB_ALPHA, GL21.GL_SRGB8_ALPHA8, GL21.GL_COMPRESSED_SRGB_ALPHA,
                  GL30.GL_RGBA16F, GL30.GL_RGBA32F, EXTTextureSnorm.GL_RGBA_SNORM, GL31.GL_RGBA8_SNORM, GL31.GL_RGBA16_SNORM,
                  GL30.GL_RGBA8UI, GL30.GL_RGBA16UI, GL30.GL_RGBA32UI, GL30.GL_RGBA8I, GL30.GL_RGBA16I, GL30.GL_RGBA32I,
-                 GL33.GL_RGB10_A2UI -> GL11.GL_RGBA;
+                 GL33.GL_RGB10_A2UI,
+                 EXTTextureCompressionS3TC.GL_COMPRESSED_RGBA_S3TC_DXT1_EXT, EXTTextureCompressionS3TC.GL_COMPRESSED_RGBA_S3TC_DXT3_EXT,
+                 EXTTextureCompressionS3TC.GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, EXTTextureSRGB.GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT,
+                 EXTTextureSRGB.GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT3_EXT, EXTTextureSRGB.GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT,
+                 ARBTextureCompressionBPTC.GL_COMPRESSED_RGBA_BPTC_UNORM_ARB, ARBTextureCompressionBPTC.GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM_ARB -> GL11.GL_RGBA;
             case GL11.GL_RED, GL30.GL_R8, GL30.GL_R16, GL30.GL_R16F, GL30.GL_R32F, GL30.GL_COMPRESSED_RED,
                  GL30.GL_R8I, GL30.GL_R8UI, GL30.GL_R16I, GL30.GL_R16UI, GL30.GL_R32I, GL30.GL_R32UI,
-                 EXTTextureSnorm.GL_RED_SNORM, GL31.GL_R8_SNORM, GL31.GL_R16_SNORM, EXTTextureSRGBR8.GL_SR8_EXT -> GL11.GL_RED;
+                 EXTTextureSnorm.GL_RED_SNORM, GL31.GL_R8_SNORM, GL31.GL_R16_SNORM, EXTTextureSRGBR8.GL_SR8_EXT,
+                 GL30.GL_COMPRESSED_RED_RGTC1, GL30.GL_COMPRESSED_SIGNED_RED_RGTC1 -> GL11.GL_RED;
             case GL30.GL_RG, GL30.GL_RG8, GL30.GL_RG16, GL30.GL_RG16F, GL30.GL_RG32F, GL30.GL_COMPRESSED_RG,
                  GL30.GL_RG8I, GL30.GL_RG8UI, GL30.GL_RG16I, GL30.GL_RG16UI, GL30.GL_RG32I, GL30.GL_RG32UI,
-                 EXTTextureSnorm.GL_RG_SNORM, GL31.GL_RG8_SNORM, GL31.GL_RG16_SNORM, EXTTextureSRGBRG8.GL_SRG8_EXT -> GL30.GL_RG;
+                 EXTTextureSnorm.GL_RG_SNORM, GL31.GL_RG8_SNORM, GL31.GL_RG16_SNORM, EXTTextureSRGBRG8.GL_SRG8_EXT,
+                 GL30.GL_COMPRESSED_RG_RGTC2, GL30.GL_COMPRESSED_SIGNED_RG_RGTC2 -> GL30.GL_RG;
             case GL11.GL_DEPTH_COMPONENT, GL14.GL_DEPTH_COMPONENT16, GL14.GL_DEPTH_COMPONENT24, GL14.GL_DEPTH_COMPONENT32,
                  GL30.GL_DEPTH_COMPONENT32F -> GL11.GL_DEPTH_COMPONENT;
             case GL30.GL_DEPTH_STENCIL, GL30.GL_DEPTH24_STENCIL8, GL30.GL_DEPTH32F_STENCIL8 -> GL30.GL_DEPTH_STENCIL;

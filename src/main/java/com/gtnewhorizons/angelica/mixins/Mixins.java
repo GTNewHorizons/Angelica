@@ -8,9 +8,8 @@ import com.gtnewhorizons.angelica.config.AngelicaConfig;
 import com.gtnewhorizons.angelica.config.CompatConfig;
 import com.gtnewhorizons.angelica.config.SystemProperties;
 import com.gtnewhorizons.angelica.glsm.CaptureGate;
-import com.gtnewhorizons.angelica.glsm.backend.BackendOptions;
 import com.gtnewhorizons.angelica.glsm.profiling.TracyOptions;
-import com.gtnewhorizons.angelica.sdlgpu.SDLGPUGate;
+import com.gtnewhorizons.angelica.loading.DisplayBackends;
 import jss.notfine.config.MCPatcherForgeConfig;
 import jss.notfine.config.NotFineConfig;
 import lombok.Getter;
@@ -133,13 +132,19 @@ public enum Mixins implements IMixins {
         )
     ),
 
-    ANGELICA_SDL_GPU_DISPLAY(new MixinBuilder("SDL-GPU-aware Display.create path")
+    ANGELICA_BACKEND_DISPLAY(new MixinBuilder("Vulkan- and SDL-GPU-aware Display.create path")
         .setPhase(Phase.EARLY)
-        .setApplyIf(() -> BackendOptions.sdlGpuRequested() && SDLGPUGate.isSDLGPUAvailable())
+        .setApplyIf(() -> DisplayBackends.vulkan() || DisplayBackends.sdlGpu())
         .addClientMixins(
-            "sdlgpu.MixinForgeHooksClient_SDLGPUDisplay",
-            "sdlgpu.MixinMinecraft_SDLGPUIcons"
+            "angelica.MixinForgeHooksClient_BackendDisplay",
+            "angelica.MixinMinecraft_BackendIcons"
         )
+    ),
+
+    ANGELICA_VULKAN_SHUTDOWN(new MixinBuilder("Keep the window while the Vulkan driver still uses it at shutdown")
+        .setPhase(Phase.EARLY)
+        .setApplyIf(DisplayBackends::vulkan)
+        .addClientMixins("angelica.MixinMinecraft_BackendShutdown")
     ),
 
     ANGELICA_VBO_CLOUDS(

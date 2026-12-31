@@ -459,7 +459,7 @@ public final class GLSMCurrentAttribs {
         final int kindSlot = GLContextState.GENERIC_CURRENT_VALUE_SLOTS + index;
         final boolean stored = current.getInt(base) == x && current.getInt(base + 1) == y && current.getInt(base + 2) == z && current.getInt(base + 3) == w
             && current.getInt(kindSlot) == kind;
-        if (stored && issued[base] == x && issued[base + 1] == y && issued[base + 2] == z && issued[base + 3] == w && issued[kindSlot] == kind) return;
+        if (stored && issuedEquals(issued, index, x, y, z, w, kind)) return;
         beforeUncapturedStateChange();
         if (!stored) {
             mod(current).setInt(base, x);
@@ -497,12 +497,20 @@ public final class GLSMCurrentAttribs {
     private static void markGenericIssued(GLContextState glCtx, int index, int x, int y, int z, int w, int kind) {
         if (index < 0 || index >= VAOManager.MAX_ATTRIBS) return;
         final int[] issued = glCtx.genericCurrentIssued;
+        if (issuedEquals(issued, index, x, y, z, w, kind)) return;
         final int base = index * 4;
         issued[base] = x;
         issued[base + 1] = y;
         issued[base + 2] = z;
         issued[base + 3] = w;
         issued[GLContextState.GENERIC_CURRENT_VALUE_SLOTS + index] = kind;
+        glCtx.genericIssuedGeneration++;
+    }
+
+    private static boolean issuedEquals(int[] issued, int index, int x, int y, int z, int w, int kind) {
+        final int base = index * 4;
+        return issued[base] == x && issued[base + 1] == y && issued[base + 2] == z && issued[base + 3] == w
+            && issued[GLContextState.GENERIC_CURRENT_VALUE_SLOTS + index] == kind;
     }
 
     static int issueRestoredGenericCurrent(GLContextState glCtx) {
@@ -514,7 +522,7 @@ public final class GLSMCurrentAttribs {
             final int kindSlot = GLContextState.GENERIC_CURRENT_VALUE_SLOTS + i;
             final int x = current.getInt(base), y = current.getInt(base + 1), z = current.getInt(base + 2), w = current.getInt(base + 3);
             final int kind = current.getInt(kindSlot);
-            if (issued[base] == x && issued[base + 1] == y && issued[base + 2] == z && issued[base + 3] == w && issued[kindSlot] == kind) continue;
+            if (issuedEquals(issued, i, x, y, z, w, kind)) continue;
             issueGenericCurrent(glCtx, i, x, y, z, w, kind);
             markFfpCurrentDirty(glCtx, i);
             calls++;

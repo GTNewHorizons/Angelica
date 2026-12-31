@@ -437,17 +437,18 @@ public final class GLSMTextureLifetime {
         if (slots == null) {
             if (texture == 0) return;
             slots = new int[FRAMEBUFFER_SLOTS];
-            glCtx.framebufferTextures.put(framebuffer, slots);
+            final int[] other = glCtx.framebufferTextures.putIfAbsent(framebuffer, slots);
+            if (other != null) slots = other;
         }
         setFramebufferSlot(slots, slot, texture);
     }
 
     static void setFramebufferSlot(int[] slots, int slot, int texture) {
-        final int previous = slots[slot];
-        if (previous == texture) return;
-        slots[slot] = texture;
         final boolean locked = acquireDrawLock();
         try {
+            final int previous = slots[slot];
+            if (previous == texture) return;
+            slots[slot] = texture;
             if (texture != 0) textureFramebufferRefs.addTo(texture, 1);
             if (previous != 0 && textureFramebufferRefs.addTo(previous, -1) == 1) {
                 textureFramebufferRefs.remove(previous);

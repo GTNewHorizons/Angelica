@@ -6,6 +6,7 @@ import com.gtnewhorizons.angelica.glsm.GLDebug;
 import com.gtnewhorizons.angelica.glsm.GLSMTextureLifetime;
 import com.gtnewhorizons.angelica.glsm.GLStateManager;
 import com.gtnewhorizons.angelica.glsm.backend.BackendManager;
+import com.gtnewhorizons.angelica.glsm.backend.BackendStartGuard;
 import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
 
 import static com.gtnewhorizons.angelica.glsm.backend.BackendManager.RENDER_BACKEND;
@@ -42,6 +43,7 @@ public final class FrameHooks {
 
     public static void frameBegin() {
         if (gameLoopStarted) {
+            BackendStartGuard.VULKAN.latch();
             RENDER_BACKEND.onFrameBegin();
             pushFrameGroup();
         }

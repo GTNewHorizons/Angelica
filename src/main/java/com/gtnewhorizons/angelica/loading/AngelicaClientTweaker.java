@@ -18,6 +18,7 @@ import com.gtnewhorizons.angelica.glsm.profiling.TracyOptions;
 import com.gtnewhorizons.angelica.loading.fml.compat.CompatHandlers;
 import com.gtnewhorizons.angelica.lwjgl3.MissingDependencySdl;
 import com.gtnewhorizons.angelica.sdlgpu.SDLGPUGate;
+import com.gtnewhorizons.angelica.vulkan.VulkanGate;
 import com.gtnewhorizons.angelica.mixins.Mixins;
 import cpw.mods.fml.relauncher.FMLLaunchHandler;
 import cpw.mods.fml.relauncher.FMLRelaunchLog;
@@ -73,11 +74,11 @@ public final class AngelicaClientTweaker implements IFMLLoadingPlugin, IEarlyMix
             // Angelica Config
             ConfigurationManager.registerConfig(AngelicaConfig.class);
             TracyOptions.latch(AngelicaConfig.enableTracy, AngelicaConfig.tracyAllowRemote, AngelicaConfig.tracyFineZones, AngelicaConfig.tracyMaxSrcLocs);
-            if (BackendStartGuard.begin(new File(Launch.minecraftHome, "angelica"), AngelicaConfig.sdlGpuConfigured(), SystemProperties.SDL_GPU_OVERRIDE != null, SDLGPUGate.REQUIREMENTS_REVISION, BackendOptions.sdlGpuDriver(AngelicaConfig.sdlGpuDriverName()))) {
+            if (beginStartGuards(new File(Launch.minecraftHome, "angelica"))) {
                 AngelicaConfig.renderBackend = RenderBackendChoice.OPENGL;
                 ConfigurationManager.save(AngelicaConfig.class);
             }
-            BackendOptions.latch(AngelicaConfig.sdlGpuConfigured(), AngelicaConfig.sdlGpuDriverName(), AngelicaConfig.macVulkanDriver(), AngelicaConfig.metalVersion, AngelicaConfig.glVersion, AngelicaConfig.precisePosition);
+            BackendOptions.latch(AngelicaConfig.backend(), AngelicaConfig.sdlGpuDriverName(), AngelicaConfig.macVulkanDriver(), AngelicaConfig.metalVersion, AngelicaConfig.glVersion, AngelicaConfig.precisePosition, AngelicaConfig.metalPresenter);
             ConfigurationManager.registerConfig(CompatConfig.class);
             ConfigurationManager.registerConfig(FontConfig.class);
             MCPatcherForgeConfig.registerConfig();
@@ -99,9 +100,16 @@ public final class AngelicaClientTweaker implements IFMLLoadingPlugin, IEarlyMix
             DependencyVerifier.gtnhLibChecks("Angelica"), LOGGER,
             (title, message) -> MissingDependencySdl.showFatal(title, message));
 
+        if (DisplayBackends.vulkan()) {
+            LOGGER.info("Vulkan window mode enabled");
+        } else if (BackendOptions.vulkanRequested()) {
+            LOGGER.warn("Vulkan disabled: {}", VulkanGate.missingRequirement());
+        }
         if (BackendOptions.sdlGpuRequested()) {
             if (SDLGPUGate.isSDLGPUAvailable()) {
                 LOGGER.info("SDL GPU window mode enabled");
+            } else if (DisplayBackends.vulkan()) {
+                LOGGER.warn("SDL GPU disabled, a failed Vulkan start goes on with OpenGL: {}", SDLGPUGate.missingRequirement());
             } else {
                 LOGGER.warn("SDL GPU disabled, running on OpenGL: {}", SDLGPUGate.missingRequirement());
             }
@@ -118,6 +126,12 @@ public final class AngelicaClientTweaker implements IFMLLoadingPlugin, IEarlyMix
                 Launch.classLoader.registerTransformer(transformer);
             }
         }
+    }
+
+    static boolean beginStartGuards(File dir) {
+        final BackendOptions.Choice configured = AngelicaConfig.backend();
+        return BackendStartGuard.VULKAN.beginUntilFirstScreen(dir, configured == BackendOptions.Choice.VULKAN, SystemProperties.VULKAN_OVERRIDE != null)
+            | BackendStartGuard.SDL_GPU.beginUntilVerified(dir, configured != BackendOptions.Choice.OPENGL, SystemProperties.SDL_GPU_OVERRIDE != null, SDLGPUGate.REQUIREMENTS_REVISION, BackendOptions.sdlGpuDriver(AngelicaConfig.sdlGpuDriverName()));
     }
 
     @Override

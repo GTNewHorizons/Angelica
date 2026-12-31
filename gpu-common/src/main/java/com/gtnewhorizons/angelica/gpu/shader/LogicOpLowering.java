@@ -2,11 +2,14 @@ package com.gtnewhorizons.angelica.gpu.shader;
 
 import com.gtnewhorizons.angelica.glsm.GlslTransformUtils;
 import com.gtnewhorizons.angelica.glsm.shader.ConstantInts;
+import com.gtnewhorizons.angelica.glsm.shader.GlslVulkanPreprocess;
 import com.gtnewhorizons.angelica.glsm.shader.GlslVulkanPreprocess.Edit;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderIndex;
+import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.Token;
 import org.embeddedt.embeddium.impl.render.shader.ShaderLoader;
+import org.jetbrains.annotations.Nullable;
 import org.taumc.glsl.grammar.GLSLParser;
 
 import java.util.ArrayList;
@@ -22,30 +25,38 @@ public final class LogicOpLowering {
     private static final String MAIN_RENAME = "angelica_logicOpMain";
     private static final String SNIPPET = ShaderLoader.getShaderSource("angelica:gpu/logic_op.glsl");
 
+    public record Lowered(String source, int slots) {}
+
     private record Output(String name, int location, int arrayLen, int vecSize) {}
 
     private LogicOpLowering() {}
 
     public static String lower(String preprocessedFragmentSource, long key, int program) {
+        return lower(preprocessedFragmentSource, key, program, null).source;
+    }
+
+    public static Lowered lowerLinked(String preprocessedFragmentSource, long key, int program, Object2IntMap<String> linkedLocations) {
+        return lower(preprocessedFragmentSource, key, program, linkedLocations);
+    }
+
+    private static Lowered lower(String preprocessedFragmentSource, long key, int program, @Nullable Object2IntMap<String> linkedLocations) {
         final GLSLParser.Translation_unitContext root = GlslTransformUtils.parseFullQuiet(preprocessedFragmentSource);
-        final ConstantInts constants = new ConstantInts(new ShaderIndex(root, preprocessedFragmentSource));
+        final ShaderIndex index = new ShaderIndex(root, preprocessedFragmentSource);
+        final ConstantInts constants = new ConstantInts(index);
         final List<Edit> edits = new ArrayList<>();
         final List<Output> outputs = new ArrayList<>();
         boolean renamed = false;
 
         for (GLSLParser.External_declarationContext ext : root.external_declaration()) {
-            final GLSLParser.Function_definitionContext fn = ext.function_definition();
-            if (fn != null) {
-                renamed |= renameMain(fn.function_prototype(), edits);
+            final GLSLParser.Function_prototypeContext main = ShaderIndex.mainPrototype(ext);
+            if (main != null) {
+                final Token name = main.IDENTIFIER().getSymbol();
+                edits.add(new Edit(name.getStartIndex(), name.getStopIndex(), MAIN_RENAME));
+                renamed |= ext.function_definition() != null;
                 continue;
             }
             final GLSLParser.DeclarationContext decl = ext.declaration();
-            if (decl == null) continue;
-            if (decl.function_prototype() != null) {
-                renameMain(decl.function_prototype(), edits);
-                continue;
-            }
-            collectOutputs(decl, outputs, constants, program);
+            if (decl != null && decl.function_prototype() == null) collectOutputs(decl, outputs, program, constants, linkedLocations);
         }
         if (!renamed) throw new IllegalStateException("glLogicOp lowering: program " + program + " fragment shader has no main()");
 
@@ -54,6 +65,10 @@ public final class LogicOpLowering {
         resolveLocations(outputs, exprByLoc, sizeByLoc, program);
 
         final int op = LogicOpKey.opOf(key);
+        final boolean samplerless = linkedLocations != null;
+        final boolean reads = !samplerless || LogicOpKey.readsDestination(op);
+        if (samplerless && reads) GlslVulkanPreprocess.addSamplerlessExtension(index, edits);
+        int slots = 0;
         final StringBuilder sb = new StringBuilder(applyEdits(preprocessedFragmentSource, edits));
         sb.append("\n#define ANGELICA_LOGIC_OP ").append(op).append("u\n");
         sb.append(SNIPPET).append('\n');
@@ -61,7 +76,8 @@ public final class LogicOpLowering {
             if (LogicOpKey.classAt(key, loc) == 0) continue;
             if (exprByLoc[loc] == null) continue;
             if (sizeByLoc[loc] == 0) throw new IllegalStateException("glLogicOp lowering: program " + program + " output at location " + loc + " is not a float vector");
-            sb.append("uniform sampler2D ").append(DST_SAMPLER_PREFIX).append(loc).append(";\n");
+            slots |= 1 << loc;
+            if (reads) sb.append(samplerless ? "uniform texture2D " : "uniform sampler2D ").append(DST_SAMPLER_PREFIX).append(loc).append(";\n");
         }
         sb.append("void main() {\n    ").append(MAIN_RENAME).append("();\n");
         for (int loc = 0; loc < MAX_LOCATIONS; loc++) {
@@ -70,7 +86,11 @@ public final class LogicOpLowering {
             final String out = exprByLoc[loc];
             final int n = sizeByLoc[loc];
             sb.append("    ").append(out).append(" = ");
-            sb.append("angelica_logicOp(").append(widen(out, n)).append(", ").append(DST_SAMPLER_PREFIX).append(loc).append(", vec4(");
+            sb.append("angelica_logicOp(").append(widen(out, n));
+            sb.append(", ");
+            if (reads) sb.append("texelFetch(").append(DST_SAMPLER_PREFIX).append(loc).append(", ivec2(gl_FragCoord.xy), 0)");
+            else sb.append("vec4(0.0)");
+            sb.append(", vec4(");
             for (int c = 0; c < 4; c++) {
                 if (c > 0) sb.append(", ");
                 sb.append(LogicOpKey.channelMax(cls, c));
@@ -78,17 +98,10 @@ public final class LogicOpLowering {
             sb.append("))").append(narrow(n)).append(";\n");
         }
         sb.append("}\n");
-        return sb.toString();
+        return new Lowered(sb.toString(), slots);
     }
 
-    private static boolean renameMain(GLSLParser.Function_prototypeContext proto, List<Edit> edits) {
-        if (proto == null || proto.IDENTIFIER() == null || !"main".equals(proto.IDENTIFIER().getText())) return false;
-        final Token t = proto.IDENTIFIER().getSymbol();
-        edits.add(new Edit(t.getStartIndex(), t.getStopIndex(), MAIN_RENAME));
-        return true;
-    }
-
-    private static void collectOutputs(GLSLParser.DeclarationContext decl, List<Output> outputs, ConstantInts constants, int program) {
+    private static void collectOutputs(GLSLParser.DeclarationContext decl, List<Output> outputs, int program, ConstantInts constants, @Nullable Object2IntMap<String> linkedLocations) {
         final GLSLParser.Init_declarator_listContext idl = decl.init_declarator_list();
         if (idl == null) return;
         final GLSLParser.Single_declarationContext single = idl.single_declaration();
@@ -106,7 +119,7 @@ public final class LogicOpLowering {
             for (GLSLParser.Layout_qualifier_idContext id : lq.layout_qualifier_id_list().layout_qualifier_id()) {
                 if (id.IDENTIFIER() == null || id.constant_expression() == null) continue;
                 final String qname = id.IDENTIFIER().getText();
-                if ("location".equals(qname)) location = constant(id.constant_expression(), constants, program);
+                if (linkedLocations == null && "location".equals(qname)) location = constant(id.constant_expression(), constants, program);
                 else if ("index".equals(qname)) index = constant(id.constant_expression(), constants, program);
             }
         }
@@ -118,8 +131,10 @@ public final class LogicOpLowering {
 
         int nextLocation = location;
         for (GLSLParser.Typeless_declarationContext td : ShaderIndex.declarators(idl)) {
+            final String name = td.IDENTIFIER().getText();
+            if (linkedLocations != null && !linkedLocations.containsKey(name)) continue;
             final int len = td.array_specifier() != null ? arrayLen(td.array_specifier(), constants, program) : typeArrayLen;
-            outputs.add(new Output(td.IDENTIFIER().getText(), nextLocation, len, vecSize));
+            outputs.add(new Output(name, linkedLocations == null ? nextLocation : linkedLocations.getInt(name), len, vecSize));
             if (nextLocation >= 0) nextLocation += Math.max(len, 1);
         }
     }

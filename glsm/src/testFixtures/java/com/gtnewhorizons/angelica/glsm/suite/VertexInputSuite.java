@@ -39,6 +39,8 @@ import static com.gtnewhorizons.angelica.glsm.suite.Tex.RED;
 import static com.gtnewhorizons.angelica.glsm.suite.Tex.WHITE;
 import static com.gtnewhorizons.angelica.glsm.suite.Tex.rgba;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public abstract class VertexInputSuite extends DrawRows {
 
@@ -141,6 +143,39 @@ public abstract class VertexInputSuite extends DrawRows {
         assertPainted(row.expected());
     }
 
+    static Stream<Arguments> farArrays() {
+        return Stream.of(Arguments.of("floats, 8 KiB behind the cells", GL11.GL_FLOAT, 8192, 8), Arguments.of("bytes, 8 KiB behind the cells", GL11.GL_BYTE, 8192, 1), Arguments.of("floats among the cells", GL11.GL_FLOAT, 8, 16));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("farArrays")
+    void twoAttributesOfOneBufferStartApart(String name, int type, int offset, int stride) {
+        cells();
+        final ByteBuffer data = BufferUtils.createByteBuffer(16384);
+        final double[] vertices = cellVertices();
+        for (int i = 0; i < CORNERS * 2; i++) data.putFloat(i * 4, (float) vertices[i]);
+        for (int i = offset + 3 * CELL * stride; i < data.capacity(); i += type == GL11.GL_BYTE ? 1 : 4) {
+            if (type == GL11.GL_BYTE) data.put(i, (byte) -127);
+            else data.putFloat(i, -1f);
+        }
+        GLSMBuffers.glBindBuffer(ARRAY, buf.filled(data));
+        pointer(0, 2, GL11.GL_FLOAT, false, 0, 0L);
+        pointer(1, 1, type, true, stride, offset);
+        GLSMVertexInput.glVertexAttribDivisor(1, 0);
+        GLSMDraws.glDrawArrays(T, 3 * CELL, CELL);
+        assertPainted(cells(2));
+    }
+
+    @Test
+    void aNameIsAVertexArrayFromItsFirstBindUntilItsDelete() {
+        final int name = GLSMVertexInput.glGenVertexArrays();
+        assertFalse(GLSMVertexInput.glIsVertexArray(name), "generated");
+        GLSMVertexInput.glBindVertexArray(name);
+        assertTrue(GLSMVertexInput.glIsVertexArray(name), "bound");
+        GLSMVertexInput.glDeleteVertexArrays(name);
+        assertFalse(GLSMVertexInput.glIsVertexArray(name), "deleted");
+    }
+
     private static final int POINTS = 8;
     private static final String VALUE = "layout(location = 1) in vec4 a_value;\n";
 
@@ -164,7 +199,7 @@ public abstract class VertexInputSuite extends DrawRows {
     }
 
     @ParameterizedTest(name = "{0}")
-    @ValueSource(ints = {1, 2, 3})
+    @ValueSource(ints = {1, 2, 3, Integer.MAX_VALUE})
     void aDivisorRepeatsAnElement(int divisor) {
         points(VALUE, "a_value");
         paletteArray(divisor);

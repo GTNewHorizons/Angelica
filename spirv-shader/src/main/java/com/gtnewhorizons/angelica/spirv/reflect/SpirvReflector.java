@@ -9,6 +9,7 @@ import it.unimi.dsi.fastutil.ints.IntArrays;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.jetbrains.annotations.Nullable;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
@@ -129,17 +130,21 @@ public final class SpirvReflector {
     }
 
     public static boolean isStorageBufferReadOnly(long compiler, int varId, MemoryStack stack) {
+        return Boolean.TRUE.equals(hasBlockDecoration(compiler, varId, Spv.SpvDecorationNonWritable, stack));
+    }
+
+    public static @Nullable Boolean hasBlockDecoration(long compiler, int varId, int decoration, MemoryStack stack) {
         final PointerBuffer pDecorations = stack.pointers(0);
         final PointerBuffer pNumDecorations = stack.pointers(0);
         if (Spvc.spvc_compiler_get_buffer_block_decorations(compiler, varId, pDecorations, pNumDecorations) != Spvc.SPVC_SUCCESS) {
-            return false;
+            return null;
         }
         final long n = pNumDecorations.get(0);
         if (n <= 0) return false;
         final long ptr = pDecorations.get(0);
         final IntBuffer decs = MemoryUtil.memIntBuffer(ptr, (int) n);
         for (int i = 0; i < n; i++) {
-            if (decs.get(i) == Spv.SpvDecorationNonWritable) return true;
+            if (decs.get(i) == decoration) return true;
         }
         return false;
     }
@@ -383,7 +388,7 @@ public final class SpirvReflector {
         });
     }
 
-    private static long activeResources(long compiler, MemoryStack stack) {
+    public static long activeResources(long compiler, MemoryStack stack) {
         final PointerBuffer pActive = stack.mallocPointer(1);
         final PointerBuffer pResources = stack.mallocPointer(1);
         if (Spvc.spvc_compiler_get_active_interface_variables(compiler, pActive) != Spvc.SPVC_SUCCESS

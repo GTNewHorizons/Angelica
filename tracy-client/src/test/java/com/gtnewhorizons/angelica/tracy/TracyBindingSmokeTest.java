@@ -172,7 +172,7 @@ class TracyBindingSmokeTest {
         final TracyClientBackend b = backend();
         final long srcLoc = b.internSrcLoc("gpu-smoke", 0);
         b.prepGpuCifs();
-        b.emitGpuNewContext(0);
+        b.emitGpuNewContext(0, TracyClientBackend.gpuContextType("OpenGL"));
         b.emitGpuContextName("SelfTest");
         b.emitGpuZoneBegin(srcLoc, 0);
         b.emitGpuZoneEnd(1);

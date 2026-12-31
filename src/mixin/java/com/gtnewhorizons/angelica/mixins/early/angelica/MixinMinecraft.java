@@ -78,6 +78,7 @@ public abstract class MixinMinecraft {
             celeritas$renderAheadManager.endFrame();
         }
         FramePacer.beforePresent();
+        GLStateManager.allowPresentSkip();
     }
 
     @WrapWithCondition(method = "runGameLoop", at = @At(value = "INVOKE", target = "Ljava/lang/Thread;yield()V", remap = false))

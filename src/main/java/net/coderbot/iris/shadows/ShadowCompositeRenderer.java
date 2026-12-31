@@ -179,6 +179,10 @@ public class ShadowCompositeRenderer {
         this.passes = passes.build();
         this.flippedAtLeastOnceFinal = flippedAtLeastOnce.build();
 
+        for (Pass pass : this.passes) {
+            if (!(pass instanceof ComputeOnlyPass)) FullScreenQuadRenderer.INSTANCE.prepare(pass.framebuffer, pass.program, pass.blendModeOverride);
+        }
+
         GLSMFramebuffer.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, 0);
     }
 

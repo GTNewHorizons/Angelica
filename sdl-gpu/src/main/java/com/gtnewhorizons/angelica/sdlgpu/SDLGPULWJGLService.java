@@ -25,14 +25,11 @@ public final class SDLGPULWJGLService extends GpuLWJGLService {
     public static boolean isConstructed() { return constructed; }
 
     static void bind() {
-        System.setProperty(SystemProperties.KEY_CELERITAS_LWJGL_SERVICE, SDLGPULWJGLService.class.getName());
+        bindService(SDLGPULWJGLService.class);
     }
 
     static void unbind() {
-        final String key = SystemProperties.KEY_CELERITAS_LWJGL_SERVICE;
-        if (SDLGPULWJGLService.class.getName().equals(System.getProperty(key))) {
-            System.clearProperty(key);
-        }
+        unbindService(SDLGPULWJGLService.class);
     }
 
     @Override public boolean isExtensionSupported(GLExtension extension) {

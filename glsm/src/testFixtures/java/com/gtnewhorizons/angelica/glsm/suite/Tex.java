@@ -201,10 +201,15 @@ public final class Tex {
         return stencil(x, y) & 0x7F;
     }
 
-    public int renderbuffer(int internalFormat, int width, int height, int samples) {
+    public int renderbuffer() {
         final int name = GLSMFramebuffer.glGenRenderbuffers();
         renderbuffers.add(name);
         GLSMFramebuffer.glBindRenderbuffer(GL30.GL_RENDERBUFFER, name);
+        return name;
+    }
+
+    public int renderbuffer(int internalFormat, int width, int height, int samples) {
+        final int name = renderbuffer();
         if (samples > 0) GLSMFramebuffer.glRenderbufferStorageMultisample(GL30.GL_RENDERBUFFER, samples, internalFormat, width, height);
         else GLSMFramebuffer.glRenderbufferStorage(GL30.GL_RENDERBUFFER, internalFormat, width, height);
         GLSMFramebuffer.glBindRenderbuffer(GL30.GL_RENDERBUFFER, 0);

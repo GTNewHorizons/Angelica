@@ -16,6 +16,9 @@ import com.gtnewhorizons.angelica.rendering.celeritas.CeleritasWorldRenderer;
 import com.gtnewhorizons.angelica.rendering.tesr.ModelPartBatcher;
 import com.gtnewhorizons.angelica.rendering.tesr.TesrBatchRenderer;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import static com.gtnewhorizons.angelica.glsm.backend.BackendManager.RENDER_BACKEND;
 
 public final class AngelicaRendererEntry implements DebugScreenEntry {
@@ -24,6 +27,7 @@ public final class AngelicaRendererEntry implements DebugScreenEntry {
     private static final String BUFFERS_SPLIT = ", I: ";
 
     private final DebugFactLines facts = new DebugFactLines();
+    private final List<String> backendLines = new ArrayList<>();
 
     @Override
     public void display(DebugScreenDisplayer displayer, DebugContext context) {
@@ -53,6 +57,11 @@ public final class AngelicaRendererEntry implements DebugScreenEntry {
         addIfPresent(TessellatorStreamingDrawer.getDebugInfo());
         addIfPresent(TesrBatchRenderer.INSTANCE.getDebugSummaryLine());
         addIfPresent(RENDER_BACKEND.getTransferDebugInfo());
+        backendLines.clear();
+        RENDER_BACKEND.appendDebugLines(backendLines);
+        for (final String line : backendLines) {
+            addRendererLine(facts, line);
+        }
         for (final String line : TesrBatchRenderer.INSTANCE.getDebugDetailStrings()) {
             addRendererLine(facts, line);
         }

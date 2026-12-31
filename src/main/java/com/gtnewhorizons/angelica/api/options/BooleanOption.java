@@ -4,34 +4,13 @@ import java.util.Objects;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
-public final class BooleanOption {
+public final class BooleanOption extends ModOption {
 
-    private final String modId;
-    private final String nameKey;
-    private final String tooltipKey;
-    private final BooleanSupplier getter;
-    private final Consumer<Boolean> setter;
-    private final Runnable save;
+    private BooleanSupplier getter;
+    private Consumer<Boolean> setter;
 
-    private BooleanOption(Builder builder) {
-        this.modId = builder.modId;
-        this.nameKey = builder.nameKey;
-        this.tooltipKey = builder.tooltipKey;
-        this.getter = builder.getter;
-        this.setter = builder.setter;
-        this.save = builder.save;
-    }
-
-    public String getModId() {
-        return this.modId;
-    }
-
-    public String getNameKey() {
-        return this.nameKey;
-    }
-
-    public String getTooltipKey() {
-        return this.tooltipKey;
+    private BooleanOption(String modId, String nameKey) {
+        super(modId, nameKey);
     }
 
     public boolean getValue() {
@@ -42,46 +21,34 @@ public final class BooleanOption {
         this.setter.accept(value);
     }
 
-    public Runnable getSave() {
-        return this.save;
-    }
-
     public static final class Builder {
 
-        private final String modId;
-        private final String nameKey;
-        private String tooltipKey;
-        private BooleanSupplier getter;
-        private Consumer<Boolean> setter;
-        private Runnable save = () -> {};
+        private final BooleanOption option;
 
         Builder(String modId, String nameKey) {
-            this.modId = modId;
-            this.nameKey = nameKey;
+            this.option = new BooleanOption(modId, nameKey);
         }
 
         public Builder tooltip(String tooltipKey) {
-            this.tooltipKey = Objects.requireNonNull(tooltipKey, "tooltipKey");
+            this.option.tooltipKey = Objects.requireNonNull(tooltipKey, "tooltipKey");
             return this;
         }
 
         public Builder binding(BooleanSupplier getter, Consumer<Boolean> setter) {
-            this.getter = Objects.requireNonNull(getter, "getter");
-            this.setter = Objects.requireNonNull(setter, "setter");
+            this.option.getter = Objects.requireNonNull(getter, "getter");
+            this.option.setter = Objects.requireNonNull(setter, "setter");
             return this;
         }
 
         public Builder onSave(Runnable save) {
-            this.save = Objects.requireNonNull(save, "save");
+            this.option.save = Objects.requireNonNull(save, "save");
             return this;
         }
 
         public BooleanOption register() {
-            Objects.requireNonNull(this.getter, "binding must be set before register()");
-            Objects.requireNonNull(this.tooltipKey, "tooltip must be set before register()");
-            BooleanOption option = new BooleanOption(this);
-            VideoSettings.register(option);
-            return option;
+            Objects.requireNonNull(this.option.getter, "binding must be set before register()");
+            VideoSettings.register(this.option);
+            return this.option;
         }
     }
 }

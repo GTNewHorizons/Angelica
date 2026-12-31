@@ -76,15 +76,13 @@ public final class ProgramLinker {
     public static void applyUboMembers(LinkedProgram prog, StageReflection refl, ShaderType type) {
         final StageProgram target = prog.stages[type.ordinal()];
         if (refl.uboSize() > 0) target.uboSize = refl.uboSize();
-        for (UboMember m : refl.uboMembers()) {
-            final int loc = ensureLocation(prog, m.name(), m.arrayLen());
-            final UniformMemberInfo info = new UniformMemberInfo(
-                m.offset(), m.size(), m.arrayStride(),
-                m.vectorSize(), m.columns(), m.baseType(), m.arrayLen()
-            );
-            prog.locationToMemberInfo.put(loc, info);
-            target.memberInfo.put(loc, info);
-        }
+        for (UboMember m : refl.uboMembers()) putUboMember(prog, target, ensureLocation(prog, m.name(), m.arrayLen()), m);
+    }
+
+    public static void putUboMember(LinkedProgram prog, StageProgram stage, int location, UboMember m) {
+        final UniformMemberInfo info = new UniformMemberInfo(m.offset(), m.size(), m.arrayStride(), m.vectorSize(), m.columns(), m.baseType(), m.arrayLen());
+        prog.locationToMemberInfo.put(location, info);
+        stage.memberInfo.put(location, info);
     }
 
     public static void applyBlockMembers(LinkedProgram prog, StageReflection refl) {

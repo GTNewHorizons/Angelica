@@ -99,6 +99,8 @@ public final class ResourceManager {
 
     private final LongOpenHashSet liveBufferHandles = new LongOpenHashSet();
     private final LongOpenHashSet liveTextureHandles = new LongOpenHashSet();
+    private final LongArrayList heldTextures = new LongArrayList();
+    private final LongOpenHashSet releasedWhileHeld = new LongOpenHashSet();
 
     private final AtomicInteger nextTextureId = new AtomicInteger(1);
     private final AtomicInteger nextBufferId = new AtomicInteger(1);
@@ -508,6 +510,10 @@ public final class ResourceManager {
         wLock.lock();
         try {
             live = liveTextureHandles.remove(handle);
+            if (live && heldTextures.contains(handle)) {
+                releasedWhileHeld.add(handle);
+                return;
+            }
         } finally {
             wLock.unlock();
         }
@@ -516,6 +522,28 @@ public final class ResourceManager {
         } else {
             LOG.error("Double release of GPU texture handle {} - skipped", handle, new Throwable("double-release call site"));
         }
+    }
+
+    public long holdTexture(int glId) {
+        wLock.lock();
+        try {
+            final long handle = textureHandles.get(glId);
+            if (handle != 0) heldTextures.add(handle);
+            return handle;
+        } finally {
+            wLock.unlock();
+        }
+    }
+
+    public void unholdTexture(long handle) {
+        wLock.lock();
+        try {
+            heldTextures.rem(handle);
+            if (heldTextures.contains(handle) || !releasedWhileHeld.remove(handle)) return;
+        } finally {
+            wLock.unlock();
+        }
+        SDL_ReleaseGPUTexture(device.getDevice(), handle);
     }
 
     public void refreshTextureReferences(int glId) {

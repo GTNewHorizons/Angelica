@@ -70,6 +70,14 @@ public final class TextureTargets {
         };
     }
 
+    public static boolean isLayered(int target) {
+        return switch (target) {
+            case GL30.GL_TEXTURE_1D_ARRAY, GL30.GL_TEXTURE_2D_ARRAY, GL12.GL_TEXTURE_3D, GL13.GL_TEXTURE_CUBE_MAP, GL40.GL_TEXTURE_CUBE_MAP_ARRAY,
+                 GL32.GL_TEXTURE_2D_MULTISAMPLE_ARRAY -> true;
+            default -> false;
+        };
+    }
+
     public static int bindingQueryIndex(int pname) {
         for (int i = 0; i < TARGET_COUNT; i++) {
             if (BINDING_QUERIES[i] == pname) return i;

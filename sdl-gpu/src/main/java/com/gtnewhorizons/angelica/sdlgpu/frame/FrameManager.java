@@ -13,6 +13,7 @@ import com.gtnewhorizons.angelica.spirv.util.MemoryAccess;
 import com.gtnewhorizons.angelica.glsm.threading.ThreadRegistry;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.jetbrains.annotations.Nullable;
 import com.gtnewhorizons.angelica.sdlgpu.resource.UploadArena;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
@@ -1005,12 +1006,15 @@ public final class FrameManager {
 
         final long window = device.getClaimedWindow();
         if (window == 0) return false;
+        return blitToWindow(window, presentFences, f, srcTexture, srcW, srcH, flipMode);
+    }
 
+    boolean blitToWindow(long window, LongArrayFIFOQueue fences, @Nullable FrameState game, long srcTexture, int srcW, int srcH, int flipMode) {
         final long cb = SDL_AcquireGPUCommandBuffer(device.getDevice());
         if (cb == 0) return false;
 
         final boolean fenceWorkaround = Submits.fenceWorkaround();
-        final long prevPresentFence = fenceWorkaround && presentFences.size() >= Device.framesInFlight() ? presentFences.dequeueLong() : 0;
+        final long prevPresentFence = fenceWorkaround && fences.size() >= Device.framesInFlight() ? fences.dequeueLong() : 0;
         final long t0 = System.nanoTime();
         final long tex;
         final int w;
@@ -1024,14 +1028,18 @@ public final class FrameManager {
             Tracy.endZone();
         }
         final long t1 = System.nanoTime();
-        BackendManager.RENDER_BACKEND.recordGpuWait(t1 - t0);
-        noteGpuWait(f, t1 - t0);
+        if (game != null) {
+            BackendManager.RENDER_BACKEND.recordGpuWait(t1 - t0);
+            noteGpuWait(game, t1 - t0);
+        }
 
         if (!swapchainReady || (prevPresentFence != 0 && !Submits.flushCompleted(device.getDevice()))) {
-            if (prevPresentFence != 0) presentFences.enqueueFirst(prevPresentFence);
+            if (prevPresentFence != 0) fences.enqueueFirst(prevPresentFence);
             SDL_CancelGPUCommandBuffer(cb);
-            f.swapchainUnavailable = true;
-            notePresentSkip(f);
+            if (game != null) {
+                game.swapchainUnavailable = true;
+                notePresentSkip(game);
+            }
             return false;
         }
 
@@ -1051,7 +1059,7 @@ public final class FrameManager {
             h = pHeight.get(0);
         } catch (RuntimeException re) {
             SDL_CancelGPUCommandBuffer(cb);
-            f.swapchainUnavailable = true;
+            if (game != null) game.swapchainUnavailable = true;
             throw re;
         }
         final long tEnd = System.nanoTime();
@@ -1059,28 +1067,25 @@ public final class FrameManager {
         if (!callOk || tex == 0) {
             if (callOk) DebugCounters.EMPTY_ACQUIRES.increment();
             SDL_CancelGPUCommandBuffer(cb);
-            f.swapchainUnavailable = true;
-            notePresentSkip(f);
+            if (game != null) {
+                game.swapchainUnavailable = true;
+                notePresentSkip(game);
+            }
             return false;
         }
 
-        BackendManager.RENDER_BACKEND.recordGate(tEnd - t0, tEnd);
-        noteAcquireWait(f, tEnd - t1);
-
-        try (MemoryStack stack = stackPush()) {
-            final long info = stack.ncalloc(SDL_GPUBlitInfo.ALIGNOF, 1, SDL_GPUBlitInfo.SIZEOF);
-            writeBlitRegion(info + SDL_GPUBlitInfo.SOURCE, srcTexture, srcW, srcH);
-            writeBlitRegion(info + SDL_GPUBlitInfo.DESTINATION, tex, w, h);
-            MemoryAccess.putInt(info + SDL_GPUBlitInfo.FILTER, SDL_GPU_FILTER_LINEAR);
-            MemoryAccess.putInt(info + SDL_GPUBlitInfo.FLIP_MODE, flipMode);
-            nSDL_BlitGPUTexture(cb, info);
+        if (game != null) {
+            BackendManager.RENDER_BACKEND.recordGate(tEnd - t0, tEnd);
+            noteAcquireWait(game, tEnd - t1);
         }
+
+        blit(cb, srcTexture, srcW, srcH, tex, w, h, flipMode);
 
         final boolean submitted;
         if (fenceWorkaround) {
             final long fence = Submits.submitAndAcquireFence(cb);
             submitted = fence != 0;
-            if (submitted) presentFences.enqueue(fence);
+            if (submitted) fences.enqueue(fence);
         } else {
             submitted = Submits.submit(cb);
         }
@@ -1088,10 +1093,23 @@ public final class FrameManager {
             device.reportGpuFailure("submit present blit");
             return false;
         }
-        DebugCounters.PRESENTS.increment();
-        f.presentedThisFrame = true;
-        if (afterPresent != null) afterPresent.run();
+        if (game != null) {
+            DebugCounters.PRESENTS.increment();
+            game.presentedThisFrame = true;
+            if (afterPresent != null) afterPresent.run();
+        }
         return true;
+    }
+
+    static void blit(long cb, long src, int srcW, int srcH, long dst, int dstW, int dstH, int flipMode) {
+        try (MemoryStack stack = stackPush()) {
+            final long info = stack.ncalloc(SDL_GPUBlitInfo.ALIGNOF, 1, SDL_GPUBlitInfo.SIZEOF);
+            writeBlitRegion(info + SDL_GPUBlitInfo.SOURCE, src, srcW, srcH);
+            writeBlitRegion(info + SDL_GPUBlitInfo.DESTINATION, dst, dstW, dstH);
+            MemoryAccess.putInt(info + SDL_GPUBlitInfo.FILTER, SDL_GPU_FILTER_LINEAR);
+            MemoryAccess.putInt(info + SDL_GPUBlitInfo.FLIP_MODE, flipMode);
+            nSDL_BlitGPUTexture(cb, info);
+        }
     }
 
     public void releasePresentFences() {

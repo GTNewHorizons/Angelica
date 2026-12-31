@@ -529,14 +529,15 @@ public abstract class TextureCopySuite extends GlSuite {
         return texture;
     }
 
-    @Test
-    void aDrawSamplesOneLevelWhileAnotherIsAttached() {
+    @ParameterizedTest(name = "maximum level {0}")
+    @ValueSource(ints = {0, 1})
+    void aDrawSamplesOneLevelWhileAnotherIsAttached(int maximum) {
         final int texture = solidLevels(16, GREEN, RED);
-        Tex.maxLevel(T2D, 0);
+        Tex.maxLevel(T2D, maximum);
         tex.fbo(FBO);
         GLSMFramebuffer.glFramebufferTexture2D(FBO, C0, T2D, texture, 1);
         GLSMRasterizer.glViewport(0, 0, 8, 8);
-        draw.cover(programs.link(Draw.COVER_VS, "uniform sampler2D tex;\nout vec4 color;\nvoid main() { color = textureLod(tex, vec2(0.5), 3.0); }\n"));
+        draw.cover(programs.link(Draw.COVER_VS, "uniform sampler2D tex;\nout vec4 color;\nvoid main() { color = " + (maximum == 0 ? "textureLod(tex, vec2(0.5), 3.0)" : "texelFetch(tex, ivec2(0), 0)") + "; }\n"));
         Tex.assertAll(GREEN, Tex.readRgba(0, 0, 8, 8), "level 1 has the color of level 0");
     }
 

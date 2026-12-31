@@ -30,6 +30,10 @@ public final class TracyOptions {
         return resolveBoolean(SystemProperties.TRACY_FINE_ZONES_OVERRIDE, configFineZones);
     }
 
+    public static boolean gpuZones() {
+        return resolveBoolean(SystemProperties.TRACY_GPU_ZONES_OVERRIDE, true);
+    }
+
     public static int maxSrcLocs() {
         return resolveMaxSrcLocs(SystemProperties.TRACY_MAX_SRC_LOCS_OVERRIDE, configMaxSrcLocs);
     }

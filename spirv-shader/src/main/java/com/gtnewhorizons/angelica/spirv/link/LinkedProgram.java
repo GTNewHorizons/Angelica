@@ -5,10 +5,7 @@ import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
-import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL20;
-import org.lwjgl.opengl.GL30;
-import org.lwjgl.util.spvc.Spvc;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -122,16 +119,8 @@ public class LinkedProgram {
     public final HashSet<String> allSamplerNames = new HashSet<>();
     public final HashSet<String> boolUniforms = new HashSet<>();
     public Map<String, int[]> uniformDefaults = Map.of();
-    public List<String> activeUniformNames;
     public List<String> activeAttribNames;
 
-    public List<String> getActiveUniformNames() {
-        if (activeUniformNames == null) {
-            activeUniformNames = new ArrayList<>(nameToLocation.keySet());
-            Collections.sort(activeUniformNames);
-        }
-        return activeUniformNames;
-    }
     public List<String> getActiveAttribNames() {
         if (activeAttribNames == null) {
             activeAttribNames = new ArrayList<>(linked ? resolvedAttribLocations.keySet() : attribLocationBindings.keySet());
@@ -143,30 +132,8 @@ public class LinkedProgram {
     public int getAttribGlType(String name) {
         final int loc = resolvedAttribLocations.getInt(name);
         if (loc < 0 || loc >= vertexInputVecSize.length) return GL20.GL_FLOAT_VEC4;
-        final int vec = Math.max(1, vertexInputVecSize[loc]);
-        final int base = vertexInputBaseType[loc];
-        if (base == Spvc.SPVC_BASETYPE_INT32) {
-            return switch (vec) {
-                case 1 -> GL11.GL_INT;
-                case 2 -> GL20.GL_INT_VEC2;
-                case 3 -> GL20.GL_INT_VEC3;
-                default -> GL20.GL_INT_VEC4;
-            };
-        }
-        if (base == Spvc.SPVC_BASETYPE_UINT32) {
-            return switch (vec) {
-                case 1 -> GL11.GL_UNSIGNED_INT;
-                case 2 -> GL30.GL_UNSIGNED_INT_VEC2;
-                case 3 -> GL30.GL_UNSIGNED_INT_VEC3;
-                default -> GL30.GL_UNSIGNED_INT_VEC4;
-            };
-        }
-        return switch (vec) {
-            case 1 -> GL11.GL_FLOAT;
-            case 2 -> GL20.GL_FLOAT_VEC2;
-            case 3 -> GL20.GL_FLOAT_VEC3;
-            default -> GL20.GL_FLOAT_VEC4;
-        };
+        final int type = GlslTypes.of(vertexInputBaseType[loc], Math.max(1, vertexInputVecSize[loc]), 1, false);
+        return type == GlslTypes.UNKNOWN ? GL20.GL_FLOAT_VEC4 : type;
     }
     public int nextUniformLocation = 0;
     public int vertexInputMask;

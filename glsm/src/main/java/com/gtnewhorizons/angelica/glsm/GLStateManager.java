@@ -5,6 +5,7 @@ import com.gtnewhorizons.angelica.config.SystemProperties;
 import com.gtnewhorizons.angelica.glsm.DisplayListManager.RecordMode;
 import com.gtnewhorizons.angelica.glsm.backend.BackendManager;
 import com.gtnewhorizons.angelica.glsm.backend.VSyncMode;
+import com.gtnewhorizons.angelica.glsm.backend.WindowOutput;
 import com.gtnewhorizons.angelica.glsm.ffp.VAOManager;
 import com.gtnewhorizons.angelica.glsm.ffp.VertexKey;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMHooks;
@@ -180,7 +181,7 @@ public class GLStateManager {
             p = primaryContext;
             if (p == null) {
                 StackIdAllocator.beginContext();
-                p = new GLContextState();
+                p = new GLContextState(null);
                 primaryContext = p;
                 p.init();
                 StackIdAllocator.endContext();
@@ -190,10 +191,11 @@ public class GLStateManager {
     }
 
     private static GLContextState newContext() {
+        final GLContextState framebuffersOf = RENDER_BACKEND.sharesFramebuffers() ? primaryContext() : null;
         final GLContextState st;
         synchronized (GLStateManager.class) {
             StackIdAllocator.beginContext();
-            st = new GLContextState();
+            st = new GLContextState(framebuffersOf);
             st.init();
             StackIdAllocator.endContext();
         }
@@ -311,7 +313,10 @@ public class GLStateManager {
 
     public static boolean acquireDrawLock() {
         if (splashComplete) return false;
-        DRAW_LOCK.lock();
+        if (!DRAW_LOCK.tryLock()) {
+            RENDER_BACKEND.beforeLockWait();
+            DRAW_LOCK.lock();
+        }
         return true;
     }
 
@@ -630,6 +635,11 @@ public class GLStateManager {
         return RENDER_BACKEND.isCurrent();
     }
 
+    public static boolean isCurrent(Drawable drawable) throws LWJGLException {
+        final Boolean known = RENDER_BACKEND.handleIsCurrent(drawable);
+        return known != null ? known : drawable.isCurrent();
+    }
+
     public static void swapBuffers() throws LWJGLException {
         if (RENDER_BACKEND.handleSwapBuffers()) {
             return;
@@ -647,6 +657,7 @@ public class GLStateManager {
             return;
         }
         if (processMessages) pumpDisplayMessages();
+        RENDER_BACKEND.onDisplayUpdate();
         if (!RENDER_BACKEND.wantsDisplayUpdateGateTiming()) {
             Display.update(false);
             return;
@@ -715,12 +726,24 @@ public class GLStateManager {
         RENDER_BACKEND.setPresentSuppressed(suppressed);
     }
 
+    public static void allowPresentSkip() {
+        RENDER_BACKEND.allowPresentSkip();
+    }
+
     public static boolean hasSwapchainBackpressure() {
         return RENDER_BACKEND.hasSwapchainBackpressure();
     }
 
     public static void pumpDisplayMessages() {
         RENDER_BACKEND.pumpDisplayMessages();
+    }
+
+    public static long extraWindowFlags() {
+        return RENDER_BACKEND.extraWindowFlags();
+    }
+
+    public static WindowOutput openExtraWindow(long sdlWindow) {
+        return RENDER_BACKEND.openExtraWindow(sdlWindow);
     }
 
     public static boolean vendorIsAMD() {

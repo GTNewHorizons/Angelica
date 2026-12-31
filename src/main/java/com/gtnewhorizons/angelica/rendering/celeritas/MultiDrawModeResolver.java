@@ -45,13 +45,13 @@ public final class MultiDrawModeResolver {
             if (GLStateManager.capabilities == null) {
                 throw new IllegalStateException("Multi-draw mode AUTO resolved before the GL context was initialized");
             }
-            autoMode = autoMode(indirectSupported(), GLStateManager.vendorIsAMD(), GLSMQueries.glGetString(GL11.GL_VERSION));
+            autoMode = autoMode(indirectSupported(), BackendManager.RENDER_BACKEND.prefersIndirectDraws(), GLStateManager.vendorIsAMD(), GLSMQueries.glGetString(GL11.GL_VERSION));
         }
         return autoMode;
     }
 
-    static MultiDrawMode autoMode(boolean indirectSupported, boolean amd, String glVersion) {
-        if (indirectSupported && amd && glVersion != null && MESA_VERSION.matcher(glVersion).find()) {
+    static MultiDrawMode autoMode(boolean indirectSupported, boolean backendPrefersIndirect, boolean amd, String glVersion) {
+        if (indirectSupported && (backendPrefersIndirect || amd && glVersion != null && MESA_VERSION.matcher(glVersion).find())) {
             return MultiDrawMode.INDIRECT;
         }
         return MultiDrawMode.DIRECT;

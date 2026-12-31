@@ -20,10 +20,10 @@ import org.lwjglx.Lwjgl3ifyEventLoop;
 import com.gtnewhorizons.angelica.glsm.backend.VSyncMode;
 import com.gtnewhorizons.angelica.glsm.backend.RenderBackend;
 import com.gtnewhorizons.angelica.glsm.backend.ScreenCapture;
+import com.gtnewhorizons.angelica.glsm.backend.WindowOutput;
 import com.gtnewhorizons.angelica.glsm.backend.convert.PrimitiveSupport;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMConfig;
 import com.gtnewhorizons.angelica.glsm.shader.GlslVulkanPreprocess;
-import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.glsm.texture.TextureInfo;
 import com.gtnewhorizons.angelica.glsm.texture.TextureInfoCache;
 import com.gtnewhorizons.angelica.glsm.texture.TextureStaging;
@@ -36,6 +36,7 @@ import com.gtnewhorizons.angelica.sdlgpu.frame.FenceTracker;
 import com.gtnewhorizons.angelica.sdlgpu.frame.FrameManager;
 import com.gtnewhorizons.angelica.sdlgpu.frame.FrameManager.FrameState;
 import com.gtnewhorizons.angelica.sdlgpu.frame.Presenter;
+import com.gtnewhorizons.angelica.sdlgpu.frame.SdlGpuWindowOutput;
 import com.gtnewhorizons.retrofuturabootstrap.MainStartOnFirstThread;
 import com.gtnewhorizons.angelica.sdlgpu.pipeline.AttachmentClear;
 import com.gtnewhorizons.angelica.sdlgpu.pipeline.DepthMipChain;
@@ -123,17 +124,20 @@ import java.util.function.BiConsumer;
 import org.lwjgl.util.spvc.Spvc;
 import org.taumc.glsl.grammar.GLSLParser;
 import org.lwjgl.sdl.SDLGPU;
+import org.lwjgl.sdl.SDLVideo;
 import org.lwjgl.sdl.SDL_GPUBlitInfo;
 import org.lwjgl.sdl.SDL_GPUBufferLocation;
 import org.lwjgl.sdl.SDL_GPUTextureLocation;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.system.Platform;
 import org.lwjgl.system.Pointer;
 import org.lwjglx.opengl.Display;
 
 import me.eigenraven.lwjgl3ify.api.DisplayEvents;
 import com.gtnewhorizons.angelica.gpu.compat.Lwjgl3GLCapabilitiesShim;
 import com.gtnewhorizons.angelica.spirv.util.GlReturns;
+import com.gtnewhorizons.angelica.spirv.link.GlslTypes;
 import com.gtnewhorizons.angelica.spirv.link.UniformMemberInfo;
 import com.gtnewhorizons.angelica.spirv.link.UniformNames;
 import com.gtnewhorizons.angelica.spirv.object.ShaderObject;
@@ -370,9 +374,10 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
             LOG.warn("Swapchain texture format: 0x{} (12=B8G8R8A8_UNORM, 53=B8G8R8A8_SRGB, 4=R8G8B8A8_UNORM)", Integer.toHexString(cachedSwapchainFormatArray[0]));
         }
         pipelineStore.setBufferHandleResolver(resourceManager::getBufferHandle);
-        pipelineStore.setVertexVariantResolver(shaderManager::getOrBuildVertexVariant);
+        pipelineStore.setVertexVariantResolver(shaderManager::vertexVariant);
         resourceManager.setBufferLivenessListener(this::markAllPipelineInputDirty);
         shaderManager.setUniformReleaseListener(this::releaseUniformStagingAllThreads);
+        shaderManager.setShaderReleaseListener(pipelineStore::releaseProgram);
         fenceTracker.setUnresolvedFenceFlush(this::midFrameFenceFlush);
         frameManager.setMainThread(GLStateManager.getMainThread());
         if (!SystemProperties.DISABLE_SDL_PRESENTER_THREAD) {
@@ -472,6 +477,16 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
         if (presenter != null) presenter.drain();
     }
 
+    private final List<SdlGpuWindowOutput> windowOutputs = new ArrayList<>();
+
+    @Override public long extraWindowFlags() {
+        return Platform.get() == Platform.MACOSX ? SDLVideo.SDL_WINDOW_METAL : 0L;
+    }
+
+    @Override public WindowOutput openExtraWindow(long sdlWindow) {
+        return new SdlGpuWindowOutput(device, frameManager, resourceManager, windowOutputs, sdlWindow);
+    }
+
     private static final class Pump {
         static final MainThreadPump INSTANCE = new MainThreadPump(MainStartOnFirstThread.instance(), MainThreadExec::isMainThread, Lwjgl3ifyEventLoop::pumpEvents, MainThreadPump::pollInput);
     }
@@ -499,6 +514,7 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
             transferThread = null;
             resourceManager.setTransferThread(null);
         }
+        pipelineStore.stopBackground();
         Submits.waitIdle(dev);
         frameManager.releasePresentFences();
         frameManager.endFrame();
@@ -783,6 +799,7 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
         final long frameSync = f.frameActive ? fenceTracker.fenceSync() : 0L;
         frameManager.endFrame();
         frameManager.presentFinalTarget();
+        for (int i = 0; i < windowOutputs.size(); i++) windowOutputs.get(i).frameSubmitted();
         fenceTracker.resolvePendingFences();
         device.fenceReleaser().drain();
         if (frameSync != 0L) {
@@ -1346,6 +1363,12 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
         if (device.getDevice() != 0) {
             Submits.waitIdle(device.getDevice());
         }
+    }
+
+    @Override public void prepareDraw(int mode) {
+        final ContextState st = s();
+        drawDispatch.setPrimitiveTypeForDraw(st, FormatMap.mapPrimitiveType(mode));
+        st.pipeline.prepare(pipelineStore, st, st.boundFboId != 0);
     }
 
     @Override protected void issueDrawArrays(int mode, int first, int count) {
@@ -2619,16 +2642,12 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
             return;
         }
         shaderManager.ensureSdlShaders(prog);
-        cs.pipeline.vertexShader = prog.sdl(ShaderType.VERTEX).sdlShader;
-        cs.pipeline.fragmentShader = prog.sdl(ShaderType.FRAGMENT).sdlShader;
-        cs.pipeline.programId = program;
-        cs.pipeline.maxFragOutputLocation = prog.maxFragOutputLocation;
-        cs.pipeline.setVertexInputs(prog.vertexInputMask, prog.vertexInputVecSize, prog.vertexInputBaseType, prog.vertexInputName, prog.vertexInputSetId);
+        cs.pipeline.useProgram(prog, program);
         cs.pipeline.markInputDirty();
-        cs.pipeline.markShaderDirty();
         cs.appliedLogicOpKey = 0;
         cs.activeLogicOpVariant = null;
     }
+
     @Override public void useProgram(int program) {
         final ContextState cs = s();
         final ContextState st = cs;
@@ -2642,10 +2661,7 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
         st.activeLogicOpVariant = null;
         if (program == 0) {
             st.boundProgramObj = null;
-            cs.pipeline.vertexShader = 0;
-            cs.pipeline.fragmentShader = 0;
-            cs.pipeline.programId = 0;
-            cs.pipeline.markShaderDirty();
+            cs.pipeline.invalidateShaderHandles();
             return;
         }
         final ShaderManager.ProgramObject prog = shaderManager.getProgram(program);
@@ -2654,20 +2670,12 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
             if (missingProgramWarned.add(program)) {
                 LOG.warn("useProgram({}): program object missing from shaderManager (was it deleted?); zeroing pipeline shaders, draws will silently skip", program);
             }
-            cs.pipeline.vertexShader = 0;
-            cs.pipeline.fragmentShader = 0;
-            cs.pipeline.programId = 0;
-            cs.pipeline.markShaderDirty();
+            cs.pipeline.invalidateShaderHandles();
             return;
         }
         st.boundProgramObj = prog;
         shaderManager.ensureSdlShaders(prog);
-        cs.pipeline.vertexShader = prog.sdl(ShaderType.VERTEX).sdlShader;
-        cs.pipeline.fragmentShader = prog.sdl(ShaderType.FRAGMENT).sdlShader;
-        cs.pipeline.programId = program;
-        cs.pipeline.maxFragOutputLocation = prog.maxFragOutputLocation;
-        cs.pipeline.setVertexInputs(prog.vertexInputMask, prog.vertexInputVecSize, prog.vertexInputBaseType, prog.vertexInputName, prog.vertexInputSetId);
-        cs.pipeline.markShaderDirty();
+        cs.pipeline.useProgram(prog, program);
     }
 
     @Override public boolean supportsDebugOutput() { return debugLabels.isEnabled(); }
@@ -2786,16 +2794,13 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
             } else {
                 UniformMemberInfo umi = prog.anyBlockMemberInfo(loc);
                 if (umi == null) umi = prog.locationToMemberInfo.get(loc);
+                glType = GlslTypes.UNKNOWN;
                 if (umi != null) {
-                    glType = FormatMap.mapMemberInfoToGlType(umi);
+                    glType = GlslTypes.of(umi.baseType(), umi.vectorSize(), umi.columns(), prog.boolUniforms.contains(UniformNames.withoutIndices(name)));
                     arrayLen = Math.max(1, umi.arrayLen());
                     array = umi.arrayStride() > 0;
-                } else {
-                    glType = GL20.GL_FLOAT_VEC4;
                 }
-                if (prog.boolUniforms.contains(UniformNames.withoutIndices(name))) {
-                    glType = FormatMap.remapUnsignedIntToBool(glType);
-                }
+                if (glType == GlslTypes.UNKNOWN) glType = GL20.GL_FLOAT_VEC4;
             }
             result.add(new UniformEntry(array ? name + "[0]" : name, glType, arrayLen));
         }
@@ -3135,14 +3140,7 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
     }
 
     @Override public int genBuffers() { return resourceManager.genBuffer(); }
-    @Override public void deleteBuffers(int buffer) { deleteBuffer(buffer); }
-    @Override public void deleteBuffers(IntBuffer buffers) {
-        for (int i = 0; i < buffers.remaining(); i++) {
-            deleteBuffer(buffers.get(buffers.position() + i));
-        }
-    }
-
-    private void deleteBuffer(int buffer) {
+    @Override public void deleteBuffers(int buffer) {
         if (buffer != 0) {
             freePlainMappingFor(buffer, false);
             unbindDeletedBuffer(s(), buffer);
@@ -3461,43 +3459,6 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
         } else if (previous != null) {
             MemoryUtil.memFree(previous);
         }
-    }
-
-
-    private static final int STACK_PRIM_BYTES_MAX = 64 * 1024;
-
-    @Override public void bufferData(int target, int[] data, int usage) {
-        final int bytes = data.length * 4;
-        if (bytes <= STACK_PRIM_BYTES_MAX) {
-            try (var stack = MemoryStack.stackPush()) {
-                final ByteBuffer buf = stack.malloc(bytes);
-                buf.asIntBuffer().put(data);
-                buf.position(0).limit(bytes);
-                bufferData(target, buf, usage);
-            }
-            return;
-        }
-        final ByteBuffer buf = MemoryUtil.memAlloc(bytes);
-        buf.asIntBuffer().put(data);
-        bufferData(target, buf, usage);
-        MemoryUtil.memFree(buf);
-    }
-
-    @Override public void bufferData(int target, float[] data, int usage) {
-        final int bytes = data.length * 4;
-        if (bytes <= STACK_PRIM_BYTES_MAX) {
-            try (var stack = MemoryStack.stackPush()) {
-                final ByteBuffer buf = stack.malloc(bytes);
-                buf.asFloatBuffer().put(data);
-                buf.position(0).limit(bytes);
-                bufferData(target, buf, usage);
-            }
-            return;
-        }
-        final ByteBuffer buf = MemoryUtil.memAlloc(bytes);
-        buf.asFloatBuffer().put(data);
-        bufferData(target, buf, usage);
-        MemoryUtil.memFree(buf);
     }
 
     @Override public void bufferSubData(int target, long offset, ByteBuffer data) {

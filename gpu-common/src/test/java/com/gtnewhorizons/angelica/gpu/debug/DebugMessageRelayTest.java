@@ -15,6 +15,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DebugMessageRelayTest {
 
+    private static final int APPLICATION = KHRDebug.GL_DEBUG_SOURCE_APPLICATION;
+    private static final int MARKER = KHRDebug.GL_DEBUG_TYPE_MARKER;
+    private static final int HIGH = KHRDebug.GL_DEBUG_SEVERITY_HIGH;
+
     @AfterEach
     void reset() {
         DebugMessageRelay.setListener(null, 0L);
@@ -69,6 +73,18 @@ class DebugMessageRelayTest {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             assertTrue(DebugMessageRelay.drain(8, null, null, null, null, null, stack.malloc(512)) > 0);
         }
+    }
+
+    @Test
+    void sourceAndIdReachTheLog() {
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            DebugMessageRelay.deliver(APPLICATION, MARKER, 77, HIGH, MemoryUtil.memAddress(stack.UTF8("m")));
+        }
+        final IntBuffer sources = IntBuffer.allocate(1);
+        final IntBuffer ids = IntBuffer.allocate(1);
+        assertEquals(1, DebugMessageRelay.drain(1, sources, null, ids, null, null, null));
+        assertEquals(APPLICATION, sources.get(0));
+        assertEquals(77, ids.get(0));
     }
 
     @Test

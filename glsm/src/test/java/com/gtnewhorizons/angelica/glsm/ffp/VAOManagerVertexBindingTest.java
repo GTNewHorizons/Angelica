@@ -54,6 +54,23 @@ public class VAOManagerVertexBindingTest extends VAOManagerFixture {
     }
 
     @Test
+    void theAttribVersionStandsWhileOtherArraysAndElementBuffersAreBound() {
+        vaos.setAttribute(ATTRIB, 4, GL11.GL_FLOAT, false, 16, 0L, POINTER_VBO);
+        final int first = vaos.attribVersion();
+        vaos.setAttribute(ATTRIB, 4, GL11.GL_FLOAT, false, 16, 0L, POINTER_VBO);
+        vaos.onBindEBO(BINDING_VBO);
+        assertEquals(first, vaos.attribVersion());
+        vaos.onBindVertexArrayPre(8);
+        assertEquals(first, vaos.vaoMap.get(DEFAULT_VAO).attribVersion);
+        vaos.setAttribute(ATTRIB, 4, GL11.GL_FLOAT, false, 16, 8L, POINTER_VBO);
+        assertTrue(vaos.attribVersion() != first);
+        vaos.onBindVertexArrayPre(DEFAULT_VAO);
+        assertEquals(first, vaos.attribVersion());
+        vaos.enableAttribute(ATTRIB);
+        assertTrue(vaos.attribVersion() != first);
+    }
+
+    @Test
     void separateFormatSettersBumpOnlyOnChange() {
         int before = vertexInputGeneration();
         vaos.bindVertexBuffer(BINDING, BINDING_VBO, 32L, 24);

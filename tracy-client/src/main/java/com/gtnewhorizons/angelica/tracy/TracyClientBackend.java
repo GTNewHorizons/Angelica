@@ -334,6 +334,7 @@ public final class TracyClientBackend implements TracyBackend {
     private static final int GPU_QUERY_COUNT = 16 * 1024;
     private static final byte GPU_CONTEXT_ID = 0;
     private static final byte GPU_CONTEXT_TYPE_OPENGL = 1;
+    private static final byte GPU_CONTEXT_TYPE_VULKAN = 2;
 
     private RenderBackend renderBackend;
     private int[] gpuQueries;
@@ -342,6 +343,7 @@ public final class TracyClientBackend implements TracyBackend {
     private int gpuPendingEnds;
     private boolean gpuInitAttempted;
     private boolean gpuReady;
+    private boolean gpuVulkan;
     private int gpuCollectsSinceSync;
     private FFICIF gpuZoneBeginCif;
     private FFICIF gpuZoneEndCif;
@@ -357,16 +359,20 @@ public final class TracyClientBackend implements TracyBackend {
         try {
             final RenderBackend rb = BackendManager.RENDER_BACKEND;
             if (!rb.supportsGpuProfiling()) {
-                LOGGER.info("Tracy: GPU zones unavailable (render backend has no timer queries)");
+                LOGGER.info("Tracy: GPU zones unavailable (render backend has no timer queries, or keeps them off)");
                 return false;
             }
             prepGpuCifs();
             renderBackend = rb;
             gpuQueries = new int[GPU_QUERY_COUNT];
-            emitGpuNewContext(rb.getGpuTimestamp());
-            emitGpuContextName("OpenGL");
+            final String api = rb.gpuProfilingApi();
+            final byte type = gpuContextType(api);
+            gpuVulkan = type == GPU_CONTEXT_TYPE_VULKAN;
+            emitGpuNewContext(rb.getGpuTimestamp(), type);
+            emitGpuContextName(api);
             gpuReady = true;
             LOGGER.info("Tracy: GPU zones enabled");
+            if (gpuVulkan) LOGGER.info("Tracy: Vulkan's GPU timeline is placed once per capture and can drift against the CPU's; lengths of GPU zones stay right");
         } catch (Throwable t) {
             LOGGER.warn("Tracy: GPU init failed: {}", t.toString());
         }
@@ -383,14 +389,18 @@ public final class TracyClientBackend implements TracyBackend {
         gpuContextNameCif = prepStructCif(LibFFI.ffi_type_uint8, LibFFI.ffi_type_pointer, LibFFI.ffi_type_uint16);
     }
 
-    void emitGpuNewContext(long gpuTime) {
+    static byte gpuContextType(String api) {
+        return api.startsWith("Vulkan") ? GPU_CONTEXT_TYPE_VULKAN : GPU_CONTEXT_TYPE_OPENGL;
+    }
+
+    void emitGpuNewContext(long gpuTime, byte type) {
         try (MemoryStack stack = stackPush()) {
             final ByteBuffer data = stack.calloc(16);
             data.putLong(0, gpuTime);
             data.putFloat(8, 1.0f);
             data.put(12, GPU_CONTEXT_ID);
             data.put(13, (byte) 0);
-            data.put(14, GPU_CONTEXT_TYPE_OPENGL);
+            data.put(14, type);
             LibFFI.ffi_call(gpuNewContextCif, sym.gpuNewContext, null, stack.pointers(memAddress(data)));
         }
     }
@@ -494,12 +504,15 @@ public final class TracyClientBackend implements TracyBackend {
         if (!isConnected()) {
             gpuHead = 0;
             gpuTail = 0;
+            gpuCollectsSinceSync = 0;
             return;
         }
-        if (++gpuCollectsSinceSync >= 100) {
+        // Vulkan: reading the GPU clock waits for the GPU, so do it once per capture.
+        if (gpuCollectsSinceSync == 0 || !gpuVulkan && gpuCollectsSinceSync >= 100) {
             gpuCollectsSinceSync = 0;
             emitGpuTimeSync(renderBackend.getGpuTimestamp());
         }
+        gpuCollectsSinceSync++;
         while (gpuTail != gpuHead) {
             final int query = gpuQueries[gpuTail];
             if (!renderBackend.isQueryResultAvailable(query)) return;

@@ -57,6 +57,19 @@ public final class ThreadRegistry<T extends ThreadRegistry.Owned> {
         }
     }
 
+    public boolean remove(T entry) {
+        synchronized (lock) {
+            final T[] prev = entries;
+            int idx = 0;
+            while (idx < prev.length && prev[idx] != entry) idx++;
+            if (idx == prev.length) return false;
+            final T[] next = Arrays.copyOf(prev, prev.length - 1);
+            System.arraycopy(prev, idx + 1, next, idx, prev.length - idx - 1);
+            entries = next;
+            return true;
+        }
+    }
+
     public T[] snapshot() {
         return entries;
     }
@@ -77,21 +90,6 @@ public final class ThreadRegistry<T extends ThreadRegistry.Owned> {
         final T[] prev = entries;
         final T[] next = Arrays.copyOf(prev, prev.length + 1);
         next[prev.length] = entry;
-        entries = next;
-    }
-
-    private void remove(T entry) {
-        final T[] prev = entries;
-        int idx = -1;
-        for (int i = 0; i < prev.length; i++) {
-            if (prev[i] == entry) {
-                idx = i;
-                break;
-            }
-        }
-        if (idx < 0) return;
-        final T[] next = Arrays.copyOf(prev, prev.length - 1);
-        System.arraycopy(prev, idx + 1, next, idx, prev.length - idx - 1);
         entries = next;
     }
 }

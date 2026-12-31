@@ -2,6 +2,7 @@ package com.gtnewhorizons.angelica.sdlgpu.shader;
 
 import com.gtnewhorizons.angelica.config.SystemProperties;
 import com.gtnewhorizons.angelica.glsm.hooks.PerFrameUniformBlock;
+import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
 import com.gtnewhorizons.angelica.glsm.shader.GlslVulkanPreprocess;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderCacheIO;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderDiskCache;
@@ -71,7 +72,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 
 import static org.lwjgl.sdl.SDLGPU.*;
 import static org.lwjgl.system.MemoryStack.*;
@@ -90,14 +93,18 @@ import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 public final class ShaderManager {
 
     private static final Logger LOG = LogManager.getLogger("Angelica-SDLGPU");
+    private static final Tracy.ZoneId Z_SDL_VERTEX_VARIANT = Tracy.zoneId("sdlVertexVariant", Tracy.COLOR_CLIENT);
+    private static final AtomicLong SERIALS = new AtomicLong();
 
     private final Device device;
     private final SdlStageStore stageStore;
     private final StageCompiler<GraphicsBindingMap> compiler;
     private final ShaderObjects<GraphicsBindingMap, ProgramObject> objects;
     private Consumer<ProgramObject> uniformReleaseListener;
+    private Consumer<ProgramObject> shaderReleaseListener;
 
     public void setUniformReleaseListener(Consumer<ProgramObject> listener) { this.uniformReleaseListener = listener; }
+    public void setShaderReleaseListener(Consumer<ProgramObject> listener) { this.shaderReleaseListener = listener; }
 
     private record VertexInputSetKey(int mask, int[] vecSize, int[] baseType) {
         @Override public boolean equals(Object o) {
@@ -126,7 +133,7 @@ public final class ShaderManager {
     private static final TransformOptions TRANSFORM_OPTIONS = new TransformOptions(true, true, true, true,
         ContextState.MAX_SAMPLERS, ContextState.MAX_IMAGE_UNITS, true, SpirvCompiler.Options.vulkanForced460Core(),
         ShaderType.VERTEX, EnumSet.of(ShaderType.VERTEX, ShaderType.FRAGMENT), EnumSet.copyOf(Arrays.asList(GRAPHICS_STAGES)),
-        EnumSet.of(ShaderType.VERTEX, ShaderType.FRAGMENT, ShaderType.COMPUTE));
+        EnumSet.of(ShaderType.VERTEX, ShaderType.FRAGMENT, ShaderType.COMPUTE), true, false);
 
     private static final int DEFAULT_UBO_BINDING = 0;
 
@@ -214,23 +221,12 @@ public final class ShaderManager {
         return new PrewarmCache.Stage<>(shader.compiled ? ShaderCacheIO.toHeap(shader.spirv) : null, shader.reflection, shader.bindingMap, shader.compiledBoolUniforms, shader.compiledUniformDefaults, shader.compiledSource);
     }
 
-    private PrewarmCache.Stage<GraphicsBindingMap> @Nullable [] linkInputsOrFailLink(ProgramObject prog) {
-        // Keep linkInput inside this monitor: a concurrent detach-and-delete frees the stage's native SPIR-V.
-        synchronized (objects) {
-            final ShaderObject<GraphicsBindingMap>[] attached = objects.stagesOrFailLink(prog);
-            if (attached == null) return null;
-            @SuppressWarnings("unchecked")
-            final PrewarmCache.Stage<GraphicsBindingMap>[] inputs = (PrewarmCache.Stage<GraphicsBindingMap>[]) new PrewarmCache.Stage<?>[attached.length];
-            for (int i = 0; i < attached.length; i++) if (attached[i] != null) inputs[i] = linkInput(attached[i]);
-            return inputs;
-        }
-    }
-
     public void linkProgram(int program) {
         final ProgramObject prog = objects.program(program);
         if (prog == null) return;
         prog.uniformEntries = null;
-        final PrewarmCache.Stage<GraphicsBindingMap>[] inputs = linkInputsOrFailLink(prog);
+        @SuppressWarnings("unchecked")
+        final PrewarmCache.Stage<GraphicsBindingMap>[] inputs = objects.copyStagesOrFailLink(prog, PrewarmCache.Stage[]::new, ShaderManager::linkInput);
         if (inputs == null) return;
 
         final PrewarmCache.Stage<GraphicsBindingMap> vs = inputs[ShaderType.VERTEX.ordinal()];
@@ -270,6 +266,7 @@ public final class ShaderManager {
 
         releaseProgramGpuResources(prog);
 
+        prog.serial = SERIALS.incrementAndGet();
         prog.allSamplerNames.clear();
         prog.allImageNames.clear();
         prog.hasReadMovedSamplers = false;
@@ -599,20 +596,16 @@ public final class ShaderManager {
             program, map.samplerNames()[sampler], reason);
     }
 
-    public VertexVariant getOrBuildVertexVariant(int program, long key, List<UscaledRetype.Attrib> attribs) {
+    public @Nullable VertexVariant vertexVariant(int program, long key, List<UscaledRetype.Attrib> attribs) {
         final ProgramObject prog = objects.program(program);
         if (prog == null || !prog.linked || prog.sdl(ShaderType.VERTEX).source.isEmpty()) return null;
-        final VertexVariant hit = prog.vertexVariants.get(key);
-        if (hit != null) return hit;
-        if (prog.vertexVariantFailed.contains(key)) return null;
-
-        final VertexVariant built = buildVertexVariant(program, prog, attribs);
-        if (built == null) {
-            prog.vertexVariantFailed.add(key);
-            return null;
+        VertexVariant variant = prog.vertexVariants.get(key);
+        if (variant == null) {
+            final Object2IntOpenHashMap<String> bindings = new Object2IntOpenHashMap<>(prog.attribLocationBindings);
+            variant = new VertexVariant(() -> buildVertexVariant(program, prog, attribs, bindings));
+            prog.vertexVariants.put(key, variant);
         }
-        prog.vertexVariants.put(key, built);
-        return built;
+        return variant;
     }
 
     private static ShaderDiskCache.Key variantKey(String vertexSource, List<UscaledRetype.Attrib> attribs, boolean positionChain) {
@@ -624,40 +617,39 @@ public final class ShaderManager {
         return key;
     }
 
-    private VertexVariant buildVertexVariant(int program, ProgramObject prog, List<UscaledRetype.Attrib> attribs) {
+    private long buildVertexVariant(int program, ProgramObject prog, List<UscaledRetype.Attrib> attribs, Object2IntOpenHashMap<String> bindings) {
         final boolean positionChain = stageStore.positionChain(GL20.GL_VERTEX_SHADER);
         final ShaderDiskCache.Key diskKey = ShaderDiskCache.isEnabled() ? variantKey(prog.sdl(ShaderType.VERTEX).source, attribs, positionChain) : null;
         final PrewarmCache.Stage<GraphicsBindingMap> cached = diskKey != null ? stageStore.loadVariant(diskKey) : null;
         final PrewarmCache.Stage<GraphicsBindingMap> stage = cached != null ? cached : compileVertexVariant(program, prog.sdl(ShaderType.VERTEX).source, attribs, diskKey, positionChain);
-        if (stage == null) return null;
+        if (stage == null) return 0L;
 
         final StageReflection refl = stage.reflection();
         if (!sameVaryingLayout(prog.vertex.reflection.outputs(), refl.outputs())) {
             LOG.error("Vertex attribute conversion: program {} variant changed VS output locations; the fragment stage is patched against the base layout. Falling back to normalized coercion.", program);
-            return null;
+            return 0L;
         }
-        final VertexVariant v = new VertexVariant();
-        v.spirv = ShaderCacheIO.toNative(stage.spirv());
-
-        final Object2IntOpenHashMap<String> bindings = new Object2IntOpenHashMap<>(prog.attribLocationBindings);
-        bindings.defaultReturnValue(-1);
-        for (UscaledRetype.Attrib a : attribs) bindings.put(a.name() + UscaledRetype.SUFFIX, a.location());
-        v.inputMask = SpirvPatcher.patchAttribLocations(v.spirv, refl, bindings, v.inputVecSize, v.inputBaseType, null, null);
-        if (v.inputMask != prog.vertexInputMask) {
-            memFree(v.spirv);
-            LOG.error("Vertex attribute conversion: program {} variant resolved inputs to 0x{} but the program binds 0x{}; a renamed input landed on the wrong location. Falling back to normalized coercion.",
-                program, Integer.toHexString(v.inputMask), Integer.toHexString(prog.vertexInputMask));
-            return null;
+        final ByteBuffer spirv = ShaderCacheIO.toNative(stage.spirv());
+        try {
+            bindings.defaultReturnValue(-1);
+            for (UscaledRetype.Attrib a : attribs) bindings.put(a.name() + UscaledRetype.SUFFIX, a.location());
+            final int inputMask = SpirvPatcher.patchAttribLocations(spirv, refl, bindings, new int[ContextState.MAX_VERTEX_ATTRIBS], new int[ContextState.MAX_VERTEX_ATTRIBS], null, null);
+            if (inputMask != prog.vertexInputMask) {
+                LOG.error("Vertex attribute conversion: program {} variant resolved inputs to 0x{} but the program binds 0x{}; a renamed input landed on the wrong location. Falling back to normalized coercion.",
+                    program, Integer.toHexString(inputMask), Integer.toHexString(prog.vertexInputMask));
+                return 0L;
+            }
+            final long shader = createSDLShader(spirv, SDL_GPU_SHADERSTAGE_VERTEX, prog.vertex.resources.numSamplers(), prog.vertex.resources.numUBOs(), prog.vertex.resources.numStorageBuffers(), prog.vertex.resources.numStorageTextures());
+            if (shader == 0) {
+                LOG.error("Vertex attribute conversion: program {} variant shader creation failed: {}", program, SDLError.SDL_GetError());
+                return 0L;
+            }
+            LOG.info("Vertex attribute conversion: program {} converted {}", program, attribs);
+            if (SystemProperties.dumpShaders()) dumpPatched("variant_" + program + ".vsh", stage.source(), "vertex attribute conversion variant", program);
+            return shader;
+        } finally {
+            memFree(spirv);
         }
-        v.sdlShader = createSDLShader(v.spirv, SDL_GPU_SHADERSTAGE_VERTEX, prog.vertex.resources.numSamplers(), prog.vertex.resources.numUBOs(), prog.vertex.resources.numStorageBuffers(), prog.vertex.resources.numStorageTextures());
-        if (v.sdlShader == 0) {
-            memFree(v.spirv);
-            LOG.error("Vertex attribute conversion: program {} variant shader creation failed: {}", program, SDLError.SDL_GetError());
-            return null;
-        }
-        LOG.info("Vertex attribute conversion: program {} converted {}", program, attribs);
-        if (SystemProperties.dumpShaders()) dumpPatched("variant_" + program + ".vsh", stage.source(), "vertex attribute conversion variant", program);
-        return v;
     }
 
     private PrewarmCache.Stage<GraphicsBindingMap> compileVertexVariant(int program, String vertexSource, List<UscaledRetype.Attrib> attribs, ShaderDiskCache.Key diskKey, boolean positionChain) {
@@ -799,13 +791,12 @@ public final class ShaderManager {
     }
 
     private void releaseProgramGpuResources(ProgramObject prog) {
+        if (shaderReleaseListener != null && prog.hasSdlShaders()) shaderReleaseListener.accept(prog);
         final long dev = device.getDevice();
         for (VertexVariant v : prog.vertexVariants.values()) {
             if (v.sdlShader != 0) SDL_ReleaseGPUShader(dev, v.sdlShader);
-            if (v.spirv != null) memFree(v.spirv);
         }
         prog.vertexVariants.clear();
-        prog.vertexVariantFailed.clear();
         for (LogicOpVariant v : prog.logicOpVariants.values()) {
             if (v.sdlShader != 0) SDL_ReleaseGPUShader(dev, v.sdlShader);
         }
@@ -1218,11 +1209,25 @@ public final class ShaderManager {
     }
 
     public static final class VertexVariant {
-        public ByteBuffer spirv;
-        public long sdlShader;
-        public int inputMask;
-        public final int[] inputVecSize = new int[ContextState.MAX_VERTEX_ATTRIBS];
-        public final int[] inputBaseType = new int[ContextState.MAX_VERTEX_ATTRIBS];
+        private @Nullable LongSupplier build;
+        private long sdlShader;
+
+        public VertexVariant(LongSupplier build) {
+            this.build = build;
+        }
+
+        public synchronized long sdlShader() {
+            if (build == null) return sdlShader;
+            final LongSupplier once = build;
+            build = null;
+            Tracy.beginCpuZone(Z_SDL_VERTEX_VARIANT);
+            try {
+                sdlShader = once.getAsLong();
+            } finally {
+                Tracy.endZone();
+            }
+            return sdlShader;
+        }
     }
 
     public static final class ComputeAliasVariant {
@@ -1262,13 +1267,13 @@ public final class ShaderManager {
         public int externalUboBinding = -1;
         public int maxFragOutputLocation = -1;
         public final Long2ObjectOpenHashMap<VertexVariant> vertexVariants = new Long2ObjectOpenHashMap<>();
-        public final LongOpenHashSet vertexVariantFailed = new LongOpenHashSet();
         public final Long2ObjectOpenHashMap<LogicOpVariant> logicOpVariants = new Long2ObjectOpenHashMap<>();
         public final Object2IntOpenHashMap<String> samplerTextureUnits = newLocMap();
 
         public boolean samplerUnitsDirty = true;
         public int samplerUnitsGeneration;
         public int vertexInputSetId;
+        public long serial;
         public long sdlComputePipeline;
         public VertexWriteReplayer.Replay vertexWriteReplay;
         public long lastComputeCb;
@@ -1282,6 +1287,14 @@ public final class ShaderManager {
 
         public SdlStage sdl(ShaderType type) {
             return sdlStages[type.ordinal()];
+        }
+
+        boolean hasSdlShaders() {
+            return sdl(ShaderType.VERTEX).sdlShader != 0 || sdl(ShaderType.FRAGMENT).sdlShader != 0;
+        }
+
+        public boolean writesStorage() {
+            return vertex.reflection.numReadwriteStorageBuffers() > 0 || fragment.reflection.numReadwriteStorageBuffers() > 0;
         }
 
         public void resolveBufferTextureComponentSlots() {

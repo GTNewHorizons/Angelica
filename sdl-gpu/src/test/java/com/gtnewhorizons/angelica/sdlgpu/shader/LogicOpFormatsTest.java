@@ -35,18 +35,18 @@ class LogicOpFormatsTest {
 
     @Test
     void formatClasses() {
-        final int rgba = LogicOpFormats.classOf(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
-        final int bgra = LogicOpFormats.classOf(SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM);
+        final int rgba = PixelOps.logicOpClass(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
+        final int bgra = PixelOps.logicOpClass(SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM);
         assertTrue(rgba > 0);
         assertEquals(rgba, bgra);
         for (int c = 0; c < 4; c++) assertEquals(255.0f, LogicOpKey.channelMax(rgba, c));
-        final int b5g6r5 = LogicOpFormats.classOf(SDL_GPU_TEXTUREFORMAT_B5G6R5_UNORM);
+        final int b5g6r5 = PixelOps.logicOpClass(SDL_GPU_TEXTUREFORMAT_B5G6R5_UNORM);
         assertEquals(31.0f, LogicOpKey.channelMax(b5g6r5, 0));
         assertEquals(63.0f, LogicOpKey.channelMax(b5g6r5, 1));
         assertEquals(0.0f, LogicOpKey.channelMax(b5g6r5, 3));
-        assertEquals(0, LogicOpFormats.classOf(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB));
-        assertEquals(0, LogicOpFormats.classOf(SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT));
-        assertEquals(0, LogicOpFormats.classOf(SDL_GPU_TEXTUREFORMAT_INVALID));
+        assertEquals(0, PixelOps.logicOpClass(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB));
+        assertEquals(0, PixelOps.logicOpClass(SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT));
+        assertEquals(0, PixelOps.logicOpClass(SDL_GPU_TEXTUREFORMAT_INVALID));
         assertEquals(0.0f, LogicOpKey.channelMax(0, 0));
     }
 
@@ -77,7 +77,7 @@ class LogicOpFormatsTest {
 
     @Test
     void signedAndIntegerTargetsHaveNoClass() {
-        for (int format : SIGNED_AND_INTEGER) assertEquals(0, LogicOpFormats.classOf(format), "SDL format " + format);
+        for (int format : SIGNED_AND_INTEGER) assertEquals(0, PixelOps.logicOpClass(format), "SDL format " + format);
     }
 
     @Test
