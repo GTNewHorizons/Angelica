@@ -82,7 +82,13 @@ public final class DebugScreenEntries {
     public static final DebugEntryDef MEMORY = add(text("minecraft:memory", IN_OVERLAY, IN_OVERLAY), KIND_MEMORY, false);
     public static final DebugEntryDef SYSTEM_SPECS = add(text("minecraft:system_specs", IN_OVERLAY, NEVER), KIND_SYSTEM_SPECS, false);
     public static final DebugEntryDef LOOKING_AT_BLOCK = add(text("minecraft:looking_at_block", IN_OVERLAY, NEVER), KIND_LOOKING_AT_BLOCK, true);
-    public static final DebugEntryDef LOOKING_AT_BLOCK_PROPERTIES = add(text("angelica:looking_at_block_properties", IN_OVERLAY, NEVER), KIND_LOOKING_AT_BLOCK_PROPERTIES, true);
+
+    static {
+        if (DebugScreenEntries.class.getResource("/com/gtnewhorizon/gtnhlib/api/blockstate/BlockStates.class") != null) {
+            add(text("angelica:looking_at_block_properties", IN_OVERLAY, NEVER), KIND_LOOKING_AT_BLOCK_PROPERTIES, true);
+        }
+    }
+
     public static final DebugEntryDef FORGE_BRANDINGS = add(text("forge:brandings", IN_OVERLAY, NEVER), KIND_FORGE_BRANDINGS, false);
     public static final DebugEntryDef ANGELICA_RENDERER = add(text("angelica:renderer", IN_OVERLAY, IN_OVERLAY), KIND_ANGELICA_RENDERER, true);
     public static final DebugEntryDef ANGELICA_RENDERER_VERBOSE = add(gate("angelica:renderer_verbose", NEVER, NEVER).supportsAlways(false), 0, false);
