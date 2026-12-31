@@ -21,6 +21,7 @@ final class CloudUniforms {
     final GlUniformInt textureUnit;
     final GlUniformFloat cellHeight;
     final GlUniformFloat4v scroll;
+    Runnable extensionUniforms;
     private final float[] vec4Buf = new float[4];
     private float lastScrollX = Float.NaN, lastScrollZ = Float.NaN;
     private float lastTextureScaleX = Float.NaN, lastTextureScaleZ = Float.NaN;

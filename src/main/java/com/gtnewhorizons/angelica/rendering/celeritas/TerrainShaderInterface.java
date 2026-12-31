@@ -17,6 +17,8 @@ final class TerrainShaderInterface extends DefaultChunkShaderInterface {
         .primitiveType(QuadPrimitiveType.TRIANGULATED)
         .build();
 
+    Runnable extensionUniforms;
+
     TerrainShaderInterface(ShaderBindingContext context, ChunkShaderOptions options, ChunkShaderEnvironment environment) {
         super(context, options, environment);
     }
@@ -24,5 +26,6 @@ final class TerrainShaderInterface extends DefaultChunkShaderInterface {
     @Override
     public void setupState(TerrainRenderPass pass) {
         super.setupState(pass.primitiveType() == FirstVertexQuads.INSTANCE ? TRIANGLES : pass);
+        if (extensionUniforms != null) extensionUniforms.run();
     }
 }

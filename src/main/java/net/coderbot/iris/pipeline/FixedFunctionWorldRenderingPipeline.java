@@ -1,7 +1,10 @@
 package net.coderbot.iris.pipeline;
 
+import com.gtnewhorizons.angelica.api.shaders.WorldTarget;
 import com.gtnewhorizons.angelica.compat.mojang.Camera;
+import com.gtnewhorizons.angelica.glsm.GLSMFramebuffer;
 import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
+import com.gtnewhorizons.angelica.glsm.GLSMRasterizer;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMaps;
 import net.coderbot.iris.block_rendering.BlockRenderingSettings;
@@ -40,8 +43,13 @@ public class FixedFunctionWorldRenderingPipeline implements WorldRenderingPipeli
 		if (mainFb == null || mainFb.framebufferWidth < 16 || mainFb.framebufferHeight < 16) {
 			return;
 		}
-		// Use the default Minecraft framebuffer and ensure that no programs are in use
-        mainFb.bindFramebuffer(true);
+		final WorldTarget target = WorldTarget.current();
+		if (target != null && target.matches(mainFb.framebufferObject, GLSMFramebuffer.getDrawFramebuffer(),
+				mainFb.framebufferWidth, mainFb.framebufferHeight)) {
+			GLSMRasterizer.glViewport(0, 0, mainFb.framebufferWidth, mainFb.framebufferHeight);
+		} else {
+			mainFb.bindFramebuffer(true);
+		}
 		GLSMPrograms.glUseProgram(0);
 	}
 

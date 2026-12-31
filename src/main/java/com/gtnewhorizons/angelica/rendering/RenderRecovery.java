@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.rendering;
 
+import com.gtnewhorizons.angelica.api.shaders.WorldTarget;
 import com.gtnewhorizons.angelica.api.terrain.TerrainRendering;
 import com.gtnewhorizons.angelica.glsm.DisplayListManager;
 import com.gtnewhorizons.angelica.glsm.GLDebug;
@@ -28,6 +29,7 @@ public final class RenderRecovery {
         if (pipelineManager != null) {
             pipelineManager.destroyPipeline();
         }
+        WorldTarget.set(null);
         GbufferPrograms.resetAfterCrash();
         TerrainRendering.resetAfterCrash();
         GLStateManager.reset();
