@@ -34,8 +34,8 @@ import java.util.function.BooleanSupplier;
 public final class SwapchainPresenter {
 
     public interface Host {
-        void recordGate(long durationNanos, long endNanos);
-        void displayChanged();
+        default void recordGate(long durationNanos, long endNanos) {}
+        default void displayChanged() {}
     }
 
     private enum Task { IDLE, QUEUED, RUNNING }
@@ -163,6 +163,19 @@ public final class SwapchainPresenter {
         width = newWidth;
         height = newHeight;
         return prepare();
+    }
+
+    public boolean isBusy() {
+        synchronized (lock) {
+            return busy;
+        }
+    }
+
+    public boolean keepsSwapchain(int newWidth, int newHeight, VSyncMode wanted) {
+        width = newWidth;
+        height = newHeight;
+        if (wanted != mode) setMode(wanted);
+        return needsNothing(rebuildReason());
     }
 
     public boolean usesLayer() {

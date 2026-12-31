@@ -24,6 +24,8 @@ import org.jetbrains.annotations.Nullable;
 import org.lwjgl.vulkan.VkPhysicalDevice;
 
 import java.util.ArrayDeque;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
 public final class VulkanSession {
@@ -64,6 +66,7 @@ public final class VulkanSession {
     final QueryManager queries;
     final Contexts contexts;
     final FrameCalls frames;
+    final List<VulkanWindowOutput> extraWindows = new CopyOnWriteArrayList<>();
     final DebugCalls debug;
     final DebugLines debugLines;
 
@@ -218,7 +221,8 @@ public final class VulkanSession {
     }
 
     private boolean destroyAll() {
-        final boolean closed = frames.shutdown();
+        extraWindows.forEach(VulkanWindowOutput::close);
+        final boolean closed = extraWindows.isEmpty() & frames.shutdown();
         pipelines.stopBackground();
         if (!closed) {
             pipelines.save();

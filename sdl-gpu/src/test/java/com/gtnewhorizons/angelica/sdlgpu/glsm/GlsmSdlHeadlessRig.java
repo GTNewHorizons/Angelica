@@ -69,9 +69,17 @@ public final class GlsmSdlHeadlessRig {
 
     public static void boot() {
         if (booted) return;
+        createDevice();
+        start();
+    }
+
+    public static void createDevice() {
         SdlTestRig.initSdlVideo();
         assertTrue(SDLGPUGate.device().createDevice(), () -> "no SDL GPU device: " + SDLError.SDL_GetError());
         claimHiddenWindow();
+    }
+
+    public static void start() {
         Reflect.setStatic(SDLGPUGate.class, "engaged", true);
 
         final RenderBackend backend = BackendManager.RENDER_BACKEND;

@@ -1,6 +1,7 @@
 package com.gtnewhorizons.angelica.vulkan.gl;
 
 import com.gtnewhorizons.angelica.glsm.GLStateManager;
+import com.gtnewhorizons.angelica.glsm.backend.WindowOutput;
 import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
 import com.gtnewhorizons.angelica.vulkan.pipeline.RenderTargets;
 import com.gtnewhorizons.angelica.vulkan.present.SwapchainPresenter;
@@ -44,6 +45,14 @@ public final class GlRigAccess {
 
     public static SwapchainPresenter presenter(VulkanSession session) {
         return Reflect.get(session.frames, "presenter");
+    }
+
+    public static SwapchainPresenter presenter(WindowOutput output) {
+        return Reflect.get(output, "presenter");
+    }
+
+    public static ImageVersion picture(WindowOutput output) {
+        return Reflect.get(output, "picture");
     }
 
     public static Object imageBeingPresented(VulkanSession session) {

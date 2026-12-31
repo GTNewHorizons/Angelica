@@ -159,6 +159,9 @@ final class FrameCalls implements SwapchainPresenter.Host {
         if (!firstFrameLogged) logFirstFrame();
         if (!present(backend.takePresentSkip())) session.contexts.keepShown();
         session.recorders.rollFrame();
+        for (int i = 0; i < session.extraWindows.size(); i++) {
+            session.extraWindows.get(i).frameSubmitted();
+        }
         session.pipelines.saveLogWhenDue();
     }
 

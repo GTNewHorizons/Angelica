@@ -5,6 +5,7 @@ import com.gtnewhorizons.angelica.config.SystemProperties;
 import com.gtnewhorizons.angelica.glsm.DisplayListManager.RecordMode;
 import com.gtnewhorizons.angelica.glsm.backend.BackendManager;
 import com.gtnewhorizons.angelica.glsm.backend.VSyncMode;
+import com.gtnewhorizons.angelica.glsm.backend.WindowOutput;
 import com.gtnewhorizons.angelica.glsm.ffp.VAOManager;
 import com.gtnewhorizons.angelica.glsm.ffp.VertexKey;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMHooks;
@@ -735,6 +736,14 @@ public class GLStateManager {
 
     public static void pumpDisplayMessages() {
         RENDER_BACKEND.pumpDisplayMessages();
+    }
+
+    public static long extraWindowFlags() {
+        return RENDER_BACKEND.extraWindowFlags();
+    }
+
+    public static WindowOutput openExtraWindow(long sdlWindow) {
+        return RENDER_BACKEND.openExtraWindow(sdlWindow);
     }
 
     public static boolean vendorIsAMD() {

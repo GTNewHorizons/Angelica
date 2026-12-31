@@ -2,6 +2,7 @@ package com.gtnewhorizons.angelica.mixins.early.angelica;
 
 import com.gtnewhorizons.angelica.config.AngelicaConfig;
 import com.gtnewhorizons.angelica.glsm.hooks.FrameHooks;
+import com.gtnewhorizons.angelica.rendering.ExtraWindow;
 import com.gtnewhorizons.angelica.rendering.GlintClock;
 import com.gtnewhorizons.angelica.rendering.culling.GpuCulling;
 import com.gtnewhorizons.angelica.rendering.tesr.EntityShadowReplay;
@@ -47,6 +48,7 @@ public class MixinMinecraft_FrameHook {
     @Inject(method = "shutdownMinecraftApplet", at = @At("HEAD"))
     private void angelica$onShutdown(CallbackInfo ci) {
         GpuCulling.shutdown();
+        ExtraWindow.closeAll();
         FrameHooks.shutdown();
     }
 }

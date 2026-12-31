@@ -20,6 +20,7 @@ import org.lwjglx.Lwjgl3ifyEventLoop;
 import com.gtnewhorizons.angelica.glsm.backend.VSyncMode;
 import com.gtnewhorizons.angelica.glsm.backend.RenderBackend;
 import com.gtnewhorizons.angelica.glsm.backend.ScreenCapture;
+import com.gtnewhorizons.angelica.glsm.backend.WindowOutput;
 import com.gtnewhorizons.angelica.glsm.backend.convert.PrimitiveSupport;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMConfig;
 import com.gtnewhorizons.angelica.glsm.shader.GlslVulkanPreprocess;
@@ -35,6 +36,7 @@ import com.gtnewhorizons.angelica.sdlgpu.frame.FenceTracker;
 import com.gtnewhorizons.angelica.sdlgpu.frame.FrameManager;
 import com.gtnewhorizons.angelica.sdlgpu.frame.FrameManager.FrameState;
 import com.gtnewhorizons.angelica.sdlgpu.frame.Presenter;
+import com.gtnewhorizons.angelica.sdlgpu.frame.SdlGpuWindowOutput;
 import com.gtnewhorizons.retrofuturabootstrap.MainStartOnFirstThread;
 import com.gtnewhorizons.angelica.sdlgpu.pipeline.AttachmentClear;
 import com.gtnewhorizons.angelica.sdlgpu.pipeline.DepthMipChain;
@@ -122,11 +124,13 @@ import java.util.function.BiConsumer;
 import org.lwjgl.util.spvc.Spvc;
 import org.taumc.glsl.grammar.GLSLParser;
 import org.lwjgl.sdl.SDLGPU;
+import org.lwjgl.sdl.SDLVideo;
 import org.lwjgl.sdl.SDL_GPUBlitInfo;
 import org.lwjgl.sdl.SDL_GPUBufferLocation;
 import org.lwjgl.sdl.SDL_GPUTextureLocation;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.system.Platform;
 import org.lwjgl.system.Pointer;
 import org.lwjglx.opengl.Display;
 
@@ -473,6 +477,16 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
         if (presenter != null) presenter.drain();
     }
 
+    private final List<SdlGpuWindowOutput> windowOutputs = new ArrayList<>();
+
+    @Override public long extraWindowFlags() {
+        return Platform.get() == Platform.MACOSX ? SDLVideo.SDL_WINDOW_METAL : 0L;
+    }
+
+    @Override public WindowOutput openExtraWindow(long sdlWindow) {
+        return new SdlGpuWindowOutput(device, frameManager, resourceManager, windowOutputs, sdlWindow);
+    }
+
     private static final class Pump {
         static final MainThreadPump INSTANCE = new MainThreadPump(MainStartOnFirstThread.instance(), MainThreadExec::isMainThread, Lwjgl3ifyEventLoop::pumpEvents, MainThreadPump::pollInput);
     }
@@ -785,6 +799,7 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
         final long frameSync = f.frameActive ? fenceTracker.fenceSync() : 0L;
         frameManager.endFrame();
         frameManager.presentFinalTarget();
+        for (int i = 0; i < windowOutputs.size(); i++) windowOutputs.get(i).frameSubmitted();
         fenceTracker.resolvePendingFences();
         device.fenceReleaser().drain();
         if (frameSync != 0L) {

@@ -9,6 +9,7 @@ import com.gtnewhorizons.angelica.glsm.backend.DebugMessageHandler;
 import com.gtnewhorizons.angelica.glsm.backend.GLDebugMessageListener;
 import com.gtnewhorizons.angelica.glsm.backend.ScreenCapture;
 import com.gtnewhorizons.angelica.glsm.backend.VSyncMode;
+import com.gtnewhorizons.angelica.glsm.backend.WindowOutput;
 import com.gtnewhorizons.angelica.glsm.backend.convert.PrimitiveSupport;
 import com.gtnewhorizons.angelica.gpu.GpuRenderBackend;
 import com.gtnewhorizons.angelica.gpu.compat.Lwjgl3GLCapabilitiesShim;
@@ -24,6 +25,7 @@ import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL32;
+import org.lwjgl.sdl.SDLVideo;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.VK12;
 import org.taumc.glsl.grammar.GLSLParser;
@@ -453,6 +455,16 @@ public final class VulkanRenderBackend extends GpuRenderBackend {
     @Override
     protected long queryRefreshPeriodNanos() {
         return session.frames.refreshPeriodNanos();
+    }
+
+    @Override
+    public long extraWindowFlags() {
+        return SDLVideo.SDL_WINDOW_VULKAN;
+    }
+
+    @Override
+    public WindowOutput openExtraWindow(long sdlWindow) {
+        return new VulkanWindowOutput(session, sdlWindow);
     }
 
     @Override

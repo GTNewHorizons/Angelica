@@ -33,12 +33,17 @@ public abstract class RenderBackend {
 
     public static final int MAX_FRAMES_IN_FLIGHT = 3;
     private static final long DEFAULT_VIDEO_MEMORY_BYTES = 4294967296L;
+    public static final long NO_EXTRA_WINDOWS = -1L;
 
     public long availableVideoMemoryBytes() {
         return DEFAULT_VIDEO_MEMORY_BYTES;
     }
 
     public void onPostWindowCreate(long window) {}
+
+    public long extraWindowFlags() { return NO_EXTRA_WINDOWS; }
+
+    public WindowOutput openExtraWindow(long sdlWindow) { throw new IllegalStateException(getName() + " cannot draw to extra windows"); }
 
     public void prewarmShader(String transformedSource, GLSLParser.Translation_unitContext bodyTree, int headerLen, int glShaderType) {}
     public void clearShaderPrewarmCache() {}

@@ -100,6 +100,7 @@ dependencies {
 
 val glsmSdlTag = "glsm-sdl"
 val sdlGpuDeviceTag = "sdl-gpu-device"
+val sdlGpuWindowTag = "sdl-gpu-window"
 
 val glsmSdlStubs = sourceSets.create("glsmSdlStubs") {
     java.srcDir("src/glsmSdlStubs/java")
@@ -108,6 +109,12 @@ val glsmSdlStubs = sourceSets.create("glsmSdlStubs") {
 val glsmSdlAgent = sourceSets.create("glsmSdlAgent") {
     java.srcDir("src/glsmSdlAgent/java")
 }
+
+val mainThreadFakes = objects.sourceDirectorySet("mainThreadFakes", "the main thread as vulkan fakes it").apply {
+    srcDir(project(":vulkan").file("src/test/java"))
+    include("com/gtnewhorizons/retrofuturabootstrap/**", "me/eigenraven/lwjgl3ify/client/**")
+}
+sourceSets["test"].java.source(mainThreadFakes)
 
 val glsmLwjgl2Stubs: Configuration by configurations.creating {
     isCanBeConsumed = false
@@ -130,7 +137,7 @@ tasks.withType<Test>().configureEach {
 
 tasks.test {
     useJUnitPlatform {
-        excludeTags(glsmSdlTag, sdlGpuDeviceTag)
+        excludeTags(glsmSdlTag, sdlGpuDeviceTag, sdlGpuWindowTag)
     }
 }
 
@@ -153,15 +160,15 @@ val glsmSdlRedirectAgentJar by tasks.registering(Jar::class) {
     }
 }
 
-val glsmSdlTest by tasks.registering(Test::class) {
-    description = "Runs the headless GLSM-on-SDL FFP rig in its own JVM, with the SDL GPU gate engaged."
+fun registerGlsmTest(name: String, summary: String, tag: String) = tasks.register<Test>(name) {
+    description = summary
     group = "verification"
     testClassesDirs = sourceSets["test"].output.classesDirs
     classpath = glsmSdlStubs.output.classesDirs.plus(glsmLwjgl2Stubs).plus(
         sourceSets["test"].runtimeClasspath.withoutLwjgl2()
     ).plus(files(rootProject.file("src/main/resources")))
     useJUnitPlatform {
-        includeTags(glsmSdlTag)
+        includeTags(tag)
     }
     dependsOn(tasks.named("glsmSdlStubsClasses"))
     javaAgent(files(glsmSdlRedirectAgentJar))
@@ -177,7 +184,10 @@ val glsmSdlTest by tasks.registering(Test::class) {
     mustRunAfter(tasks.test)
 }
 
-val deviceTests = listOf(glsmSdlTest, sdlGpuDeviceTest)
+val glsmSdlTest = registerGlsmTest("glsmSdlTest", "Runs the headless GLSM-on-SDL FFP rig in its own JVM, with the SDL GPU gate engaged.", glsmSdlTag)
+val sdlGpuWindowTest = registerGlsmTest("sdlGpuWindowTest", "Runs the tests that show textures in two extra windows.", sdlGpuWindowTag)
+
+val deviceTests = listOf(glsmSdlTest, sdlGpuDeviceTest, sdlGpuWindowTest)
 
 deviceTests.forEach {
     it.configure {

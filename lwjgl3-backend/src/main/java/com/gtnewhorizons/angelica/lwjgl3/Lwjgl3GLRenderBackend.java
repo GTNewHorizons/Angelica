@@ -10,6 +10,8 @@ import com.gtnewhorizons.angelica.glsm.GLScreenCapture;
 import com.gtnewhorizons.angelica.glsm.backend.RenderBackend;
 import com.gtnewhorizons.angelica.glsm.backend.ScreenCapture;
 import com.gtnewhorizons.angelica.glsm.backend.VSyncMode;
+import com.gtnewhorizons.angelica.glsm.backend.WindowOutput;
+import com.gtnewhorizons.angelica.glsm.loading.Lwjgl3ifyVersion;
 import com.gtnewhorizons.angelica.glsm.texture.ProxyTexture;
 import com.gtnewhorizons.angelica.glsm.texture.TextureInfoCache;
 import org.jetbrains.annotations.Nullable;
@@ -177,6 +179,16 @@ public final class Lwjgl3GLRenderBackend extends RenderBackend {
         } catch (IllegalStateException e) {
             return false;
         }
+    }
+
+    @Override
+    public long extraWindowFlags() {
+        return Lwjgl3ifyVersion.hasSdlWindow() ? SDLVideo.SDL_WINDOW_OPENGL : NO_EXTRA_WINDOWS;
+    }
+
+    @Override
+    public WindowOutput openExtraWindow(long sdlWindow) {
+        return new OpenGlWindowOutput(sdlWindow, Display.sdlHiddenWindow, Display.sdlCloneableGlContext);
     }
 
     @Override
