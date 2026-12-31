@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.mixins.early.angelica.optimizations;
 
+import com.gtnewhorizons.angelica.api.options.RenderOptions;
 import com.gtnewhorizons.angelica.config.AngelicaConfig;
 import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.client.renderer.RenderGlobal;
@@ -20,6 +21,7 @@ public class MixinRenderGlobal_ItemRenderDist {
 
     @Inject(method = "renderEntities", at = @At(value = "FIELD", target = "Lnet/minecraft/client/renderer/RenderGlobal;countEntitiesRendered:I", ordinal = 0))
     private void sodium$resetEntitycount(CallbackInfo ci) {
+        if (!RenderOptions.isItemLimiterEnabled()) return;
         int entityCount = 0;
         boolean reachedLimit = false;
         final int itemLimit = AngelicaConfig.droppedItemLimit == 2048 ? Integer.MAX_VALUE : AngelicaConfig.droppedItemLimit;
@@ -42,7 +44,7 @@ public class MixinRenderGlobal_ItemRenderDist {
                                              @Local(ordinal = 0, name = "d0") double d0,
                                              @Local(ordinal = 1, name = "d1") double d1,
                                              @Local(ordinal = 2, name = "d2") double d2) {
-        if (flag && entity instanceof EntityItem) {
+        if (flag && entity instanceof EntityItem && RenderOptions.isItemLimiterEnabled()) {
             final int i = Math.min((int) (entity.getDistanceSq(d0, d1, d2) / 4.0D), 255);
             sodium$entityItemCount[i]++;
             return i <= sodium$itemRenderDist;
