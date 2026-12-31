@@ -9,6 +9,7 @@ import com.gtnewhorizons.angelica.proxy.ClientProxy;
 import com.gtnewhorizons.angelica.rendering.IsbrhDispatch;
 import com.gtnewhorizons.angelica.rendering.StateAwareTessellator;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.prupe.mcpatcher.ctm.CTMUtils;
 import com.prupe.mcpatcher.ctm.CompactCtmQuadProcessor;
@@ -32,7 +33,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -148,7 +148,10 @@ public abstract class MixinRenderBlocks implements ExtCeleritasRenderBlocks {
     @Surround.Skipped("celeritasAo")
     private boolean angelica$celeritasAoSkipped(Block block, int x, int y, int z, float r, float g, float b) {
         this.applyingCeleritasAO = true;
-        this.discardedBrightness = false;
+        this.discardedBrightness = this.isRenderingByType
+            && ((Object) this).getClass() == RenderBlocks.class
+            && !IsbrhDispatch.isRenderingWorldBlock()
+            && ((StateAwareTessellator) TessellatorManager.get()).angelica$isCeleritasMeshing();
         final boolean rendered;
         try {
             rendered = this.renderStandardBlockWithColorMultiplier(block, x, y, z, r, g, b);
@@ -166,13 +169,8 @@ public abstract class MixinRenderBlocks implements ExtCeleritasRenderBlocks {
     @Redirect(method = "renderStandardBlockWithColorMultiplier",
         at = @At(value = "INVOKE", target = "Lnet/minecraft/block/Block;getMixedBrightnessForBlock(Lnet/minecraft/world/IBlockAccess;III)I"),
         require = 1)
-    private int angelica$skipDiscardedBrightness(Block block, IBlockAccess world, int x, int y, int z, @Local(ordinal = 0) Tessellator tessellator) {
-        final boolean discard = this.applyingCeleritasAO && this.isRenderingByType
-            && ((Object) this).getClass() == RenderBlocks.class
-            && !IsbrhDispatch.isRenderingWorldBlock()
-            && ((StateAwareTessellator) tessellator).angelica$isCeleritasMeshing();
-        if (!discard) return block.getMixedBrightnessForBlock(world, x, y, z);
-        this.discardedBrightness = true;
+    private int angelica$skipDiscardedBrightness(Block block, IBlockAccess world, int x, int y, int z) {
+        if (!this.applyingCeleritasAO || !this.discardedBrightness) return block.getMixedBrightnessForBlock(world, x, y, z);
         this.lastBrightnessX = x;
         this.lastBrightnessY = y;
         this.lastBrightnessZ = z;
@@ -226,10 +224,10 @@ public abstract class MixinRenderBlocks implements ExtCeleritasRenderBlocks {
         return original;
     }
 
-    @Inject(method = { "renderStandardBlockWithColorMultiplier" },
-        at = @At("RETURN"))
-    private void resetAOFlag(Block p_147736_1_, int p_147736_2_, int p_147736_3_, int p_147736_4_, float p_147736_5_, float p_147736_6_, float p_147736_7_, CallbackInfoReturnable<Boolean> cir, @Local(ordinal = 0) Tessellator tessellator) {
+    @ModifyReturnValue(method = "renderStandardBlockWithColorMultiplier", at = @At("RETURN"))
+    private boolean resetAOFlag(boolean rendered, @Local(ordinal = 0) Tessellator tessellator) {
         ((StateAwareTessellator)tessellator).angelica$setAppliedAo(false);
+        return rendered;
     }
 
     @Shadow
@@ -285,9 +283,10 @@ public abstract class MixinRenderBlocks implements ExtCeleritasRenderBlocks {
         @Surround.Skip final boolean handled = angelica$handleCompactCtmFace(icon, ForgeDirection.EAST);
     }
 
-    @Inject(method = "renderStandardBlock(Lnet/minecraft/block/Block;III)Z", at = @At("RETURN"))
-    private void compactCtm_resetAfterBlock(Block block, int x, int y, int z, CallbackInfoReturnable<Boolean> cir) {
+    @ModifyReturnValue(method = "renderStandardBlock(Lnet/minecraft/block/Block;III)Z", at = @At("RETURN"))
+    private boolean compactCtm_resetAfterBlock(boolean rendered) {
         CTMUtils.clearCurrentCompact();
+        return rendered;
     }
 
     @Inject(method = "renderBlockAsItem", at = @At("HEAD"))

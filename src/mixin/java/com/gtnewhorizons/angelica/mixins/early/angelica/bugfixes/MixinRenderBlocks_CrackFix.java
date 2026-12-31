@@ -25,20 +25,17 @@
 package com.gtnewhorizons.angelica.mixins.early.angelica.bugfixes;
 
 import com.gtnewhorizons.angelica.config.AngelicaConfig;
+import com.gtnewhorizons.angelica.experimental.surround.Surround;
 import com.gtnewhorizons.angelica.loading.AngelicaClientTweaker;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import net.minecraft.block.Block;
 import net.minecraft.client.renderer.RenderBlocks;
-import net.minecraft.util.IIcon;
 import net.minecraftforge.client.ForgeHooksClient;
 import net.minecraftforge.common.util.ForgeDirection;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.Arrays;
 import java.util.Objects;
@@ -68,6 +65,8 @@ public class MixinRenderBlocks_CrackFix {
 	public double renderMaxZ;
 	@Unique
 	private double[] angelica$bounds;
+	@Unique
+	private boolean angelica$boundsSaved;
 	@Unique
 	private boolean angelica$disableCrackFix;
 	@Unique
@@ -143,6 +142,7 @@ public class MixinRenderBlocks_CrackFix {
 		if (angelica$bounds == null) {
 			angelica$bounds = new double[6];
 		}
+		angelica$boundsSaved = true;
 		angelica$bounds[0] = renderMinX;
 		angelica$bounds[1] = renderMinY;
 		angelica$bounds[2] = renderMinZ;
@@ -177,13 +177,18 @@ public class MixinRenderBlocks_CrackFix {
 		}
 	}
 
-	@Inject(method = {"renderFaceXNeg", "renderFaceXPos", "renderFaceYNeg", "renderFaceYPos", "renderFaceZNeg", "renderFaceZPos"},
-			at = @At(value = "RETURN"),
+	@Surround(method = {"renderFaceXNeg", "renderFaceXPos", "renderFaceYNeg", "renderFaceYPos", "renderFaceZNeg", "renderFaceZPos"},
+			id = "crackFixBounds",
 			require = 6)
-	private void postBounds(Block p_147798_1_, double p_147798_2_, double p_147798_4_, double p_147798_6_, IIcon p_147798_8_, CallbackInfo ci) {
-		if (angelica$crackFixOff() || angelica$bounds == null) {
+	private void enterFace() {}
+
+	@Surround.Finally("crackFixBounds")
+	private void postBounds() {
+		// Compact CTM can skip the face, leaving no bounds to restore
+		if (!angelica$boundsSaved) {
 			return;
 		}
+		angelica$boundsSaved = false;
 		renderMinX = angelica$bounds[0];
 		renderMinY = angelica$bounds[1];
 		renderMinZ = angelica$bounds[2];
@@ -192,18 +197,16 @@ public class MixinRenderBlocks_CrackFix {
 		renderMaxZ = angelica$bounds[5];
 	}
 
-	@Inject(method = "renderBlockByRenderType",
-			at = @At("HEAD"),
+	@Surround(method = "renderBlockByRenderType",
+			id = "crackFixExclusion",
 			require = 1)
-	private void exclusion(Block block, int x, int y, int z, CallbackInfoReturnable<Boolean> cir) {
+	private void exclusion(Block block) {
 		angelica$disableCrackFix = angelica$isListed(block.getClass(), false);
 		angelica$bypassRenderPassCheck = angelica$isListed(block.getClass(), true);
 	}
 
-	@Inject(method = "renderBlockByRenderType",
-			at = @At("RETURN"),
-			require = 1)
-	private void endExclusion(Block p_147805_1_, int p_147805_2_, int p_147805_3_, int p_147805_4_, CallbackInfoReturnable<Boolean> cir) {
+	@Surround.Finally("crackFixExclusion")
+	private void endExclusion() {
 		angelica$disableCrackFix = false;
 		angelica$bypassRenderPassCheck = false;
 	}

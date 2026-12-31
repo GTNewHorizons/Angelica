@@ -18,6 +18,7 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.prupe.mcpatcher.cc.ColorizeBlock;
@@ -160,13 +161,14 @@ public abstract class MixinRenderBlocks {
         mcpatcherforge$redirectRedstoneWireColor(tessellator, red, green, blue, block, x, y, z);
     }
 
-    @Inject(
+    @ModifyExpressionValue(
         method = "renderStandardBlock(Lnet/minecraft/block/Block;III)Z",
         at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Minecraft;isAmbientOcclusionEnabled()Z"))
-    private void modifyRenderStandardBlock(Block block, int x, int y, int z, CallbackInfoReturnable<Boolean> cir,
+    private boolean modifyRenderStandardBlock(boolean ambientOcclusion, Block block, int x, int y, int z,
         @Local(ordinal = 0) float red, @Local(ordinal = 1) float green, @Local(ordinal = 2) float blue) {
         RenderBlocksUtils
             .setupColorMultiplier(block, this.blockAccess, x, y, z, this.hasOverrideBlockTexture(), red, green, blue);
+        return ambientOcclusion;
     }
 
     @ModifyConstant(

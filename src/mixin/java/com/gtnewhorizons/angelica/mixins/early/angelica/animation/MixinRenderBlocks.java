@@ -5,15 +5,13 @@ import com.gtnewhorizons.angelica.mixins.interfaces.ITexturesCache;
 import com.gtnewhorizons.angelica.utils.AnimationsRenderUtils;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
-import net.minecraft.block.Block;
 import net.minecraft.client.renderer.RenderBlocks;
 import net.minecraft.util.IIcon;
 import net.minecraft.world.IBlockAccess;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
 import java.util.Set;
 
@@ -37,27 +35,25 @@ public class MixinRenderBlocks implements ITexturesCache {
      *         apply Occlusion Querry (Basically that means that we will only mark those textures for update that are
      *         visible (on the viewport) at the moment)
      */
-    @Inject(method = {
+    @ModifyVariable(method = {
         "renderFaceYNeg",
         "renderFaceYPos",
         "renderFaceZNeg",
         "renderFaceZPos",
         "renderFaceXNeg",
         "renderFaceXPos"
-    }, at = @At("HEAD"))
-    public void angelica$beforeRenderFace(Block p_147761_1_, double p_147761_2_, double p_147761_4_,
-            double p_147761_6_, IIcon icon, CallbackInfo ci) {
-        if (overrideBlockTexture != null) {
-            icon = overrideBlockTexture;
-        }
+    }, at = @At("HEAD"), argsOnly = true)
+    public IIcon angelica$beforeRenderFace(IIcon icon) {
+        final IIcon rendered = overrideBlockTexture != null ? overrideBlockTexture : icon;
 
-        if (icon != null) {
-            AnimationsRenderUtils.markBlockTextureForUpdate(icon, blockAccess);
+        if (rendered != null) {
+            AnimationsRenderUtils.markBlockTextureForUpdate(rendered, blockAccess);
 
             if(this.enableSpriteTracking) {
-                this.renderedSprites.add(icon);
+                this.renderedSprites.add(rendered);
             }
         }
+        return icon;
     }
 
     @ModifyReturnValue(method = "getIconSafe", at = @At("RETURN"))

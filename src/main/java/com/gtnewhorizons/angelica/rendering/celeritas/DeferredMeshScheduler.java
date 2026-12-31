@@ -28,7 +28,6 @@ public class DeferredMeshScheduler {
     private static final long FINISH_PRIORITY = -1L;
 
     private static final Comparator<DeferredSectionMesh> NEAREST_FIRST = Comparator.comparingLong(m -> m.priority);
-    private static final int CAPTURES_PER_WORKER = 2;
     private static final int MIN_FREE_PER_WORKER = 2;
 
     private final ChunkBuilder builder;
@@ -38,6 +37,7 @@ public class DeferredMeshScheduler {
     private final Consumer<ChunkJobResult<? extends ChunkTaskOutput>> resultSink;
     private final ObjectPool<ChunkBuildBuffers> buffers;
     private final ObjectPool<WorldSlice> slices;
+    private final ObjectPool<DeferredBlocks> blocks;
     private final ObjectPool<DeferredCapture> captures;
     private final ConcurrentLinkedQueue<DeferredSectionMesh> important = new ConcurrentLinkedQueue<>();
     private final PriorityBlockingQueue<DeferredSectionMesh> normal = new PriorityBlockingQueue<>(11, NEAREST_FIRST);
@@ -58,7 +58,8 @@ public class DeferredMeshScheduler {
         this.minFree = workers * MIN_FREE_PER_WORKER;
         this.buffers = new ObjectPool<>(() -> new ChunkBuildBuffers(config), Integer.MAX_VALUE);
         this.slices = new ObjectPool<>(sliceFactory, Integer.MAX_VALUE);
-        this.captures = new ObjectPool<>(DeferredCapture::new, workers * CAPTURES_PER_WORKER);
+        this.blocks = new ObjectPool<>(DeferredBlocks::new, Integer.MAX_VALUE);
+        this.captures = new ObjectPool<>(DeferredCapture::new, Integer.MAX_VALUE);
     }
 
     public ChunkBuildBuffers acquireBuffers() {
@@ -68,6 +69,15 @@ public class DeferredMeshScheduler {
     public void releaseBuffers(ChunkBuildBuffers buffers) {
         buffers.destroy();
         this.buffers.release(buffers);
+    }
+
+    public DeferredBlocks acquireBlocks() {
+        return blocks.acquire();
+    }
+
+    public void releaseBlocks(DeferredBlocks blocks) {
+        blocks.clear();
+        this.blocks.release(blocks);
     }
 
     public WorldSlice acquireSlice() {
@@ -129,6 +139,8 @@ public class DeferredMeshScheduler {
         final long now = System.nanoTime();
         slices.trim(now, minFree);
         buffers.trim(now, minFree);
+        blocks.trim(now, minFree);
+        captures.trim(now, minFree);
     }
 
     void finished(DeferredSectionMesh m, @Nullable ChunkJobResult<ChunkBuildOutput> result, @Nullable ChunkJobCollector collector) {
@@ -181,6 +193,7 @@ public class DeferredMeshScheduler {
 
     private void release(DeferredSectionMesh m) {
         releaseBuffers(m.buffers);
+        releaseBlocks(m.blocks);
         m.slice.releaseContext();
         slices.release(m.slice);
         if (m.capture != null) {

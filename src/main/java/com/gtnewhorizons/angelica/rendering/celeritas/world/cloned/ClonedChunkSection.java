@@ -79,6 +79,7 @@ public class ClonedChunkSection {
             section = getChunkSection(chunk, pos);
         }
 
+        final boolean wasAbsent = this.absent;
         this.absent = section == null;
         if (this.absent) {
             section = EMPTY_SECTION;
@@ -88,7 +89,7 @@ public class ClonedChunkSection {
         final boolean hasSky = !this.absent && !world.provider.hasNoSky;
         if (this.data == null) {
             this.data = new ExtendedBlockStorageExt(chunk, section, hasSky);
-        } else {
+        } else if (!this.absent || !wasAbsent) {
             this.data.copyFrom(chunk, section, hasSky);
         }
 

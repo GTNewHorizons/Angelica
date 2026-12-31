@@ -12,7 +12,8 @@ public class RenderThreadContext {
     }
 
     public static void clear() {
-        currentWorldSlice.remove();
+        // remove() would drop the map entry and reallocate it for the next section
+        currentWorldSlice.set(null);
     }
 
     public static WorldSlice get() {

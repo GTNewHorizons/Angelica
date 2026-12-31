@@ -10,15 +10,13 @@ import org.embeddedt.embeddium.impl.render.chunk.compile.ChunkBuildOutput;
 import org.embeddedt.embeddium.impl.render.chunk.compile.executor.ChunkJobResult;
 import org.embeddedt.embeddium.impl.util.task.CancellationToken;
 
-import java.util.List;
-
 public class DeferredSectionMesh {
     public final AngelicaChunkBuilderMeshingTask task;
     public final CancellationToken token;
     public final ChunkBuildBuffers buffers;
     public final WorldSlice slice;
     public final AngelicaBuiltRenderSectionData renderData;
-    public final List<DeferredBlock> blocks;
+    public final DeferredBlocks blocks;
     public final NbtConditionalIdMap<Block> teMap;
     public final long currentTick;
     public final boolean important;
@@ -27,7 +25,7 @@ public class DeferredSectionMesh {
     public DeferredCapture capture;
     public long mainNanos;
 
-    public DeferredSectionMesh(AngelicaChunkBuilderMeshingTask task, CancellationToken token, ChunkBuildBuffers buffers, WorldSlice slice, AngelicaBuiltRenderSectionData renderData, List<DeferredBlock> blocks, NbtConditionalIdMap<Block> teMap, long currentTick, boolean important, long priority, long workerNanos) {
+    public DeferredSectionMesh(AngelicaChunkBuilderMeshingTask task, CancellationToken token, ChunkBuildBuffers buffers, WorldSlice slice, AngelicaBuiltRenderSectionData renderData, DeferredBlocks blocks, NbtConditionalIdMap<Block> teMap, long currentTick, boolean important, long priority, long workerNanos) {
         this.task = task;
         this.token = token;
         this.buffers = buffers;

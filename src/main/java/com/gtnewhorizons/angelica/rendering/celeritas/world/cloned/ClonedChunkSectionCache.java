@@ -10,7 +10,7 @@ import java.util.concurrent.TimeUnit;
 public class ClonedChunkSectionCache {
     private static final int MAX_CACHE_SIZE = 512;
     private static final long MAX_CACHE_DURATION = TimeUnit.SECONDS.toNanos(5);
-    private static final int MAX_FREE = 64;
+    private static final int MAX_FREE = MAX_CACHE_SIZE;
 
     private final World world;
     private final Long2ReferenceLinkedOpenHashMap<ClonedChunkSection> byPosition = new Long2ReferenceLinkedOpenHashMap<>();
