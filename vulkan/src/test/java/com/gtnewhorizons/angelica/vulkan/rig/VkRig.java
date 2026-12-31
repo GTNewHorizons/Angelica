@@ -333,6 +333,13 @@ public final class VkRig implements BeforeEachCallback, AfterEachCallback {
         BarrierBatch.afterCopies(r.commands().cmd());
     }
 
+    public void keepTheGpuBusy(Recorder r) {
+        final Buf buffer = buffer(64L << 20);
+        for (int i = 0; i < 32; i++) {
+            fill(r, buffer, i);
+        }
+    }
+
     public int[] words(Buf b) {
         final Recorder r = recorder();
         recorders.flush(r, "readback");

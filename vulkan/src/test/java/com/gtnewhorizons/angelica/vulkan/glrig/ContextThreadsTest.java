@@ -222,6 +222,7 @@ class ContextThreadsTest extends GlSuite {
         final Drawable elsewhere = ContextRig.shared("elsewhere");
         final CountDownLatch drawn = new CountDownLatch(1);
         final CountDownLatch checked = new CountDownLatch(1);
+        Worker.run("draws before the copies", () -> Worker.current(elsewhere, () -> Tex.clear(BLUE)));
         SyncRig.longCopies(buf);
         final long fence = SyncRig.fence();
         GLSMDraws.glFlush();

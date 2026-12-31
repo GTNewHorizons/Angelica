@@ -325,6 +325,7 @@ class BufferGpuTest {
             action.run();
         };
         Reflect.set(recorders, "gpuWait", once);
+        rig.keepTheGpuBusy(r);
     }
 
     @Test

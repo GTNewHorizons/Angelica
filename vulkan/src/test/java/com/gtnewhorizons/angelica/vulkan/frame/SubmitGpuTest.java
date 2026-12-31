@@ -244,17 +244,10 @@ class SubmitGpuTest {
         }
     }
 
-    private void keepTheGpuBusy(Recorder r) {
-        final VkRig.Buf buffer = rig.buffer(64 * MIB);
-        for (int i = 0; i < 32; i++) {
-            rig.fill(r, buffer, i);
-        }
-    }
-
     @Test
     void aTimeoutAboveTheSignedRangeWaitsWithoutALimit() {
         final Recorder r = rig.recorder();
-        keepTheGpuBusy(r);
+        rig.keepTheGpuBusy(r);
         assertEquals(GL32.GL_CONDITION_SATISFIED, syncs.clientWait(syncs.fence(r), 0, -1L, r, rig.recorders()));
     }
 
@@ -264,7 +257,7 @@ class SubmitGpuTest {
         final long[] fence = new long[1];
         TestThreads.run("busy", () -> {
             final Recorder other = rig.recorder();
-            keepTheGpuBusy(other);
+            rig.keepTheGpuBusy(other);
             fence[0] = syncs.fence(other);
             rig.recorders().releaseCurrent();
         });
