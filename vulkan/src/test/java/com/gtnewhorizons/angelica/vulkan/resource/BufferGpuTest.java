@@ -30,6 +30,7 @@ import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL44;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.VK10;
+import org.lwjgl.vulkan.VK12;
 import org.lwjgl.vulkan.VK13;
 import org.lwjgl.vulkan.VkCommandBuffer;
 
@@ -394,6 +395,28 @@ class BufferGpuTest {
             }
             assertBothUpdates(usage, b);
         }
+    }
+
+    @Test
+    void theDriverIsDoneWithTheCommandsOfAnEndedThreadBeforeTheyAreDestroyed() throws InterruptedException {
+        final BufferObject b = buffer(STATIC);
+        final Recorder[] ended = new Recorder[1];
+        for (int round = 0; round < 200; round++) {
+            draw(b);
+            try (Other other = new Other((own, ownRecord) -> {
+                ended[0] = own;
+                for (int i = 0; i < 8; i++) {
+                    subData(ownRecord, b, AT + 64 * i, THEIRS);
+                }
+            })) {
+                recorders.flush(r, "update");
+            }
+            idle();
+        }
+        recorders.waitFor(ended[0].lastSubmitted());
+        idle();
+        final boolean waited = Reflect.<Long>get(recorders.submitter(), "idlePoint") >= ended[0].lastSubmitted();
+        assertEquals(rig.caps().device().driverId() == VK12.VK_DRIVER_ID_MOLTENVK, waited);
     }
 
     @Test

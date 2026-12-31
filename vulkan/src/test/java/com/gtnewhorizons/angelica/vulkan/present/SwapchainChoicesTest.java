@@ -4,6 +4,7 @@ import com.gtnewhorizons.angelica.glsm.backend.VSyncMode;
 import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
 import com.gtnewhorizons.angelica.glsm.testutil.TestThreads;
 import com.gtnewhorizons.angelica.vulkan.device.TestCaps;
+import com.gtnewhorizons.angelica.vulkan.device.VkCaps;
 import com.gtnewhorizons.angelica.vulkan.device.VulkanDevice;
 import com.gtnewhorizons.angelica.vulkan.device.VulkanException;
 import com.gtnewhorizons.angelica.vulkan.device.VulkanSurface;
@@ -20,6 +21,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.KHRSurface;
 import org.lwjgl.vulkan.VK10;
+import org.lwjgl.vulkan.VK12;
 import org.lwjgl.vulkan.VkImageBlit;
 import org.lwjgl.vulkan.VkPresentInfoKHR;
 import org.lwjgl.vulkan.VkQueue;
@@ -93,9 +95,13 @@ class SwapchainChoicesTest {
     }
 
     private static VulkanDevice device(FakeDriver fake) {
+        return device(fake, TestCaps.without());
+    }
+
+    private static VulkanDevice device(FakeDriver fake, VkCaps caps) {
         final VulkanDevice device = Reflect.allocate(VulkanDevice.class);
         Reflect.set(device, "handle", fake.device());
-        Reflect.set(device, "caps", TestCaps.without());
+        Reflect.set(device, "caps", caps);
         Reflect.set(device, "graphicsQueue", new VkQueue(1L, fake.device()));
         return device;
     }
@@ -132,17 +138,37 @@ class SwapchainChoicesTest {
         assertEquals(List.of("QueuePresentKHR called", next + " called"), fake.take().stream().filter(call -> call.endsWith(" called")).toList());
     }
 
-    private static SwapchainPresenter presenter(FakeDriver fake, Executor windowThread) {
-        final VulkanDevice device = device(fake);
-        final VulkanSurface surface = Reflect.allocate(VulkanSurface.class);
-        Reflect.set(surface, "presentModes", new int[0]);
-        final SwapchainPresenter presenter = SwapchainPresenter.create(device, new Recorders(device, null, 1, _ -> {}), surface, windowThread, null, VSyncMode.ON, new PresentLimits(0L, TimeUnit.MILLISECONDS.toNanos(50L)));
+    private static Swapchain swapchain(FakeDriver fake) {
         final Swapchain swapchain = Reflect.allocate(Swapchain.class);
         Reflect.set(swapchain, "device", fake.device());
         Reflect.set(swapchain, "handle", 5L);
         Reflect.set(swapchain, "images", new TrackedImage[0]);
         Reflect.set(swapchain, "blitSemaphores", new long[0]);
-        Reflect.set(presenter, "swapchain", swapchain);
+        return swapchain;
+    }
+
+    @Test
+    void onlyMoltenVkNeedsAnIdleQueueToDestroyASwapchain() {
+        final String destroyed = "DestroySwapchainKHR 5 on " + Thread.currentThread().getName();
+        assertEquals(List.of("QueueWaitIdle called", destroyed), callsToDestroyASwapchain(VK12.VK_DRIVER_ID_MOLTENVK));
+        assertEquals(List.of(destroyed), callsToDestroyASwapchain(VK12.VK_DRIVER_ID_MESA_RADV));
+    }
+
+    private static List<String> callsToDestroyASwapchain(int driver) {
+        final FakeDriver fake = new FakeDriver();
+        final Recorders recorders = new Recorders(device(fake, TestCaps.driver(driver)), null, 1, _ -> {});
+        final Swapchain swapchain = swapchain(fake);
+        fake.take();
+        swapchain.destroy(recorders.submitter());
+        return fake.take();
+    }
+
+    private static SwapchainPresenter presenter(FakeDriver fake, Executor windowThread) {
+        final VulkanDevice device = device(fake);
+        final VulkanSurface surface = Reflect.allocate(VulkanSurface.class);
+        Reflect.set(surface, "presentModes", new int[0]);
+        final SwapchainPresenter presenter = SwapchainPresenter.create(device, new Recorders(device, null, 1, _ -> {}), surface, windowThread, null, VSyncMode.ON, new PresentLimits(0L, TimeUnit.MILLISECONDS.toNanos(50L)));
+        Reflect.set(presenter, "swapchain", swapchain(fake));
         Reflect.set(presenter, "windowMustAnswer", true);
         return presenter;
     }

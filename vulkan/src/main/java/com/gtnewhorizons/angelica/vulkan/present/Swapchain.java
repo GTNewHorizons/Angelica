@@ -288,13 +288,15 @@ final class Swapchain {
         return true;
     }
 
-    void destroyHandle() {
+    void destroyHandle(Submitter submitter) {
+        if (handle == VK10.VK_NULL_HANDLE) return;
+        submitter.awaitCallbacks(Long.MAX_VALUE);
         KHRSwapchain.vkDestroySwapchainKHR(device, handle, null);
         handle = VK10.VK_NULL_HANDLE;
     }
 
-    void destroy() {
-        destroyHandle();
+    void destroy(Submitter submitter) {
+        destroyHandle(submitter);
         destroySync();
     }
 

@@ -91,12 +91,11 @@ public final class Recorders {
         } finally {
             r.serving(false);
         }
-        if (!r.isRollDue()) {
-            deferred.drain(timeline);
-        } else if (mayWait) {
+        if (!mayWait) {
+            if (r.isRollDue()) r.requestFlush();
+        } else if (r.isRollDue()) {
             roll(r);
         } else {
-            r.requestFlush();
             deferred.drain(timeline);
         }
     }
@@ -260,7 +259,10 @@ public final class Recorders {
         synchronized (releasedCounts) {
             r.counters().takeInto(releasedCounts);
         }
-        deferred.retire(r.lastSubmitted(), r);
+        deferred.retire(r.lastSubmitted(), () -> {
+            submitter.awaitCallbacks(r.lastSubmitted());
+            r.destroy();
+        });
     }
 
     public void takeCounters(long[] out) {

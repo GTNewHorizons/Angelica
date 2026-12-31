@@ -568,7 +568,7 @@ public final class SwapchainPresenter {
             final Swapchain old = it.next();
             if (!old.isDone(finishedPresents, 0L)) continue;
             it.remove();
-            old.destroy();
+            old.destroy(submitter);
         }
     }
 
@@ -580,14 +580,14 @@ public final class SwapchainPresenter {
             if (oldest == null) oldest = old;
             handles++;
         }
-        if (handles >= MAX_RETIRED && timeline.waitFor(oldest.lastBlit() + 1L, WAIT_SLICE_NANOS)) oldest.destroyHandle();
+        if (handles >= MAX_RETIRED && timeline.waitFor(oldest.lastBlit() + 1L, WAIT_SLICE_NANOS)) oldest.destroyHandle(submitter);
     }
 
     private void limitRetired() {
         if (retired.size() < MAX_UNPROVEN) return;
         submitter.waitQueueIdle();
         while (!retired.isEmpty()) {
-            retired.removeFirst().destroy();
+            retired.removeFirst().destroy(submitter);
         }
     }
 
@@ -606,7 +606,7 @@ public final class SwapchainPresenter {
         } catch (RuntimeException | GpuDeviceLostError e) {
             LOG.error("Destroying a swapchain whose last present may not have finished", e);
         } finally {
-            old.destroy();
+            old.destroy(submitter);
         }
     }
 

@@ -16,6 +16,7 @@ import org.jetbrains.annotations.Nullable;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.KHRSwapchain;
 import org.lwjgl.vulkan.VK10;
+import org.lwjgl.vulkan.VK12;
 import org.lwjgl.vulkan.VK13;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.lwjgl.vulkan.VkCommandBufferSubmitInfo;
@@ -35,6 +36,8 @@ public final class Submitter {
     private final SubmitHistory history;
     private final GlobalImageState images = new GlobalImageState();
     private final BarrierBatch barriers = new BarrierBatch();
+    private final boolean callbacksComeLate;
+    private long idlePoint;
     private long lastRecorder;
     private @Nullable Runnable whilePresenting;
     private boolean presenting;
@@ -46,6 +49,7 @@ public final class Submitter {
         this.device = device;
         this.timeline = timeline;
         this.history = history;
+        callbacksComeLate = device.caps().device().driverId() == VK12.VK_DRIVER_ID_MOLTENVK;
     }
 
     long submit(Recorder r, SubmitBatch batch, String label) {
@@ -199,6 +203,19 @@ public final class Submitter {
         synchronized (lock) {
             awaitPresent();
             Vk.check(VK10.vkQueueWaitIdle(device.graphicsQueue()), "vkQueueWaitIdle");
+            idlePoint = timeline.submitted();
+        }
+    }
+
+    // MoltenVK still uses command pools and swapchains after their fence is signaled
+    public void awaitCallbacks(long lastUse) {
+        synchronized (lock) {
+            if (!callbacksComeLate || lastUse <= idlePoint) return;
+            try {
+                waitQueueIdle();
+            } catch (RuntimeException | GpuDeviceLostError e) {
+                LOG.error("Destroying Vulkan objects without an idle queue", e);
+            }
         }
     }
 
