@@ -11,7 +11,7 @@ final class SyncRig {
     private static final long SLICE = 10_000_000L;
     private static final long LIMIT = 5 * SECOND;
     private static final long COPY_BYTES = 64L << 20;
-    private static final long LONG_ENOUGH = SECOND / 5;
+    private static final long LONG_ENOUGH = SECOND;
 
     private static int copies;
 

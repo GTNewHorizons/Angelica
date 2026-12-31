@@ -175,6 +175,8 @@ public final class OpenGlKnownFailures {
     }
 
     private static void onMesa(KnownFailures failures) {
+        failures.unsafe("the sum of offset and size overflows in Mesa, which then writes outside the texture",
+            "TextureSuite.anErrorChangesNothing[a part far past the edge]");
         failures.driver("Mesa raises no error for the draw",
             "DrawSuite.anErrorDrawsNothing[negative first vertex]");
         failures.driver("Mesa names an array without [0]",
@@ -186,6 +188,8 @@ public final class OpenGlKnownFailures {
         failures.driver("integers have the bits of 1.0",
             "SamplerSuite.anEmptyUnitReadsOpaqueBlack",
             "TextureSuite.aLinearFilterMakesAnIntegerTextureIncomplete");
+        failures.driver("Mesa samples no level where the maximum is below the base level",
+            "SamplerSuite.onlyACompleteTextureIsSampled[a maximum below the base level, without mipmaps]");
         failures.driver("glGenerateMipmap gives the texture a new store, and Mesa clears the old one until the framebuffer is bound again",
             "TextureCopySuite.levelsFollowWhatTheFramebufferWrote");
         failures.driver("Mesa loses the other levels when level 0 gets another size",

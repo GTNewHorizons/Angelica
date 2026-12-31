@@ -47,6 +47,13 @@ configurations.all {
     exclude(group = "com.github.GTNewHorizons", module = "Angelica")
 }
 
+allprojects {
+    tasks.withType<Test>().configureEach {
+        jvmArgs("-XX:ErrorFile=build/reports/tests/hs_err_pid%p.log")
+        doFirst { (this as Test).workingDir.resolve("build/reports/tests").mkdirs() }
+    }
+}
+
 val osName = System.getProperty("os.name").lowercase()
 val isMacOs = org.gradle.internal.os.OperatingSystem.current().isMacOsX
 val isMacOsArm64 = isMacOs && System.getProperty("os.arch") == "aarch64"

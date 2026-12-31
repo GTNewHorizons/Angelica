@@ -419,6 +419,7 @@ class SubmitGpuTest {
         });
         assertTrue(recorded.await(10, TimeUnit.SECONDS));
         assertTrue(r.awaitSubmit(otherRecorder[0], theirs[0]));
+        r.serveRequests();
         other.join();
     }
 

@@ -111,7 +111,7 @@ val glsmSdlAgent = sourceSets.create("glsmSdlAgent") {
 }
 
 val mainThreadFakes = objects.sourceDirectorySet("mainThreadFakes", "the main thread as vulkan fakes it").apply {
-    srcDir(project(":vulkan").file("src/test/java"))
+    srcDir("../vulkan/src/test/java")
     include("com/gtnewhorizons/retrofuturabootstrap/**", "me/eigenraven/lwjgl3ify/client/**")
 }
 sourceSets["test"].java.source(mainThreadFakes)

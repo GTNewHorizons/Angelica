@@ -49,14 +49,10 @@ jobs:
             gpu-common/build/test-results/
             spirv-shader/build/reports/tests/
             gpu-common/build/reports/tests/
-            spirv-shader/hs_err_pid*.log
-            gpu-common/hs_err_pid*.log
             sdl-gpu/build/test-results/
             sdl-gpu/build/reports/tests/
-            sdl-gpu/hs_err_pid*.log
             lwjgl3-backend/build/test-results/
             lwjgl3-backend/build/reports/tests/
-            lwjgl3-backend/hs_err_pid*.log
 
   vulkan-tests:
     runs-on: ubuntu-26.04
@@ -91,4 +87,3 @@ jobs:
           path: |
             vulkan/build/test-results/
             vulkan/build/reports/tests/
-            vulkan/hs_err_pid*.log

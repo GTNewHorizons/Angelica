@@ -113,7 +113,7 @@ dependencies {
 }
 
 val lwjgl3ifyFakes = objects.sourceDirectorySet("lwjgl3ifyFakes", "lwjgl3ify's main thread as vulkan fakes it").apply {
-    srcDir(project(":vulkan").file("src/test/java"))
+    srcDir("../vulkan/src/test/java")
     include("me/eigenraven/lwjgl3ify/client/MainThreadExec.java", "com/gtnewhorizons/retrofuturabootstrap/MainStartOnFirstThread.java")
 }
 sourceSets["test"].java.source(lwjgl3ifyFakes)
