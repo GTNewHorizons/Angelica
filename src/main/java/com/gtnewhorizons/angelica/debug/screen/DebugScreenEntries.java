@@ -13,6 +13,7 @@ import com.gtnewhorizons.angelica.debug.screen.entries.AngelicaShadersEntry;
 import com.gtnewhorizons.angelica.debug.screen.entries.ForgeBrandingsEntry;
 import com.gtnewhorizons.angelica.debug.screen.entries.HeaderEntries;
 import com.gtnewhorizons.angelica.debug.screen.entries.LookingAtBlockEntry;
+import com.gtnewhorizons.angelica.debug.screen.entries.LookingAtBlockPropertiesEntry;
 import com.gtnewhorizons.angelica.debug.screen.entries.MemoryEntry;
 import com.gtnewhorizons.angelica.debug.screen.entries.PositionEntries;
 import com.gtnewhorizons.angelica.debug.screen.entries.RenderingEntries;
@@ -60,6 +61,7 @@ public final class DebugScreenEntries {
     public static final int KIND_VISUALIZE_ENTITY_SUPPORTING_BLOCK = 37;
     public static final int KIND_ANGELICA_CHUNK_MINIMAP = 38;
     public static final int KIND_POST_EFFECT = 39;
+    public static final int KIND_LOOKING_AT_BLOCK_PROPERTIES = 40;
 
     private static final String NAME_KEY_PREFIX = "angelica.debug.entry.";
 
@@ -80,6 +82,7 @@ public final class DebugScreenEntries {
     public static final DebugEntryDef MEMORY = add(text("minecraft:memory", IN_OVERLAY, IN_OVERLAY), KIND_MEMORY, false);
     public static final DebugEntryDef SYSTEM_SPECS = add(text("minecraft:system_specs", IN_OVERLAY, NEVER), KIND_SYSTEM_SPECS, false);
     public static final DebugEntryDef LOOKING_AT_BLOCK = add(text("minecraft:looking_at_block", IN_OVERLAY, NEVER), KIND_LOOKING_AT_BLOCK, true);
+    public static final DebugEntryDef LOOKING_AT_BLOCK_PROPERTIES = add(text("angelica:looking_at_block_properties", IN_OVERLAY, NEVER), KIND_LOOKING_AT_BLOCK_PROPERTIES, true);
     public static final DebugEntryDef FORGE_BRANDINGS = add(text("forge:brandings", IN_OVERLAY, NEVER), KIND_FORGE_BRANDINGS, false);
     public static final DebugEntryDef ANGELICA_RENDERER = add(text("angelica:renderer", IN_OVERLAY, IN_OVERLAY), KIND_ANGELICA_RENDERER, true);
     public static final DebugEntryDef ANGELICA_RENDERER_VERBOSE = add(gate("angelica:renderer_verbose", NEVER, NEVER).supportsAlways(false), 0, false);
@@ -130,6 +133,7 @@ public final class DebugScreenEntries {
             case KIND_MEMORY -> new MemoryEntry();
             case KIND_SYSTEM_SPECS -> new SystemSpecsEntry();
             case KIND_LOOKING_AT_BLOCK -> new LookingAtBlockEntry();
+            case KIND_LOOKING_AT_BLOCK_PROPERTIES -> new LookingAtBlockPropertiesEntry();
             case KIND_FORGE_BRANDINGS -> new ForgeBrandingsEntry();
             case KIND_ANGELICA_RENDERER -> new AngelicaRendererEntry();
             case KIND_ANGELICA_SHADERS -> new AngelicaShadersEntry();
