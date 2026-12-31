@@ -1204,11 +1204,14 @@ public final class ResourceManager {
 
 
     private <V> V getOrCreateLocked(Int2ObjectOpenHashMap<V> map, int key, Supplier<V> factory) {
-        rLock.lock();
-        try {
-            final V s = map.get(key);
-            if (s != null) return s;
-        } finally { rLock.unlock(); }
+        final V existing;
+        if (fastRead()) {
+            existing = map.get(key);
+        } else {
+            rLock.lock();
+            try { existing = map.get(key); } finally { rLock.unlock(); }
+        }
+        if (existing != null) return existing;
         wLock.lock();
         try {
             V s = map.get(key);
