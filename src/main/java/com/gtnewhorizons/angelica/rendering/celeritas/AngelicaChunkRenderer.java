@@ -1,6 +1,8 @@
 package com.gtnewhorizons.angelica.rendering.celeritas;
 
 import com.gtnewhorizons.angelica.AngelicaMod;
+import com.gtnewhorizons.angelica.api.terrain.TerrainRegionFilter;
+import com.gtnewhorizons.angelica.api.terrain.TerrainRendering;
 import com.gtnewhorizons.angelica.client.rendering.AngelicaFogService;
 import com.gtnewhorizons.angelica.glsm.GLSMDraws;
 import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
@@ -334,6 +336,10 @@ class AngelicaChunkRenderer extends DefaultChunkRenderer {
                                                    CameraTransform occlusionCamera, TerrainRenderPass renderPass,
                                                    boolean useBlockFaceCulling,
                                                    SectionRenderDataStorage.BatchCacheParams cacheParams) {
+        final TerrainRegionFilter regionFilter = TerrainRendering.getRegionFilter();
+        if (regionFilter != null && !regionFilter.isVisible(region.getOriginX(), region.getOriginY(), region.getOriginZ())) {
+            return null;
+        }
         if (culler != null && culler.isComputeActiveThisPass()) {
             if (!GpuTerrainCuller.isPaged(region)) {
                 final MultiDrawBatch batch = culler.batchForRegion(region);

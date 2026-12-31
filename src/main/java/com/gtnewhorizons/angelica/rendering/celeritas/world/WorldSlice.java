@@ -23,6 +23,7 @@ import org.jetbrains.annotations.Nullable;
 import com.gtnewhorizons.angelica.api.IBlockAccessExtended;
 import com.gtnewhorizons.angelica.api.BlockLightProvider;
 import com.gtnewhorizons.angelica.api.SectionLightData;
+import com.gtnewhorizons.angelica.api.terrain.MeshBlockAccess;
 import com.gtnewhorizons.angelica.compat.ModStatus;
 import com.gtnewhorizons.angelica.compat.cubicchunks.CubicChunksAPI;
 import com.gtnewhorizons.angelica.compat.mojang.ChunkSectionPos;
@@ -51,7 +52,7 @@ import mega.fluidlogged.api.FLBlockAccess;
     @Optional.Interface(iface = "mega.fluidlogged.api.FLBlockAccess", modid = "fluidlogged"),
     @Optional.Interface(iface = "com.gtnewhorizons.liquidlogged.api.LiquidLoggedBlockAccess", modid = "liquidlogged")
 })
-public class WorldSlice implements IBlockAccessExtended, FLBlockAccess, LiquidLoggedBlockAccess {
+public class WorldSlice implements MeshBlockAccess, IBlockAccessExtended, FLBlockAccess, LiquidLoggedBlockAccess {
 
     private static final EnumSkyBlock[] LIGHT_TYPES = EnumSkyBlock.values();
 

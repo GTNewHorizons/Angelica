@@ -1,6 +1,7 @@
 package com.gtnewhorizons.angelica.rendering.culling;
 
 import com.gtnewhorizon.gtnhlib.bytebuf.MemoryUtilities;
+import com.gtnewhorizons.angelica.api.terrain.TerrainView;
 import com.gtnewhorizons.angelica.glsm.GLSMBuffers;
 import com.gtnewhorizons.angelica.glsm.GLSMDraws;
 import com.gtnewhorizons.angelica.glsm.backend.BackendManager;
@@ -404,7 +405,8 @@ public final class GpuTerrainCuller {
         if (uboBytes == null) {
             uboBytes = FrustumExtractor.allocateUboByteBuffer();
         }
-        final boolean bypass = ShadowRenderer.ACTIVE || Iris.enabled && Iris.getPipelineManager().getPipelineNullable().shouldDisableFrustumCulling();
+        final boolean bypass = ShadowRenderer.ACTIVE || TerrainView.current().disableCulling()
+            || Iris.enabled && Iris.getPipelineManager().getPipelineNullable().shouldDisableFrustumCulling();
         if (mvp == null) mvp = new Matrix4f();
         FrustumExtractor.writeFrustum(matrices.projection(), matrices.modelView(), camera, mvp, uboBytes);
         FrustumExtractor.patchBypassFrustum(bypass, uboBytes);

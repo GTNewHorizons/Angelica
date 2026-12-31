@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.rendering.celeritas;
 
+import com.gtnewhorizons.angelica.api.terrain.TerrainRendering;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
 import com.gtnewhorizons.angelica.glsm.backend.BackendManager;
 import com.gtnewhorizons.angelica.proxy.ClientProxy;
@@ -61,6 +62,7 @@ public final class TerrainVertexFormats {
     }
 
     public static ChunkVertexType forVanilla() {
+        if (TerrainRendering.isFullPrecision()) return ChunkMeshFormats.VANILLA_LIKE;
         if (pullingActive() && (RenderSystem.bufferTexturesAreStorageBuffers() || VertexFetchMode.select(ChunkMeshFormats.QUAD_RELATIVE.getLayout()) == VertexFetchMode.PULLED_STORAGE)) {
             return ChunkMeshFormats.QUAD_RELATIVE;
         }

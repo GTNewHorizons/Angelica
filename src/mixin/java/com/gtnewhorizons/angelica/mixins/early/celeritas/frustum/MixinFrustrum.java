@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.mixins.early.celeritas.frustum;
 
+import com.gtnewhorizons.angelica.api.terrain.TerrainView;
 import com.gtnewhorizons.angelica.mixins.interfaces.ClippingHelperExt;
 import net.minecraft.client.renderer.culling.ClippingHelper;
 import net.minecraft.client.renderer.culling.Frustrum;
@@ -44,7 +45,7 @@ public abstract class MixinFrustrum implements ViewportProvider {
         // Shadow frustum subclasses override this via their own ViewportProvider impl.
         // This default handles vanilla Frustrum only, using the per-instance snapshot.
         return new Viewport(
-            new SimpleFrustum(this.celeritas$snapshot),
+            TerrainView.current().disableCulling() ? (x0, y0, z0, x1, y1, z1) -> true : new SimpleFrustum(this.celeritas$snapshot),
             new Vector3d(this.xPosition, this.yPosition, this.zPosition)
         );
     }

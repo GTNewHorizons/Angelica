@@ -7,7 +7,9 @@ import com.gtnewhorizons.angelica.glsm.ffp.FfpExtendedAttribs;
 import com.gtnewhorizons.angelica.proxy.ClientProxy;
 import com.gtnewhorizons.angelica.rendering.BlockMaterialAttribute;
 import com.gtnewhorizons.angelica.rendering.StateAwareTessellator;
+import com.gtnewhorizons.angelica.rendering.celeritas.AngelicaRenderSectionManager;
 import com.gtnewhorizons.angelica.rendering.celeritas.BlockRenderLayer;
+import com.gtnewhorizons.angelica.rendering.celeritas.CeleritasWorldRenderer;
 import com.gtnewhorizons.angelica.utils.AnimationsRenderUtils;
 import com.prupe.mcpatcher.mal.block.RenderBlocksUtils;
 import me.jellysquid.mods.sodium.client.gui.options.named.MipmapGeneration;
@@ -24,10 +26,12 @@ import net.minecraft.block.BlockStaticLiquid;
 import net.minecraft.block.material.Material;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.Tessellator;
+import net.minecraft.entity.Entity;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.World;
+import org.embeddedt.embeddium.impl.render.chunk.RenderSection;
 import org.embeddedt.embeddium.impl.render.chunk.terrain.material.parameters.AlphaCutoffParameter;
 
 import java.util.Map;
@@ -46,8 +50,56 @@ public final class TerrainRendering {
     private static boolean terrainDrawPushed;
     private static int ownAttributesDepth;
     private static int terrainReloadCount;
+    private static boolean fullPrecision;
+    private static TerrainRegionFilter regionFilter;
+
+    @FunctionalInterface
+    public interface SectionVisitor {
+        void visit(int sectionX, int sectionY, int sectionZ);
+    }
 
     private TerrainRendering() {}
+
+    /** Set before reloading terrain. Only affects the built-in terrain format without shader packs. */
+    public static boolean setFullPrecision(boolean enabled) {
+        requireRenderThread();
+        final boolean previous = fullPrecision;
+        fullPrecision = enabled;
+        return previous;
+    }
+
+    public static boolean isFullPrecision() {
+        return fullPrecision;
+    }
+
+    private static AngelicaRenderSectionManager sections() {
+        final var renderer = CeleritasWorldRenderer.getInstanceOrNull();
+        return renderer == null ? null : renderer.getRenderSectionManager();
+    }
+
+    /** Increments on section changes. Returns -1 outside a world. */
+    public static long getSectionRevision() {
+        requireRenderThread();
+        final var manager = sections();
+        return manager == null ? -1 : manager.getSectionRevision();
+    }
+
+    /** Includes off-screen sections. Do not reload terrain during traversal. */
+    public static void forEachSection(SectionVisitor action) {
+        requireRenderThread();
+        final var manager = sections();
+        if (manager == null) return;
+        for (RenderSection section : manager.getAllRenderSections()) {
+            action.visit(section.getChunkX(), section.getChunkY(), section.getChunkZ());
+        }
+    }
+
+    /** Coordinates are in sections, not blocks. */
+    public static void rebuildSection(int sectionX, int sectionY, int sectionZ, boolean important) {
+        requireRenderThread();
+        final var manager = sections();
+        if (manager != null) manager.scheduleRebuild(sectionX, sectionY, sectionZ, important);
+    }
 
     /**
      * Uses the pack's terrain program until {@link #endTerrainDraw} instead of the current phase's. The outermost call
@@ -80,6 +132,18 @@ public final class TerrainRendering {
         return terrainReloadCount;
     }
 
+    /** Pass null to draw all visible regions. */
+    public static TerrainRegionFilter setRegionFilter(TerrainRegionFilter filter) {
+        requireRenderThread();
+        final TerrainRegionFilter previous = regionFilter;
+        regionFilter = filter;
+        return previous;
+    }
+
+    public static TerrainRegionFilter getRegionFilter() {
+        return regionFilter;
+    }
+
     /** Called by the world renderer when it reloads terrain */
     public static void onTerrainReload() {
         terrainReloadCount++;
@@ -87,6 +151,7 @@ public final class TerrainRendering {
 
     /** Called after a crash recovery. Drops scopes a draw left open when it threw. */
     public static void resetAfterCrash() {
+        TerrainView.set(TerrainView.DEFAULT);
         terrainDrawDepth = 0;
         terrainDrawPushed = false;
         ownAttributesDepth = 0;
@@ -326,9 +391,25 @@ public final class TerrainRendering {
         }
     }
 
+    /** Reruns the visibility search. Meshes are kept. */
+    public static void refreshVisibility() {
+        requireRenderThread();
+        invalidateVisibility();
+    }
+
+    static void invalidateVisibility() {
+        final var manager = sections();
+        if (manager != null) manager.markGraphDirty();
+    }
+
     static void requireRenderThread() {
         if (!TessellatorManager.isOnMainThread()) {
             throw new IllegalStateException("Angelica's terrain API is render thread only");
         }
+    }
+
+    public static boolean isEntityVisible(Entity entity) {
+        final var renderer = CeleritasWorldRenderer.getInstanceOrNull();
+        return renderer == null || renderer.isEntityVisible(entity);
     }
 }
