@@ -78,7 +78,7 @@ public class CompatShaderTransformer {
         "gl_Vertex", "gl_MultiTexCoord", "gl_TexCoord", "gl_Normal", "ftransform",
         "texture2D", "texture3D", "texelFetch2D", "texelFetch3D", "textureSize2D",
         "shadow2D", "gl_FrontLightModelProduct",
-        "gl_LightSource", "gl_FrontMaterial"
+        "gl_LightSource", "gl_FrontMaterial", "gl_FrontLightProduct"
     );
 
     private static final Pattern NEEDS_TRANSFORM_PATTERN = Pattern.compile(
@@ -236,23 +236,35 @@ public class CompatShaderTransformer {
         }
 
         // gl_LightSource[i] -> struct + uniform array (both via injectFunction to keep struct before uniform)
-        if (source.contains("gl_LightSource")) {
+        final boolean products = source.contains("gl_FrontLightProduct");
+        if (products || source.contains("gl_LightSource")) {
             transformer.injectFunction("struct angelica_LightSourceParameters {"
                     + "vec4 ambient;vec4 diffuse;vec4 specular;vec4 position;vec4 halfVector;"
                     + "vec3 spotDirection;float spotExponent;float spotCutoff;float spotCosCutoff;"
                     + "float constantAttenuation;float linearAttenuation;float quadraticAttenuation;"
                     + "};");
-            transformer.injectFunction("uniform angelica_LightSourceParameters angelica_LightSource[2];");
+            transformer.injectFunction("uniform angelica_LightSourceParameters angelica_LightSource[" + GLContextState.LIGHT_COUNT + "];");
             transformer.rename("gl_LightSource", "angelica_LightSource");
         }
 
         // gl_FrontMaterial -> struct + uniform (both via injectFunction to keep struct before uniform)
-        if (source.contains("gl_FrontMaterial")) {
+        if (products || source.contains("gl_FrontMaterial")) {
             transformer.injectFunction("struct angelica_MaterialParameters {"
                     + "vec4 emission;vec4 ambient;vec4 diffuse;vec4 specular;float shininess;"
                     + "};");
             transformer.injectFunction("uniform angelica_MaterialParameters angelica_FrontMaterial;");
             transformer.rename("gl_FrontMaterial", "angelica_FrontMaterial");
+        }
+
+        if (products) {
+            transformer.injectFunction("struct angelica_LightProducts {vec4 ambient;vec4 diffuse;vec4 specular;};");
+            transformer.injectFunction("angelica_LightProducts angelica_FrontLightProduct[" + GLContextState.LIGHT_COUNT + "];");
+            transformer.rename("gl_FrontLightProduct", "angelica_FrontLightProduct");
+            transformer.prependMain("for (int i = 0; i < " + GLContextState.LIGHT_COUNT + "; ++i) {"
+                    + "angelica_FrontLightProduct[i] = angelica_LightProducts("
+                    + "angelica_FrontMaterial.ambient * angelica_LightSource[i].ambient,"
+                    + "angelica_FrontMaterial.diffuse * angelica_LightSource[i].diffuse,"
+                    + "angelica_FrontMaterial.specular * angelica_LightSource[i].specular);}");
         }
 
         // gl_FrontColor (vertex) -> gl_Color (fragment) varying chain

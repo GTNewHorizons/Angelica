@@ -21,6 +21,7 @@ import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 
 import java.nio.FloatBuffer;
+import java.util.Arrays;
 
 import static com.gtnewhorizons.angelica.glsm.backend.BackendManager.RENDER_BACKEND;
 
@@ -53,32 +54,31 @@ public class CompatUniformManager {
     static final int LOC_CLIP_PLANES = 17;
     static final int LOC_CLIP_PLANES_ENABLED = 18;
 
-    // Light source fields: 12 per light × 2 lights = 24 locations
     static final int LIGHT_FIELDS = 12;
     static final int LF_AMBIENT = 0, LF_DIFFUSE = 1, LF_SPECULAR = 2, LF_POSITION = 3;
     static final int LF_HALF_VECTOR = 4, LF_SPOT_DIRECTION = 5, LF_SPOT_EXPONENT = 6;
     static final int LF_SPOT_CUTOFF = 7, LF_SPOT_COS_CUTOFF = 8;
     static final int LF_CONSTANT_ATTEN = 9, LF_LINEAR_ATTEN = 10, LF_QUADRATIC_ATTEN = 11;
-    static final int LOC_LIGHT_BASE = 19;
 
     // Material fields: 5 locations
     static final int MF_EMISSION = 0, MF_AMBIENT = 1, MF_DIFFUSE = 2, MF_SPECULAR = 3, MF_SHININESS = 4;
     static final int MAT_FIELDS = 5;
-    static final int LOC_MAT_BASE = LOC_LIGHT_BASE + 2 * LIGHT_FIELDS; // 43
+    static final int LOC_MAT_BASE = 19;
 
-    static final int LOC_IRIS_MODELVIEW_INVERSE = LOC_MAT_BASE + MAT_FIELDS; // 48
-    static final int LOC_IRIS_PROJECTION_INVERSE = LOC_IRIS_MODELVIEW_INVERSE + 1; // 49
+    static final int LOC_IRIS_MODELVIEW_INVERSE = LOC_MAT_BASE + MAT_FIELDS;
+    static final int LOC_IRIS_PROJECTION_INVERSE = LOC_IRIS_MODELVIEW_INVERSE + 1;
 
-    static final int LOC_FOG_MODE = LOC_IRIS_PROJECTION_INVERSE + 1; // 50
-    static final int LOC_FOG_PARAMS = LOC_FOG_MODE + 1; // 51
-    static final int LOC_FOG_DISTANCE_MODE = LOC_FOG_PARAMS + 1; // 52
+    static final int LOC_FOG_MODE = LOC_IRIS_PROJECTION_INVERSE + 1;
+    static final int LOC_FOG_PARAMS = LOC_FOG_MODE + 1;
+    static final int LOC_FOG_DISTANCE_MODE = LOC_FOG_PARAMS + 1;
 
-    static final int LOC_MODELVIEW_PROJECTION = LOC_FOG_DISTANCE_MODE + 1; // 53
+    static final int LOC_MODELVIEW_PROJECTION = LOC_FOG_DISTANCE_MODE + 1;
 
-    static final int LOC_CURRENT_TEX_COORD_2 = LOC_MODELVIEW_PROJECTION + 1; // 54
-    static final int LOC_CURRENT_TEX_COORD_3 = LOC_CURRENT_TEX_COORD_2 + 1; // 55
+    static final int LOC_CURRENT_TEX_COORD_2 = LOC_MODELVIEW_PROJECTION + 1;
+    static final int LOC_CURRENT_TEX_COORD_3 = LOC_CURRENT_TEX_COORD_2 + 1;
 
-    static final int LOC_COUNT = LOC_CURRENT_TEX_COORD_3 + 1; // 56
+    static final int LOC_LIGHT_BASE = LOC_CURRENT_TEX_COORD_3 + 1;
+    static final int LOC_COUNT = LOC_LIGHT_BASE + 2 * LIGHT_FIELDS;
 
     private static final String[] LIGHT_FIELD_NAMES = {
         "ambient", "diffuse", "specular", "position", "halfVector",
@@ -92,7 +92,7 @@ public class CompatUniformManager {
     private static final String[] UNIFORM_NAMES;
 
     static {
-        UNIFORM_NAMES = new String[LOC_COUNT];
+        UNIFORM_NAMES = new String[LOC_LIGHT_BASE + GLContextState.LIGHT_COUNT * LIGHT_FIELDS];
         UNIFORM_NAMES[LOC_MODELVIEW] = "angelica_ModelViewMatrix";
         UNIFORM_NAMES[LOC_MODELVIEW_INVERSE] = "angelica_ModelViewMatrixInverse";
         UNIFORM_NAMES[LOC_PROJECTION] = "angelica_ProjectionMatrix";
@@ -120,7 +120,7 @@ public class CompatUniformManager {
         UNIFORM_NAMES[LOC_CLIP_PLANES_ENABLED] = "angelica_ClipPlanesEnabled";
         UNIFORM_NAMES[LOC_CURRENT_TEX_COORD_2] = "angelica_CurrentTexCoord2";
         UNIFORM_NAMES[LOC_CURRENT_TEX_COORD_3] = "angelica_CurrentTexCoord3";
-        for (int li = 0; li < 2; li++) {
+        for (int li = 0; li < GLContextState.LIGHT_COUNT; li++) {
             for (int fi = 0; fi < LIGHT_FIELDS; fi++) {
                 UNIFORM_NAMES[LOC_LIGHT_BASE + li * LIGHT_FIELDS + fi] = "angelica_LightSource[" + li + "]." + LIGHT_FIELD_NAMES[fi];
             }
@@ -139,11 +139,13 @@ public class CompatUniformManager {
         int lastMvGen = -1, lastMvLinearGen = -1, lastProjGen = -1, lastTexMatGen = -1;
         int lastFragmentGen = -1, lastLightingGen = -1, lastClipPlaneGen = -1, lastTexCoordGen = -1;
         int lastFogMode = -1, lastFogDistanceMode = -1;
-        final boolean lights;
+        final int lightCount;
         final boolean material;
         ProgramUniforms(int[] locs) {
             this.locs = locs;
-            this.lights = anyLocated(locs, LOC_LIGHT_BASE, LOC_MAT_BASE);
+            int end = locs.length;
+            while (end > LOC_LIGHT_BASE && locs[end - 1] == -1) end--;
+            this.lightCount = (end - LOC_LIGHT_BASE + LIGHT_FIELDS - 1) / LIGHT_FIELDS;
             this.material = anyLocated(locs, LOC_MAT_BASE, LOC_MAT_BASE + MAT_FIELDS);
         }
         private static boolean anyLocated(int[] locs, int from, int to) {
@@ -191,6 +193,13 @@ public class CompatUniformManager {
         }
 
         if (hasAny) {
+            // Only lighting programs need the locations beyond Minecraft's two item lights.
+            if (ProgramUniforms.anyLocated(locs, LOC_LIGHT_BASE, LOC_COUNT)) {
+                locs = Arrays.copyOf(locs, UNIFORM_NAMES.length);
+                for (int i = LOC_COUNT; i < locs.length; i++) {
+                    locs[i] = RENDER_BACKEND.getUniformLocation(program, UNIFORM_NAMES[i]);
+                }
+            }
             final ProgramUniforms uniforms = new ProgramUniforms(locs);
             final boolean locked = GLStateManager.acquireDrawLock();
             try {
@@ -250,7 +259,7 @@ public class CompatUniformManager {
         if (litGen != pu.lastLightingGen) {
             pu.lastLightingGen = litGen;
             if (locs[LOC_SCENE_COLOR] != -1) uploadSceneColor(locs);
-            if (pu.lights) uploadLightSources(locs);
+            if (pu.lightCount != 0) uploadLightSources(locs, pu.lightCount);
             if (pu.material) uploadMaterial(locs);
         }
 
@@ -430,9 +439,9 @@ public class CompatUniformManager {
         RENDER_BACKEND.uniform4(locs[LOC_SCENE_COLOR], vec4Buf);
     }
 
-    private static void uploadLightSources(int[] locs) {
+    private static void uploadLightSources(int[] locs, int lightCount) {
         final LightStateStack[] lights = GLSMLighting.getLightDataStates();
-        for (int li = 0; li < 2; li++) {
+        for (int li = 0; li < lightCount; li++) {
             final int base = LOC_LIGHT_BASE + li * LIGHT_FIELDS;
             final LightState light = lights[li];
 

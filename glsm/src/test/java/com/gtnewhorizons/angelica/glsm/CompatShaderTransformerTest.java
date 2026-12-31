@@ -37,6 +37,13 @@ class CompatShaderTransformerTest {
 
     static Stream<Arguments> rewrites() {
         return Stream.of(
+            Arguments.of("indexed front light products", true, """
+                #version 120
+                void main() {
+                    for (int i = 0; i < 3; ++i) gl_FragColor += gl_FrontLightProduct[i].diffuse;
+                }
+                """, strings("angelica_FrontLightProduct [ 8 ]", "angelica_LightSource [ 8 ]", "angelica_FrontMaterial . diffuse"),
+                strings("gl_FrontLightProduct")),
             Arguments.of("modelview and projection matrices", false, """
                 #version 120
                 void main() {
