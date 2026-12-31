@@ -1,6 +1,7 @@
 package com.gtnewhorizons.angelica.rendering.tesr;
 
 import com.gtnewhorizon.gtnhlib.client.renderer.MatrixHelper;
+import com.gtnewhorizons.angelica.api.tesr.BatchDrawState;
 import com.gtnewhorizons.angelica.glsm.GLSMFramebuffer;
 import com.gtnewhorizons.angelica.glsm.GLSMMatrices;
 import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
@@ -16,6 +17,8 @@ import org.lwjgl.opengl.GL30;
 public final class BatchDrawDefaults {
     private static final Matrix4f IDENTITY = new Matrix4f();
     private static int passFramebuffer = -1;
+    private static BatchDrawState drawState;
+    private static boolean drawStateOpen;
 
     private final Matrix4f callerTextureMatrix = new Matrix4f();
     private int callerFramebuffer = -1;
@@ -23,6 +26,13 @@ public final class BatchDrawDefaults {
     private boolean textureMatrixReset;
     private boolean filterPaused;
     private boolean overridesCleared;
+    private BatchDrawState openedState;
+
+    public static BatchDrawState setDrawState(BatchDrawState state) {
+        final BatchDrawState previous = drawState;
+        drawState = state;
+        return previous;
+    }
 
     public static void capturePassFramebuffer() {
         passFramebuffer = GLSMFramebuffer.getDrawFramebuffer();
@@ -59,9 +69,20 @@ public final class BatchDrawDefaults {
             PassOverride.NONE.apply();
             overridesCleared = true;
         }
+        // Peeling keeps the model and TESR sources open together
+        if (drawState != null && !drawStateOpen && drawState.begin()) {
+            openedState = drawState;
+            drawStateOpen = true;
+        }
     }
 
     public void restore() {
+        if (openedState != null) {
+            final BatchDrawState state = openedState;
+            openedState = null;
+            drawStateOpen = false;
+            state.end();
+        }
         if (overridesCleared) {
             overridesCleared = false;
             PassOverride.NONE.clear();

@@ -22,6 +22,7 @@ import com.gtnewhorizons.angelica.glsm.GLStateManager;
 import com.gtnewhorizons.angelica.glsm.StateSet;
 import com.gtnewhorizons.angelica.glsm.ffp.FFPVertexLighting;
 import com.gtnewhorizons.angelica.glsm.ffp.ShaderManager;
+import com.gtnewhorizons.angelica.glsm.hooks.BatchStateGuard;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMConfig;
 import com.gtnewhorizons.angelica.glsm.streaming.PersistentStreamingBuffer;
 import com.gtnewhorizons.angelica.glsm.streaming.StreamingUploader;
@@ -688,7 +689,12 @@ public class BatchingFontRenderer {
 
     public void beginDeferredBatch() {
         if (batchDepth == 0 && shouldDeferNow() && deferredIdxPos / 6 > QUAD_BUDGET / 2) {
-            flushDeferredText();
+            BatchStateGuard.suspend();
+            try {
+                flushDeferredText();
+            } finally {
+                BatchStateGuard.resume();
+            }
         }
         beginBatch();
     }
