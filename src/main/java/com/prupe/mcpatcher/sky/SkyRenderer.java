@@ -14,6 +14,9 @@ import net.minecraft.world.World;
 
 import org.lwjgl.opengl.GL11;
 
+import com.gtnewhorizons.angelica.api.shaders.CelestialDraw;
+import com.gtnewhorizons.angelica.api.shaders.SkyLayerFilter;
+import com.gtnewhorizons.angelica.api.shaders.SkyLayerListener;
 import com.gtnewhorizons.angelica.glsm.GLSMCurrentAttribs;
 import com.gtnewhorizons.angelica.glsm.GLSMEnable;
 import com.gtnewhorizons.angelica.glsm.GLSMMatrices;
@@ -36,8 +39,13 @@ public class SkyRenderer {
     public static final double horizonHeight = MCPatcherForgeConfig.BetterSkies.horizon;
 
     private static double worldTime;
+    private static float partialTicks;
     private static float celestialAngle;
     private static float rainStrength;
+
+    private static CelestialDraw celestialDraw;
+    private static SkyLayerFilter layerFilter;
+    private static SkyLayerListener layerListener;
 
     private static final Map<Integer, WorldEntry> worldSkies = new HashMap<>();
     private static WorldEntry currentWorld;
@@ -77,29 +85,49 @@ public class SkyRenderer {
             currentWorld = newEntry;
             active = currentWorld.active();
             if (active) {
-                worldTime = world.getWorldTime() + partialTick;
+                partialTicks = partialTick;
+                worldTime = world.getWorldTime() + (double) partialTick;
                 rainStrength = 1.0f - world.getRainStrength(partialTick);
                 SkyRenderer.celestialAngle = celestialAngle;
             }
         }
     }
 
+    public static SkyLayerListener setLayerListener(SkyLayerListener listener) {
+        final SkyLayerListener previous = layerListener;
+        layerListener = listener;
+        return previous;
+    }
+
     public static void renderAll() {
         if (active) {
             currentWorld.renderAll();
+            if (layerListener != null && rainStrength > 0.0f) {
+                layerListener.afterLayers(partialTicks);
+            }
         }
     }
 
+    public static CelestialDraw setCelestialDraw(CelestialDraw listener) {
+        final CelestialDraw previous = celestialDraw;
+        celestialDraw = listener;
+        return previous;
+    }
+
     public static ResourceLocation setupCelestialObject(ResourceLocation defaultTexture) {
-        if (active) {
-            Layer.clearBlendingMethod();
-            Layer layer = currentWorld.getCelestialObject(defaultTexture);
-            if (layer != null) {
-                layer.setBlendingMethod(rainStrength);
-                return layer.texture;
-            }
-        }
-        return defaultTexture;
+        if (!active) return defaultTexture;
+        Layer.clearBlendingMethod();
+        final Layer layer = currentWorld.getCelestialObject(defaultTexture);
+        if (layer != null) layer.setBlendingMethod(rainStrength);
+        final ResourceLocation texture = layer == null ? defaultTexture : layer.texture;
+        if (celestialDraw != null) celestialDraw.setup(defaultTexture, texture, rainStrength);
+        return texture;
+    }
+
+    public static SkyLayerFilter setLayerFilter(SkyLayerFilter filter) {
+        final SkyLayerFilter previous = layerFilter;
+        layerFilter = filter;
+        return previous;
     }
 
     private static WorldEntry getWorldEntry(int worldType) {
@@ -136,6 +164,9 @@ public class SkyRenderer {
                     }
                 } else if (layer.properties.valid()) {
                     logger.fine("loaded %s", resource);
+                    if (layerFilter != null && !layerFilter.include(resource, layer.texture,
+                        layer.properties.getString("source", ""), layer.properties.getString("texture", ""),
+                        layer.properties.getString("resource", ""))) continue;
                     skies.add(layer);
                     textures.add(layer.texture);
                 }

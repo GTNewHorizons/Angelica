@@ -10,6 +10,8 @@ import org.lwjgl.opengl.GL11;
 
 public class RenderStars {
 
+    private static Runnable renderer;
+
     //private static final ResourceLocation locationStarsPng = new ResourceLocation("textures/colormap/stars.png");
 
     public static void reloadStarRenderList(RenderGlobal render) {
@@ -18,7 +20,17 @@ public class RenderStars {
         GLSMDraws.glEndList();
     }
 
+    public static Runnable setRenderer(Runnable replacement) {
+        final Runnable previous = renderer;
+        renderer = replacement;
+        return previous;
+    }
+
     public static void renderStars() {
+        if (renderer != null) {
+            renderer.run();
+            return;
+        }
         final int totalStars = (int)Settings.TOTAL_STARS.option.getStore();
         if(totalStars <= 0) {
             return;
