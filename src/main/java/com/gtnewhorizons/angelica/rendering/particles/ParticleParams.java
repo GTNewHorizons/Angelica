@@ -1,6 +1,8 @@
 package com.gtnewhorizons.angelica.rendering.particles;
 
-public final class ParticleParams {
+import com.gtnewhorizons.angelica.api.particles.ParticleRendering.Center;
+
+public final class ParticleParams implements Center {
 
     public float centerX;
     public float centerY;
@@ -13,4 +15,11 @@ public final class ParticleParams {
     public int colorABGR;
     public int brightness;
     public int packedIds;
+
+    @Override
+    public void set(double x, double y, double z) {
+        centerX = (float) x;
+        centerY = (float) y;
+        centerZ = (float) z;
+    }
 }
