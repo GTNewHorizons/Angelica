@@ -24,6 +24,7 @@ import com.gtnewhorizons.angelica.vulkan.shader.VulkanProgram;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL32;
 import org.lwjgl.opengl.GL33;
 import org.lwjgl.opengl.GL40;
@@ -132,6 +133,11 @@ final class DrawCall implements RecorderLayer {
     }
 
     private boolean isRenderable() {
+        updateChecks();
+        return !samplersConflict && !dualSourceConflict;
+    }
+
+    private void updateChecks() {
         final ProgramExecutable e = executable;
         if (e != checkedExecutable || e != null && e.unitsGeneration != checkedUnits) {
             checkedExecutable = e;
@@ -143,7 +149,6 @@ final class DrawCall implements RecorderLayer {
             checkedTargets = targets;
             dualSourceConflict = readsSecondSource(c, targets.formats.colorCount());
         }
-        return !samplersConflict && !dualSourceConflict;
     }
 
     private static boolean readsSecondSource(GLContextState c, int slots) {
@@ -178,11 +183,7 @@ final class DrawCall implements RecorderLayer {
             Approximation.ADJACENCY.report();
             return false;
         }
-        if (lastDrawThrew) {
-            moved = GLContextState.GEN_ALL;
-            pipelineMoved = true;
-        }
-        lastDrawThrew = true;
+        beginInputs();
         boolean ready = false;
         try {
             ready = start(topology, first, count, firstInstance, instances);
@@ -192,6 +193,28 @@ final class DrawCall implements RecorderLayer {
             GlErrors.reportOutOfMemory(e);
         }
         return ready;
+    }
+
+    private void beginInputs() {
+        if (lastDrawThrew) {
+            moved = GLContextState.GEN_ALL;
+            pipelineMoved = true;
+        }
+        lastDrawThrew = true;
+    }
+
+    void prepare(GLContextState c, int mode) {
+        this.c = c;
+        indexType = 0;
+        if (session.framebuffers.status(GL30.GL_DRAW_FRAMEBUFFER) != GL30.GL_FRAMEBUFFER_COMPLETE || !resolve() || executable == null) return;
+        moved |= r.tracker.moved(c);
+        updateChecks();
+        if (dualSourceConflict || (drawableModes >>> mode & 1) == 0 || emulatesLogicOp && c.colorLogicOpState.isEnabled()) return;
+        beginInputs();
+        updateInputs(Topology.vk(mode));
+        session.pipelines.prepare(key.encode(state), state);
+        pipelineMoved = true;
+        lastDrawThrew = false;
     }
 
     private boolean start(int topology, int first, int count, int firstInstance, int instances) {
@@ -252,7 +275,11 @@ final class DrawCall implements RecorderLayer {
         pipeline = null;
         if (session.draws.hasFailed(key)) return true;
         try {
-            pipeline = session.pipelines.get(key, state);
+            pipeline = session.pipelines.find(key);
+            if (pipeline == null) {
+                final boolean mayBeLeftOut = c.mayLeaveOutDraw() && !executable.writesStorage();
+                pipeline = mayBeLeftOut ? session.pipelines.getOrStart(key, state) : session.pipelines.get(key, state);
+            }
         } catch (VulkanException failure) {
             pipelineMoved = session.draws.retriesAfterFailure(key, c.effectiveProgram, state, failure);
             return true;
@@ -260,7 +287,8 @@ final class DrawCall implements RecorderLayer {
             linkedAgain(gone);
             return false;
         }
-        recent[slot] = pipeline;
+        if (pipeline == null) pipelineMoved = true;
+        else recent[slot] = pipeline;
         return true;
     }
 

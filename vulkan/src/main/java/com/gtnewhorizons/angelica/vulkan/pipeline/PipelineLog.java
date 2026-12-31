@@ -24,6 +24,7 @@ final class PipelineLog {
     private static final String LAYER = "vk-pipeline-log";
     private static final int PACKS_KEPT = 16;
     private static final int MAX_ROWS = 4096;
+    private static final int HEADER_BYTES = 2 * Long.BYTES + 1;
 
     private static final class Book {
         final String pack;
@@ -164,6 +165,14 @@ final class PipelineLog {
             out.writeBoolean(s == null);
             if (s != null) write(out, s);
         });
+    }
+
+    static PipelineState copy(PipelineState s) {
+        final ByteBuffer row = ByteBuffer.wrap(encode(s.stages, s));
+        row.position(HEADER_BYTES);
+        final PipelineState copy = read(row);
+        copy.stages = s.stages;
+        return copy;
     }
 
     private static void write(DataOutputStream out, PipelineState s) throws IOException {

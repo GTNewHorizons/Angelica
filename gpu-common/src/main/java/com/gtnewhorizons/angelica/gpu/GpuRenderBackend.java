@@ -26,6 +26,7 @@ public abstract class GpuRenderBackend extends RenderBackend {
     @Override public boolean hidesMacOsFromShaderPacks() { return true; }
     @Override public boolean hasSwapchainBackpressure() { return true; }
     @Override public boolean wantsDisplayUpdateGateTiming() { return false; }
+    @Override public boolean preparesDraws() { return true; }
     @Override public void parkNanos(long nanos) { SDLTimer.SDL_DelayNS(nanos); }
 
     @Override public void genTextures(IntBuffer textures) {

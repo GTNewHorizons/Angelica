@@ -100,6 +100,14 @@ public class RendererOptionPages {
                         .build());
             }
         }
+        if (sdlAvailable || offersVulkan) {
+            settings.add(OptionImpl.createBuilder(boolean.class, angelicaOpts)
+                        .setName(I18n.format("options.angelica.renderer.asyncShaderCompilation"))
+                        .setTooltip(I18n.format("options.angelica.renderer.asyncShaderCompilation.tooltip"))
+                        .setControl(TickBoxControl::new)
+                        .setBinding((opts, value) -> AngelicaConfig.asyncShaderCompilation = value, opts -> AngelicaConfig.asyncShaderCompilation)
+                        .build());
+        }
         settings.add(OptionImpl.createBuilder(GLVersionChoice.class, angelicaOpts)
                         .setName(I18n.format("options.angelica.renderer.glVersion"))
                         .setTooltip(I18n.format("options.angelica.renderer.glVersion.tooltip"))

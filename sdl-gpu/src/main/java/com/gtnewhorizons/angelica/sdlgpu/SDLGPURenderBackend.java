@@ -23,7 +23,6 @@ import com.gtnewhorizons.angelica.glsm.backend.ScreenCapture;
 import com.gtnewhorizons.angelica.glsm.backend.convert.PrimitiveSupport;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMConfig;
 import com.gtnewhorizons.angelica.glsm.shader.GlslVulkanPreprocess;
-import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.glsm.texture.TextureInfo;
 import com.gtnewhorizons.angelica.glsm.texture.TextureInfoCache;
 import com.gtnewhorizons.angelica.glsm.texture.TextureStaging;
@@ -371,9 +370,10 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
             LOG.warn("Swapchain texture format: 0x{} (12=B8G8R8A8_UNORM, 53=B8G8R8A8_SRGB, 4=R8G8B8A8_UNORM)", Integer.toHexString(cachedSwapchainFormatArray[0]));
         }
         pipelineStore.setBufferHandleResolver(resourceManager::getBufferHandle);
-        pipelineStore.setVertexVariantResolver(shaderManager::getOrBuildVertexVariant);
+        pipelineStore.setVertexVariantResolver(shaderManager::vertexVariant);
         resourceManager.setBufferLivenessListener(this::markAllPipelineInputDirty);
         shaderManager.setUniformReleaseListener(this::releaseUniformStagingAllThreads);
+        shaderManager.setShaderReleaseListener(pipelineStore::releaseProgram);
         fenceTracker.setUnresolvedFenceFlush(this::midFrameFenceFlush);
         frameManager.setMainThread(GLStateManager.getMainThread());
         if (!SystemProperties.DISABLE_SDL_PRESENTER_THREAD) {
@@ -500,6 +500,7 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
             transferThread = null;
             resourceManager.setTransferThread(null);
         }
+        pipelineStore.stopBackground();
         Submits.waitIdle(dev);
         frameManager.releasePresentFences();
         frameManager.endFrame();
@@ -1347,6 +1348,12 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
         if (device.getDevice() != 0) {
             Submits.waitIdle(device.getDevice());
         }
+    }
+
+    @Override public void prepareDraw(int mode) {
+        final ContextState st = s();
+        drawDispatch.setPrimitiveTypeForDraw(st, FormatMap.mapPrimitiveType(mode));
+        st.pipeline.prepare(pipelineStore, st, st.boundFboId != 0);
     }
 
     @Override protected void issueDrawArrays(int mode, int first, int count) {
@@ -2620,16 +2627,12 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
             return;
         }
         shaderManager.ensureSdlShaders(prog);
-        cs.pipeline.vertexShader = prog.sdl(ShaderType.VERTEX).sdlShader;
-        cs.pipeline.fragmentShader = prog.sdl(ShaderType.FRAGMENT).sdlShader;
-        cs.pipeline.programId = program;
-        cs.pipeline.maxFragOutputLocation = prog.maxFragOutputLocation;
-        cs.pipeline.setVertexInputs(prog.vertexInputMask, prog.vertexInputVecSize, prog.vertexInputBaseType, prog.vertexInputName, prog.vertexInputSetId);
+        cs.pipeline.useProgram(prog, program);
         cs.pipeline.markInputDirty();
-        cs.pipeline.markShaderDirty();
         cs.appliedLogicOpKey = 0;
         cs.activeLogicOpVariant = null;
     }
+
     @Override public void useProgram(int program) {
         final ContextState cs = s();
         final ContextState st = cs;
@@ -2643,10 +2646,7 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
         st.activeLogicOpVariant = null;
         if (program == 0) {
             st.boundProgramObj = null;
-            cs.pipeline.vertexShader = 0;
-            cs.pipeline.fragmentShader = 0;
-            cs.pipeline.programId = 0;
-            cs.pipeline.markShaderDirty();
+            cs.pipeline.invalidateShaderHandles();
             return;
         }
         final ShaderManager.ProgramObject prog = shaderManager.getProgram(program);
@@ -2655,20 +2655,12 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
             if (missingProgramWarned.add(program)) {
                 LOG.warn("useProgram({}): program object missing from shaderManager (was it deleted?); zeroing pipeline shaders, draws will silently skip", program);
             }
-            cs.pipeline.vertexShader = 0;
-            cs.pipeline.fragmentShader = 0;
-            cs.pipeline.programId = 0;
-            cs.pipeline.markShaderDirty();
+            cs.pipeline.invalidateShaderHandles();
             return;
         }
         st.boundProgramObj = prog;
         shaderManager.ensureSdlShaders(prog);
-        cs.pipeline.vertexShader = prog.sdl(ShaderType.VERTEX).sdlShader;
-        cs.pipeline.fragmentShader = prog.sdl(ShaderType.FRAGMENT).sdlShader;
-        cs.pipeline.programId = program;
-        cs.pipeline.maxFragOutputLocation = prog.maxFragOutputLocation;
-        cs.pipeline.setVertexInputs(prog.vertexInputMask, prog.vertexInputVecSize, prog.vertexInputBaseType, prog.vertexInputName, prog.vertexInputSetId);
-        cs.pipeline.markShaderDirty();
+        cs.pipeline.useProgram(prog, program);
     }
 
     @Override public boolean supportsDebugOutput() { return debugLabels.isEnabled(); }

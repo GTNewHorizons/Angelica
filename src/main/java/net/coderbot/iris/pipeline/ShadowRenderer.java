@@ -10,6 +10,7 @@ import com.gtnewhorizons.angelica.config.AngelicaConfig;
 import com.gtnewhorizons.angelica.glsm.GLDebug;
 import com.gtnewhorizons.angelica.glsm.GLSMCurrentAttribs;
 import com.gtnewhorizons.angelica.glsm.GLSMDepthStencilAlpha;
+import com.gtnewhorizons.angelica.glsm.GLSMDraws;
 import com.gtnewhorizons.angelica.glsm.GLSMEnable;
 import com.gtnewhorizons.angelica.glsm.GLSMMatrices;
 import com.gtnewhorizons.angelica.glsm.GLSMAttribStack;
@@ -680,7 +681,12 @@ public class ShadowRenderer {
 		// Render all opaque terrain unless pack requests not to
 		if (shouldRenderTerrain) {
 			mc.renderEngine.bindTexture(TextureMap.locationBlocksTexture);
-			rg.sortAndRender(mc.renderViewEntity, 0, playerCamera.getPartialTicks());
+			final boolean leftOut = GLSMDraws.leaveOutUnbuiltDraws(false);
+			try {
+				rg.sortAndRender(mc.renderViewEntity, 0, playerCamera.getPartialTicks());
+			} finally {
+				GLSMDraws.leaveOutUnbuiltDraws(leftOut);
+			}
 		}
 
 		// Reset viewport in case terrain rendering changed it

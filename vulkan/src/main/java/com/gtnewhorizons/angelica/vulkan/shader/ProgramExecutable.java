@@ -73,6 +73,13 @@ public final class ProgramExecutable extends LinkedProgram {
         return location >= 0 && location < unitsByLocation.length ? unitsByLocation[location] : null;
     }
 
+    public boolean writesStorage() {
+        for (int i = 0, n = resources.size(); i < n; i++) {
+            if (resources.get(i).layout().active() && resources.get(i).layout().writable()) return true;
+        }
+        return false;
+    }
+
     public void uniformBlockBinding(int block, int bindingPoint) {
         final UniformBlock target = uniformBlocks.get(block);
         if (target.bindingPoint == bindingPoint) return;

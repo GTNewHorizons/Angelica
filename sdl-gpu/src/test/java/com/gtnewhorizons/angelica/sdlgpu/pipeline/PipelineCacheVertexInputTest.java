@@ -13,11 +13,15 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.util.spvc.Spvc;
 
 import java.util.Random;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.lwjgl.sdl.SDLGPU.SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM;
 import static org.lwjgl.sdl.SDLGPU.SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4;
@@ -132,15 +136,15 @@ class PipelineCacheVertexInputTest {
         final PipelineCache c = coercionCache("a_Object");
 
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            final PipelineCache.VertexInputResult r = c.buildVertexInput(store, cs, stack);
+            final PipelineCache.VertexInputResult r = c.buildVertexInput(store, cs, stack, false);
             assertNotNull(r);
-            assertEquals(0L, r.vertexShaderOverride());
+            assertNull(r.vertexVariant());
             assertEquals(SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, r.attrs().get(0).format());
         }
         assertEquals(1, store.loggedFormatSubstitution.size());
 
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            c.buildVertexInput(store, cs, stack);
+            c.buildVertexInput(store, cs, stack, false);
         }
         assertEquals(1, store.loggedFormatSubstitution.size(), "warning must not repeat per pipeline rebuild");
     }
@@ -152,9 +156,7 @@ class PipelineCacheVertexInputTest {
         enableAttrib(cs, 0, 4, GL11.GL_UNSIGNED_BYTE, false, false, 4);
         final PipelineCache c = coercionCache("a_Object");
 
-        final ShaderManager.VertexVariant variant = new ShaderManager.VertexVariant();
-        variant.sdlShader = 0xABCDL;
-        variant.inputBaseType[0] = Spvc.SPVC_BASETYPE_UINT32;
+        final ShaderManager.VertexVariant variant = new ShaderManager.VertexVariant(() -> 0xABCDL);
         final int[] seenKey = { 0 };
         store.setVertexVariantResolver((program, key, attribs) -> {
             seenKey[0]++;
@@ -169,13 +171,52 @@ class PipelineCacheVertexInputTest {
         });
 
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            final PipelineCache.VertexInputResult r = c.buildVertexInput(store, cs, stack);
+            final PipelineCache.VertexInputResult r = c.buildVertexInput(store, cs, stack, false);
             assertNotNull(r);
-            assertEquals(0xABCDL, r.vertexShaderOverride());
+            assertSame(variant, r.vertexVariant());
             assertEquals(SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4, r.attrs().get(0).format());
         }
         assertEquals(1, seenKey[0]);
         assertTrue(store.loggedFormatSubstitution.isEmpty(), "a converted attribute must not warn");
+    }
+
+    @Test
+    void aVariantThatFailsAheadIsReplacedByTheDraw() {
+        final ContextState cs = new ContextState();
+        cs.boundProgram = 7;
+        enableAttrib(cs, 0, 4, GL11.GL_UNSIGNED_BYTE, false, false, 4);
+        final PipelineCache c = coercionCache("a_Object");
+        final AtomicInteger built = new AtomicInteger();
+        final ShaderManager.VertexVariant variant = new ShaderManager.VertexVariant(() -> {
+            built.incrementAndGet();
+            return 0L;
+        });
+        store.setVertexVariantResolver((program, key, attribs) -> variant);
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            assertSame(variant, c.buildVertexInput(store, cs, stack, true).vertexVariant());
+            assertEquals(0, built.get(), "the drawing thread built it");
+            for (int i = 0; i < 2; i++) {
+                final PipelineCache.VertexInputResult r = c.buildVertexInput(store, cs, stack, false);
+                assertNull(r.vertexVariant());
+                assertEquals(SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, r.attrs().get(0).format());
+            }
+        }
+        assertEquals(1, built.get());
+    }
+
+    @Test
+    void aDrawWaitsForAVariantThatAWorkerBuilds() throws InterruptedException {
+        final AtomicReference<ShaderManager.VertexVariant> variant = new AtomicReference<>();
+        final AtomicLong seen = new AtomicLong();
+        final Thread draw = new Thread(() -> seen.set(variant.get().sdlShader()));
+        variant.set(new ShaderManager.VertexVariant(() -> {
+            draw.start();
+            while (draw.isAlive() && draw.getState() != Thread.State.BLOCKED) Thread.onSpinWait();
+            return 0xABCDL;
+        }));
+        assertEquals(0xABCDL, variant.get().sdlShader());
+        draw.join();
+        assertEquals(0xABCDL, seen.get());
     }
 
     @Test
@@ -188,8 +229,8 @@ class PipelineCacheVertexInputTest {
             throw new AssertionError("normalized attribute must not request a variant");
         });
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            final PipelineCache.VertexInputResult r = c.buildVertexInput(store, cs, stack);
-            assertEquals(0L, r.vertexShaderOverride());
+            final PipelineCache.VertexInputResult r = c.buildVertexInput(store, cs, stack, false);
+            assertNull(r.vertexVariant());
             assertEquals(SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, r.attrs().get(0).format());
         }
         assertTrue(store.loggedFormatSubstitution.isEmpty());
@@ -204,7 +245,7 @@ class PipelineCacheVertexInputTest {
         enableFloatAttrib(cs, 2, 2, 20);
 
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            final PipelineCache.VertexInputResult r = c.buildVertexInput(store, cs, stack);
+            final PipelineCache.VertexInputResult r = c.buildVertexInput(store, cs, stack, false);
             assertNotNull(r, "expected non-null result for valid VS layout");
             assertEquals(3, r.numBuffers(), "bindings array must cover slots [0, maxSlot]=[0,2]");
             assertEquals(3, r.numAttributes(), "every binding (including gap slot 1) must have a referencing attribute");
@@ -243,7 +284,7 @@ class PipelineCacheVertexInputTest {
         enableFloatAttrib(cs, 1, 4, 16);
 
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            assertNull(c.buildVertexInput(store, cs, stack), "a float producer feeding an int shader input must not produce a pipeline");
+            assertNull(c.buildVertexInput(store, cs, stack, false), "a float producer feeding an int shader input must not produce a pipeline");
         }
     }
 
@@ -256,7 +297,7 @@ class PipelineCacheVertexInputTest {
         enableFloatAttrib(cs, 1, 4, 16);
 
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            assertNotNull(c.buildVertexInput(store, cs, stack));
+            assertNotNull(c.buildVertexInput(store, cs, stack, false));
         }
     }
 
@@ -270,7 +311,7 @@ class PipelineCacheVertexInputTest {
         enableFloatAttrib(cs, 2, 2, 24);
 
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            final PipelineCache.VertexInputResult r = c.buildVertexInput(store, cs, stack);
+            final PipelineCache.VertexInputResult r = c.buildVertexInput(store, cs, stack, false);
             assertNotNull(r);
             assertEquals(3, r.numBuffers());
             assertEquals(3, r.numAttributes());
@@ -288,7 +329,7 @@ class PipelineCacheVertexInputTest {
         enableFloatAttrib(cs, 0, 3, 12);
 
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            final PipelineCache.VertexInputResult r = c.buildVertexInput(store, cs, stack);
+            final PipelineCache.VertexInputResult r = c.buildVertexInput(store, cs, stack, false);
             assertNotNull(r);
             assertEquals(2, r.numBuffers());
             assertEquals(2, r.numAttributes());
@@ -307,7 +348,7 @@ class PipelineCacheVertexInputTest {
 
         for (String driver : new String[] { "vulkan", "metal", "direct3d12" }) {
             try (MemoryStack stack = MemoryStack.stackPush()) {
-                final PipelineCache.VertexInputResult r = c.buildVertexInput(new PipelineStore(device(driver)), cs, stack);
+                final PipelineCache.VertexInputResult r = c.buildVertexInput(new PipelineStore(device(driver)), cs, stack, false);
                 assertNotNull(r);
                 final int expectedPitch = driver.equals("metal") ? 16 : 0;
                 assertEquals(expectedPitch, r.bindings().get(4).pitch(), driver + " current normal");
@@ -332,7 +373,7 @@ class PipelineCacheVertexInputTest {
         cs.currentVao.bindingStride[4] = 24;
 
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            final PipelineCache.VertexInputResult r = c.buildVertexInput(store, cs, stack);
+            final PipelineCache.VertexInputResult r = c.buildVertexInput(store, cs, stack, false);
             assertNotNull(r);
             assertEquals(3, r.numBuffers(), "bindings cover slots [0..maxSlot=2], not widened to loc 4");
             assertEquals(3, r.numAttributes(), "2 real + 1 dummy for gap slot 1; loc 4 stays dropped");
@@ -359,7 +400,7 @@ class PipelineCacheVertexInputTest {
         enableFloatAttrib(cs, 3, 2, 20);
 
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            final PipelineCache.VertexInputResult r = c.buildVertexInput(store, cs, stack);
+            final PipelineCache.VertexInputResult r = c.buildVertexInput(store, cs, stack, false);
             assertNotNull(r);
             assertEquals(4, r.numBuffers(), "maxSlot=3 -> 4 entries");
             assertEquals(4, r.numAttributes(), "2 real + 2 dummies for gap slots 1 and 2");
@@ -391,7 +432,7 @@ class PipelineCacheVertexInputTest {
         cs.currentVao.attribEnabledMask |= (1 << 3);
 
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            final PipelineCache.VertexInputResult r = c.buildVertexInput(store, cs, stack);
+            final PipelineCache.VertexInputResult r = c.buildVertexInput(store, cs, stack, false);
             assertNotNull(r, "enabled-but-unpointed attrib must not fail pipeline construction");
             assertEquals(4, r.numBuffers());
             assertEquals(PLACEHOLDER_PITCH, r.bindings().get(3).pitch());
@@ -415,7 +456,7 @@ class PipelineCacheVertexInputTest {
         enableFloatAttrib(cs, 15, 4, 16);
 
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            final PipelineCache.VertexInputResult r = c.buildVertexInput(store, cs, stack);
+            final PipelineCache.VertexInputResult r = c.buildVertexInput(store, cs, stack, false);
             assertNotNull(r);
             assertEquals(16, r.numBuffers());
             assertEquals(16, r.numAttributes());
@@ -441,7 +482,7 @@ class PipelineCacheVertexInputTest {
         cs.currentVao.bindingBuffer[1] = 7;  // dead handle
 
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            final PipelineCache.VertexInputResult r = c.buildVertexInput(store, cs, stack);
+            final PipelineCache.VertexInputResult r = c.buildVertexInput(store, cs, stack, false);
             assertNotNull(r);
             assertEquals(16, r.bindings().get(0).pitch());
             assertEquals(SDL_GPU_VERTEXINPUTRATE_VERTEX, r.bindings().get(0).input_rate());
@@ -526,7 +567,7 @@ class PipelineCacheVertexInputTest {
         enableFloatAttrib(cs, 5, 2, 8);
 
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            final PipelineCache.VertexInputResult r = c.buildVertexInput(store, cs, stack);
+            final PipelineCache.VertexInputResult r = c.buildVertexInput(store, cs, stack, false);
             assertNotNull(r);
             assertEquals(6, r.numBuffers());
             for (int i = 0; i < r.numBuffers(); i++) {

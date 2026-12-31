@@ -1,7 +1,10 @@
 package com.gtnewhorizons.angelica.mixins.early.angelica;
 
 import com.gtnewhorizons.angelica.compat.mojang.Camera;
+import com.gtnewhorizons.angelica.config.AngelicaConfig;
 import com.gtnewhorizons.angelica.experimental.surround.Surround;
+import com.gtnewhorizons.angelica.glsm.GLSMDraws;
+import com.gtnewhorizons.angelica.glsm.GLSMFramebuffer;
 import com.gtnewhorizons.angelica.mixins.interfaces.EntityRendererAccessor;
 import com.gtnewhorizons.angelica.render.LavaFog;
 import com.gtnewhorizons.angelica.rendering.RenderingState;
@@ -37,13 +40,16 @@ public abstract class MixinEntityRenderer implements EntityRendererAccessor {
 
     @Surround(method = "renderWorld(FJ)V")
     private void angelica$beginWorldRendering() {
-        @Surround.Carry final boolean renderingWorld = RenderingState.INSTANCE.isRenderingWorld();
+        @Surround.Carry("renderingWorld") final boolean renderingWorld = RenderingState.INSTANCE.isRenderingWorld();
+        @Surround.Carry("leftOut") final boolean leftOut = GLSMDraws.leaveOutUnbuiltDraws(AngelicaConfig.asyncShaderCompilation);
+        GLSMFramebuffer.markRedrawnEachFrame(Math.max(0, Minecraft.getMinecraft().getFramebuffer().framebufferObject));
         RenderingState.INSTANCE.setRenderingWorld(true);
     }
 
     @Surround.Finally
-    private void angelica$endWorldRendering(@Surround.Carry boolean renderingWorld) {
+    private void angelica$endWorldRendering(@Surround.Carry("renderingWorld") boolean renderingWorld, @Surround.Carry("leftOut") boolean leftOut) {
         RenderingState.INSTANCE.setRenderingWorld(renderingWorld);
+        GLSMDraws.leaveOutUnbuiltDraws(leftOut);
     }
 
     @Inject(method = "renderWorld", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/ActiveRenderInfo;updateRenderInfo(Lnet/minecraft/entity/player/EntityPlayer;Z)V", shift = At.Shift.AFTER))

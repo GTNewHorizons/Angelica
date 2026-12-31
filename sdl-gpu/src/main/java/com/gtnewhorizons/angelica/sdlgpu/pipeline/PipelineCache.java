@@ -2,6 +2,7 @@ package com.gtnewhorizons.angelica.sdlgpu.pipeline;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.system.MemoryStack;
@@ -16,8 +17,10 @@ import org.lwjgl.sdl.SDL_GPUVertexAttribute;
 import org.lwjgl.sdl.SDL_GPUVertexBufferDescription;
 import org.lwjgl.sdl.SDL_GPUVertexInputState;
 import org.lwjgl.sdl.SDLError;
+import com.gtnewhorizons.angelica.glsm.GLStateManager;
 import com.gtnewhorizons.angelica.glsm.GLTypes;
 import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
 import com.gtnewhorizons.angelica.sdlgpu.resource.PixelOps;
 import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager;
@@ -25,14 +28,15 @@ import com.gtnewhorizons.angelica.spirv.transform.UscaledRetype;
 
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
+import java.lang.ref.Reference;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.IntToLongFunction;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 
 import static org.lwjgl.sdl.SDLGPU.*;
-import static org.lwjgl.system.MemoryStack.*;
 
 public final class PipelineCache {
     private static final Logger LOG = LogManager.getLogger("Angelica-SDLGPU");
@@ -42,6 +46,9 @@ public final class PipelineCache {
     private static final long OUTPUT_SEED = 0x9E3779B97F4A7C15L;
     private static final long SHADER_SEED = 0xBB67AE8584CAA73BL;
     private static final long INPUT_SEED  = 0x3C6EF372FE94F82BL;
+
+    private static final int DESCRIPTION_BYTES = 4096;
+    private static final int ALL_STENCIL_BITS = 0xFF;
 
     public int keyRecomputes;
     public int fastPathHits;
@@ -127,6 +134,7 @@ public final class PipelineCache {
     public long vertexShader;
     public long fragmentShader;
     public int programId;
+    public long programSerial;
     public int maxFragOutputLocation = -1;
     private int debugFboId;
     private int debugFboAttachments;
@@ -334,6 +342,16 @@ public final class PipelineCache {
         return factor == SDL_GPU_BLENDFACTOR_CONSTANT_COLOR || factor == SDL_GPU_BLENDFACTOR_ONE_MINUS_CONSTANT_COLOR;
     }
 
+    public void useProgram(ShaderManager.ProgramObject prog, int program) {
+        vertexShader = prog.sdl(ShaderType.VERTEX).sdlShader;
+        fragmentShader = prog.sdl(ShaderType.FRAGMENT).sdlShader;
+        programId = program;
+        programSerial = prog.serial;
+        maxFragOutputLocation = prog.maxFragOutputLocation;
+        setVertexInputs(prog.vertexInputMask, prog.vertexInputVecSize, prog.vertexInputBaseType, prog.vertexInputName, prog.vertexInputSetId);
+        markShaderDirty();
+    }
+
     public void invalidateShaderHandles() {
         vertexShader = 0;
         fragmentShader = 0;
@@ -350,13 +368,25 @@ public final class PipelineCache {
             ? SDL_GPU_FRONTFACE_CLOCKWISE : SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
     }
 
-    public long getOrCreatePipeline(PipelineStore store, ContextState cs, boolean fboFlipFrontFace) {
+    private void setFlipFrontFace(boolean fboFlipFrontFace) {
         if (this.buildFlipFrontFace != fboFlipFrontFace) {
             this.buildFlipFrontFace = fboFlipFrontFace;
             this.outputDirty = true;
             this.lastKey = 0L;
         }
+    }
+
+    public long getOrCreatePipeline(PipelineStore store, ContextState cs, boolean fboFlipFrontFace) {
+        setFlipFrontFace(fboFlipFrontFace);
         return getOrCreatePipeline(store, cs);
+    }
+
+    public void prepare(PipelineStore store, ContextState cs, boolean fboFlipFrontFace) {
+        if (vertexShader == 0 || fragmentShader == 0 || logicOpEnabled) return;
+        setFlipFrontFace(fboFlipFrontFace);
+        builder.store = store;
+        builder.cs = cs;
+        store.start(currentKey(store, cs), cs.boundProgramObj, builder);
     }
 
     public long getOrCreatePipeline(PipelineStore store, ContextState cs) {
@@ -378,25 +408,63 @@ public final class PipelineCache {
         if (Tracy.ENABLED) keyRecomputes++;
         final long key = currentKey(store, cs);
         if (key == lastKey && lastPipeline != 0L) return lastPipeline;
-        builder.store = store;
-        builder.cs = cs;
-        final long hit = store.getOrBuild(key, builder);
-        if (hit != 0L) {
+        long hit = store.find(key);
+        if (hit == 0L) {
+            builder.store = store;
+            builder.cs = cs;
+            hit = mayLeaveOut(cs) && store.start(key, cs.boundProgramObj, builder) ? PipelineStore.LEFT_OUT : store.getOrBuild(key, builder);
+        }
+        if (hit != 0L && hit != PipelineStore.LEFT_OUT) {
             lastPipeline = hit;
             lastKey = key;
         }
         return hit;
     }
 
+    private boolean mayLeaveOut(ContextState cs) {
+        final ShaderManager.ProgramObject program = cs.boundProgramObj;
+        return program != null && !logicOpEnabled && program.vertexWriteReplay == null && !program.writesStorage() && GLStateManager.ctx().mayLeaveOutDraw();
+    }
+
     private final Builder builder = new Builder();
 
-    private final class Builder implements LongSupplier {
+    private final class Builder implements LongSupplier, Supplier<@Nullable LongSupplier> {
         PipelineStore store;
         ContextState cs;
 
         @Override
         public long getAsLong() {
-            return createPipeline(store, cs);
+            final LongSupplier build = describe(store, cs, MemoryStack.create(DESCRIPTION_BYTES).push(), false);
+            if (build == null) return PipelineStore.BAD_PIPELINE_SENTINEL;
+            final long pipeline = build.getAsLong();
+            if (pipeline != 0L) return pipeline;
+            final int inputs = computeInputMask();
+            logPipelineCreateFailure(cs, inputs, Integer.bitCount(inputs), depthTestEnabled && hasDepthTarget, effectiveStencilTestEnabled());
+            return PipelineStore.BAD_PIPELINE_SENTINEL;
+        }
+
+        @Override
+        public @Nullable LongSupplier get() {
+            return describe(store, cs, MemoryStack.create(DESCRIPTION_BYTES).push(), true);
+        }
+    }
+
+    private record DescribedPipeline(PipelineStore store, SDL_GPUGraphicsPipelineCreateInfo info, ShaderManager.@Nullable VertexVariant vertexVariant, MemoryStack memory) implements LongSupplier {
+        @Override
+        public long getAsLong() {
+            if (vertexVariant != null) {
+                final long shader = vertexVariant.sdlShader();
+                if (shader == 0L) return 0L;
+                info.vertex_shader(shader);
+            }
+            Tracy.beginCpuZone(Z_SDL_PIPELINE_CREATE);
+            try {
+                Tracy.zoneValue(info.fragment_shader());
+                return SDL_CreateGPUGraphicsPipeline(store.device().getDevice(), info);
+            } finally {
+                Reference.reachabilityFence(memory);
+                Tracy.endZone();
+            }
         }
     }
 
@@ -430,17 +498,22 @@ public final class PipelineCache {
             | (((long) blendBits & 0xFFFFFFFFL) << 32);
         long h = OUTPUT_SEED;
         h = Hashing.fmix64(h, bits);
-        h = Hashing.fmix64(h, Hashing.packHiLo(primitiveType, depthCompareOp));
+        h = Hashing.fmix64(h, Hashing.packHiLo(primitiveType, depthOn ? depthCompareOp : SDL_GPU_COMPAREOP_ALWAYS));
         for (int i = 0; i < ctfLen; i++) {
-            h = Hashing.fmix64(h, Hashing.packHiLo(srcColorFactors[i], dstColorFactors[i]));
-            h = Hashing.fmix64(h, Hashing.packHiLo(srcAlphaFactors[i], dstAlphaFactors[i]));
-            h = Hashing.fmix64(h, Hashing.packHiLo((colorBlendOps[i] << 16) | (alphaBlendOps[i] & 0xFFFF), colorWriteMasks[i]));
+            if (blendEnabledForSlot(i)) {
+                h = Hashing.fmix64(h, Hashing.packHiLo(srcColorFactors[i], dstColorFactors[i]));
+                h = Hashing.fmix64(h, Hashing.packHiLo(srcAlphaFactors[i], dstAlphaFactors[i]));
+                h = Hashing.fmix64(h, Hashing.packHiLo(colorBlendOps[i], alphaBlendOps[i]));
+            }
+            h = Hashing.fmix64(h, colorWriteMasks[i]);
         }
-        h = Hashing.fmix64(h, Hashing.packHiLo(stencilFrontCompareOp, stencilFrontFailOp));
-        h = Hashing.fmix64(h, Hashing.packHiLo(stencilFrontDepthFailOp, stencilFrontPassOp));
-        h = Hashing.fmix64(h, Hashing.packHiLo(stencilBackCompareOp, stencilBackFailOp));
-        h = Hashing.fmix64(h, Hashing.packHiLo(stencilBackDepthFailOp, stencilBackPassOp));
-        h = Hashing.fmix64(h, Hashing.packHiLo(stencilCompareMask, stencilWriteMask));
+        if (stencilOn) {
+            h = Hashing.fmix64(h, Hashing.packHiLo(stencilFrontCompareOp, stencilFrontFailOp));
+            h = Hashing.fmix64(h, Hashing.packHiLo(stencilFrontDepthFailOp, stencilFrontPassOp));
+            h = Hashing.fmix64(h, Hashing.packHiLo(stencilBackCompareOp, stencilBackFailOp));
+            h = Hashing.fmix64(h, Hashing.packHiLo(stencilBackDepthFailOp, stencilBackPassOp));
+            h = Hashing.fmix64(h, Hashing.packHiLo(stencilCompareMask, stencilWriteMask));
+        }
         h = Hashing.fmix64(h, Hashing.packHiLo(getEffectiveCullMode(), effectiveFrontFace()));
         h = Hashing.fmix64(h, fillMode);
         if (effectiveDepthBiasEnabled()) {
@@ -458,7 +531,7 @@ public final class PipelineCache {
         long h = SHADER_SEED;
         h = Hashing.fmix64(h, vertexShader);
         h = Hashing.fmix64(h, fragmentShader);
-        h = Hashing.fmix64(h, programId);
+        h = Hashing.fmix64(h, programSerial);
         return h;
     }
 
@@ -529,113 +602,92 @@ public final class PipelineCache {
         LOG.warn("[PipelineCache] program {} declares fragment output location {} but framebuffer {} ({} color attachment(s)) has {} draw buffer(s) {}; writes past location {} are discarded", programId, maxFragOutputLocation, debugFboId, debugFboAttachments, numColorTargets, Arrays.toString(drawBuffers), numColorTargets - 1);
     }
 
-    private long createPipeline(PipelineStore store, ContextState cs) {
-        if (Tracy.ENABLED) Tracy.beginZone(Z_SDL_PIPELINE_CREATE);
-        try {
-            return createPipelineInner(store, cs);
-        } finally {
-            if (Tracy.ENABLED) Tracy.endZone();
+    @Nullable LongSupplier describe(PipelineStore store, ContextState cs, MemoryStack stack, boolean ahead) {
+        final int numColorTargets = colorTargetFormats().length;
+        warnOnceOnUnconsumedFragOutput(numColorTargets);
+        warnOnceOnStencilMaskLost();
+        final SDL_GPUColorTargetDescription.Buffer colorDesc = SDL_GPUColorTargetDescription.calloc(numColorTargets, stack);
+        for (int i = 0; i < numColorTargets; i++) {
+            final var desc = colorDesc.get(i);
+            final boolean blend = blendEnabledForSlot(i);
+            desc.format(colorTargetFormats()[i]);
+            desc.blend_state()
+                .enable_blend(blend)
+                .src_color_blendfactor(blend ? srcColorFactors[i] : SDL_GPU_BLENDFACTOR_ONE)
+                .dst_color_blendfactor(blend ? dstColorFactors[i] : SDL_GPU_BLENDFACTOR_ZERO)
+                .color_blend_op(blend ? colorBlendOps[i] : SDL_GPU_BLENDOP_ADD)
+                .src_alpha_blendfactor(blend ? srcAlphaFactors[i] : SDL_GPU_BLENDFACTOR_ONE)
+                .dst_alpha_blendfactor(blend ? dstAlphaFactors[i] : SDL_GPU_BLENDFACTOR_ZERO)
+                .alpha_blend_op(blend ? alphaBlendOps[i] : SDL_GPU_BLENDOP_ADD)
+                .color_write_mask((byte) colorWriteMasks[i])
+                .enable_color_write_mask(true);
         }
-    }
 
-    private long createPipelineInner(PipelineStore store, ContextState cs) {
-        if (vertexShader == 0 || fragmentShader == 0) {
-            return 0;
+        final boolean depthOn = depthTestEnabled && hasDepthTarget;
+        final boolean stencilOn = effectiveStencilTestEnabled();
+        final SDL_GPUDepthStencilState depthStencil = SDL_GPUDepthStencilState.calloc(stack)
+            .enable_depth_test(depthOn)
+            .enable_depth_write(depthOn && depthWriteEnabled)
+            .compare_op(depthOn ? depthCompareOp : SDL_GPU_COMPAREOP_ALWAYS)
+            .enable_stencil_test(stencilOn)
+            .compare_mask((byte) (stencilOn ? stencilCompareMask : ALL_STENCIL_BITS))
+            .write_mask((byte) (stencilOn ? stencilWriteMask : ALL_STENCIL_BITS));
+        if (stencilOn) {
+            depthStencil.front_stencil_state()
+                .fail_op(stencilFrontFailOp)
+                .pass_op(stencilFrontPassOp)
+                .depth_fail_op(stencilFrontDepthFailOp)
+                .compare_op(stencilFrontCompareOp);
+            depthStencil.back_stencil_state()
+                .fail_op(stencilBackFailOp)
+                .pass_op(stencilBackPassOp)
+                .depth_fail_op(stencilBackDepthFailOp)
+                .compare_op(stencilBackCompareOp);
         }
 
-        try (var stack = stackPush()) {
-            final int numColorTargets = colorTargetFormats().length;
-            warnOnceOnUnconsumedFragOutput(numColorTargets);
-            warnOnceOnStencilMaskLost();
-            final SDL_GPUColorTargetDescription.Buffer colorDesc = SDL_GPUColorTargetDescription.calloc(numColorTargets, stack);
-            for (int i = 0; i < numColorTargets; i++) {
-                final var desc = colorDesc.get(i);
-                desc.format(colorTargetFormats()[i]);
-                desc.blend_state()
-                    .enable_blend(blendEnabledForSlot(i))
-                    .src_color_blendfactor(srcColorFactors[i])
-                    .dst_color_blendfactor(dstColorFactors[i])
-                    .color_blend_op(colorBlendOps[i])
-                    .src_alpha_blendfactor(srcAlphaFactors[i])
-                    .dst_alpha_blendfactor(dstAlphaFactors[i])
-                    .alpha_blend_op(alphaBlendOps[i])
-                    .color_write_mask((byte) colorWriteMasks[i])
-                    .enable_color_write_mask(true);
-            }
+        final boolean biasOn = effectiveDepthBiasEnabled();
+        final SDL_GPURasterizerState rasterizer = SDL_GPURasterizerState.calloc(stack)
+            .cull_mode(getEffectiveCullMode())
+            .front_face(effectiveFrontFace())
+            .fill_mode(fillMode)
+            .enable_depth_clip(!depthClampEnabled)
+            .enable_depth_bias(biasOn)
+            .depth_bias_constant_factor(biasOn ? depthBiasConstant : 0f)
+            .depth_bias_slope_factor(biasOn ? depthBiasSlopeFactor : 0f)
+            .depth_bias_clamp(biasOn ? depthBiasClamp : 0f);
 
-            final boolean depthOn = depthTestEnabled && hasDepthTarget;
-            final boolean stencilOn = effectiveStencilTestEnabled();
-            final SDL_GPUDepthStencilState depthStencil = SDL_GPUDepthStencilState.calloc(stack)
-                .enable_depth_test(depthOn)
-                .enable_depth_write(depthOn && depthWriteEnabled)
-                .compare_op(depthCompareOp)
-                .enable_stencil_test(stencilOn)
-                .compare_mask((byte) stencilCompareMask)
-                .write_mask((byte) stencilWriteMask);
-            if (stencilOn) {
-                depthStencil.front_stencil_state()
-                    .fail_op(stencilFrontFailOp)
-                    .pass_op(stencilFrontPassOp)
-                    .depth_fail_op(stencilFrontDepthFailOp)
-                    .compare_op(stencilFrontCompareOp);
-                depthStencil.back_stencil_state()
-                    .fail_op(stencilBackFailOp)
-                    .pass_op(stencilBackPassOp)
-                    .depth_fail_op(stencilBackDepthFailOp)
-                    .compare_op(stencilBackCompareOp);
-            }
+        final SDL_GPUMultisampleState multisample = SDL_GPUMultisampleState.calloc(stack)
+            .sample_count(SDL_GPU_SAMPLECOUNT_1);
 
-            final SDL_GPURasterizerState rasterizer = SDL_GPURasterizerState.calloc(stack)
-                .cull_mode(getEffectiveCullMode())
-                .front_face(effectiveFrontFace())
-                .fill_mode(fillMode)
-                .enable_depth_clip(!depthClampEnabled)
-                .enable_depth_bias(effectiveDepthBiasEnabled())
-                .depth_bias_constant_factor(depthBiasConstant)
-                .depth_bias_slope_factor(depthBiasSlopeFactor)
-                .depth_bias_clamp(depthBiasClamp);
-
-            final SDL_GPUMultisampleState multisample = SDL_GPUMultisampleState.calloc(stack)
-                .sample_count(SDL_GPU_SAMPLECOUNT_1);
-
-            final SDL_GPUGraphicsPipelineTargetInfo targetInfo = SDL_GPUGraphicsPipelineTargetInfo.calloc(stack)
-                .num_color_targets(numColorTargets)
-                .color_target_descriptions(colorDesc);
-            if (hasDepthTarget) {
-                targetInfo.depth_stencil_format(depthTargetFormat)
-                    .has_depth_stencil_target(true);
-            }
-
-            final SDL_GPUVertexInputState vertexInput = SDL_GPUVertexInputState.calloc(stack);
-            final VertexInputResult vi = buildVertexInput(store, cs, stack);
-            if (vi == null) return PipelineStore.BAD_PIPELINE_SENTINEL;
-            if (vi.numAttributes() > 0) {
-                vertexInput
-                    .num_vertex_buffers(vi.numBuffers())
-                    .vertex_buffer_descriptions(vi.bindings())
-                    .num_vertex_attributes(vi.numAttributes())
-                    .vertex_attributes(vi.attrs());
-            }
-
-            final SDL_GPUGraphicsPipelineCreateInfo ci = SDL_GPUGraphicsPipelineCreateInfo.calloc(stack)
-                .vertex_shader(vi.vertexShaderOverride() != 0L ? vi.vertexShaderOverride() : vertexShader)
-                .fragment_shader(fragmentShader)
-                .primitive_type(primitiveType)
-                .rasterizer_state(rasterizer)
-                .multisample_state(multisample)
-                .depth_stencil_state(depthStencil)
-                .target_info(targetInfo)
-                .vertex_input_state(vertexInput);
-
-            final long pipeline = SDL_CreateGPUGraphicsPipeline(store.device().getDevice(), ci);
-            if (pipeline == 0) {
-                final int diagInputMask = computeInputMask();
-                logPipelineCreateFailure(cs, diagInputMask, Integer.bitCount(diagInputMask), depthOn, stencilOn);
-                return PipelineStore.BAD_PIPELINE_SENTINEL;
-            }
-            LOG.debug("Pipeline created: {}", pipeline);
-            return pipeline;
+        final SDL_GPUGraphicsPipelineTargetInfo targetInfo = SDL_GPUGraphicsPipelineTargetInfo.calloc(stack)
+            .num_color_targets(numColorTargets)
+            .color_target_descriptions(colorDesc);
+        if (hasDepthTarget) {
+            targetInfo.depth_stencil_format(depthTargetFormat)
+                .has_depth_stencil_target(true);
         }
+
+        final SDL_GPUVertexInputState vertexInput = SDL_GPUVertexInputState.calloc(stack);
+        final VertexInputResult vi = buildVertexInput(store, cs, stack, ahead);
+        if (vi == null) return null;
+        if (vi.numAttributes() > 0) {
+            vertexInput
+                .num_vertex_buffers(vi.numBuffers())
+                .vertex_buffer_descriptions(vi.bindings())
+                .num_vertex_attributes(vi.numAttributes())
+                .vertex_attributes(vi.attrs());
+        }
+
+        final SDL_GPUGraphicsPipelineCreateInfo info = SDL_GPUGraphicsPipelineCreateInfo.calloc(stack)
+            .vertex_shader(vertexShader)
+            .fragment_shader(fragmentShader)
+            .primitive_type(primitiveType)
+            .rasterizer_state(rasterizer)
+            .multisample_state(multisample)
+            .depth_stencil_state(depthStencil)
+            .target_info(targetInfo)
+            .vertex_input_state(vertexInput);
+        return new DescribedPipeline(store, info, vi.vertexVariant(), stack);
     }
 
     private void logPipelineCreateFailure(ContextState cs, int inputMask, int totalInputs, boolean depthOn, boolean stencilOn) {
@@ -853,7 +905,7 @@ public final class PipelineCache {
         return t;
     }
 
-    record VertexInputResult(SDL_GPUVertexBufferDescription.Buffer bindings, SDL_GPUVertexAttribute.Buffer attrs, int numBuffers, int numAttributes, long vertexShaderOverride) {}
+    record VertexInputResult(SDL_GPUVertexBufferDescription.Buffer bindings, SDL_GPUVertexAttribute.Buffer attrs, int numBuffers, int numAttributes, ShaderManager.@Nullable VertexVariant vertexVariant) {}
 
     private static boolean isConvertibleIntegerType(int glType) {
         return glType == GL11.GL_BYTE || glType == GL11.GL_UNSIGNED_BYTE || glType == GL11.GL_SHORT || glType == GL11.GL_UNSIGNED_SHORT || glType == GL11.GL_INT || glType == GL11.GL_UNSIGNED_INT;
@@ -902,12 +954,12 @@ public final class PipelineCache {
         return shaderInputMask;
     }
 
-    VertexInputResult buildVertexInput(PipelineStore store, ContextState cs, MemoryStack stack) {
+    VertexInputResult buildVertexInput(PipelineStore store, ContextState cs, MemoryStack stack, boolean ahead) {
         final ContextState.VAOState vao = (cs != null) ? cs.currentVao : null;
         final int inputMask = computeInputMask();
         final int totalInputs = Integer.bitCount(inputMask);
         if (totalInputs == 0) {
-            return new VertexInputResult(null, null, 0, 0, 0L);
+            return new VertexInputResult(null, null, 0, 0, null);
         }
 
         int coercedMask = 0;
@@ -923,8 +975,7 @@ public final class PipelineCache {
             }
         }
 
-        long variantShader = 0L;
-        int[] variantBaseType = null;
+        ShaderManager.VertexVariant variant = null;
         if (coercedMask != 0) {
             final PipelineStore.VertexVariantResolver resolver = store.vertexVariantResolver();
             if (resolver != null) {
@@ -940,13 +991,10 @@ public final class PipelineCache {
                 }
                 if (!attribs.isEmpty()) {
                     final ShaderManager.VertexVariant v = resolver.resolve(cs.boundProgram, variantKey, attribs);
-                    if (v != null) {
-                        variantShader = v.sdlShader;
-                        variantBaseType = v.inputBaseType;
-                    }
+                    if (v != null && (ahead || v.sdlShader() != 0L)) variant = v;
                 }
             }
-            if (variantShader == 0L) {
+            if (variant == null) {
                 for (int i = 0; i < maxAttribs; i++) {
                     if ((coercedMask & (1 << i)) == 0) continue;
                     warnUnconvertedAttrib(store, cs, vao, i);
@@ -992,10 +1040,11 @@ public final class PipelineCache {
                     .instance_step_rate(0);
                 final boolean coerced = (coercedMask & (1 << i)) != 0;
                 int fmt = mapVertexFormat(vao.attribSize[i], vao.attribType[i], vao.attribNormalized[i], coerced || vao.attribIsInteger[i]);
-                final int[] baseTypes = (coerced && variantBaseType != null) ? variantBaseType : shaderInputBaseType;
-                if (i < baseTypes.length) {
-                    fmt = correctSignedness(fmt, baseTypes[i]);
-                    final ScalarKind shaderKind = shaderInputScalarKind(baseTypes[i]);
+                if (i < shaderInputBaseType.length) {
+                    int baseType = shaderInputBaseType[i];
+                    if (coerced) baseType = isSignedType(vao.attribType[i]) ? Spvc.SPVC_BASETYPE_INT32 : Spvc.SPVC_BASETYPE_UINT32;
+                    fmt = correctSignedness(fmt, baseType);
+                    final ScalarKind shaderKind = shaderInputScalarKind(baseType);
                     if (shaderKind != null && shaderKind != formatScalarKind(fmt)) {
                         final long key = Hashing.packHiLo(cs.boundProgram, i);
                         if (store.loggedMismatch.add(key)) {
@@ -1003,7 +1052,7 @@ public final class PipelineCache {
                                 cs.boundProgram, i, Integer.toHexString(fmt),
                                 vao.attribSize[i], Integer.toHexString(vao.attribType[i]),
                                 vao.attribNormalized[i], vao.attribIsInteger[i],
-                                baseTypes[i],
+                                baseType,
                                 i < shaderInputVecSize.length ? shaderInputVecSize[i] : -1);
                         }
                         return null;
@@ -1036,7 +1085,7 @@ public final class PipelineCache {
                     .offset(0);
             }
         }
-        return new VertexInputResult(bindings, attrs, numBuffers, numAttributes, variantShader);
+        return new VertexInputResult(bindings, attrs, numBuffers, numAttributes, variant);
     }
 
     private void warnUnconvertedAttrib(PipelineStore store, ContextState cs, ContextState.VAOState vao, int i) {

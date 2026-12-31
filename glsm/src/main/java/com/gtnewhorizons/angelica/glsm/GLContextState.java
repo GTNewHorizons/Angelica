@@ -413,6 +413,12 @@ public class GLContextState {
     public int drawFramebuffer = 0;
     public int readFramebuffer = 0;
     public final Int2ObjectMap<int[]> framebufferTextures;
+    boolean leavesOutUnbuiltDraws;
+
+    public boolean mayLeaveOutDraw() {
+        return leavesOutUnbuiltDraws && GLSMFramebuffer.framebufferState(this, drawFramebuffer).redrawnEachFrame;
+    }
+
     public int texGenGeneration;
     public int defaultVAO;
     public final VAOManager vaos = new VAOManager(generations);

@@ -121,6 +121,10 @@ final class ConvertedDraws {
         return (mode & ~(MODE_SLOTS - 1)) == 0 && PROVOKING_MODES[mode] && (ProvokingVertexEmulation.converts(glCtx) || CONVERTED_MODES[mode]);
     }
 
+    static int issuedMode(GLContextState glCtx, int mode) {
+        return convertsMode(glCtx, mode) ? PrimitiveConverter.outputMode(mode) : mode;
+    }
+
     private static int indexAction(int type) {
         final int slot = GLTypes.indexTypeSlot(type);
         return slot < 0 ? 0 : INDEX_ACTIONS[slot];

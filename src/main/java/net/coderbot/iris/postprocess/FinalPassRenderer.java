@@ -162,6 +162,8 @@ public class FinalPassRenderer {
 
 		this.swapPasses = swapPasses.build();
 
+		if (finalPass != null) FullScreenQuadRenderer.INSTANCE.prepare(colorHolder, finalPass.program, null);
+
 		GLSMFramebuffer.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, 0);
 	}
 

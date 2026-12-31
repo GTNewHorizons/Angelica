@@ -539,6 +539,10 @@ public class AngelicaConfig {
     @Config.RequiresMcRestart
     public static boolean metalPresenter;
 
+    @Config.Comment("New objects pop in a moment later instead of freezing the game. No effect with OpenGL.")
+    @Config.DefaultBoolean(true)
+    public static boolean asyncShaderCompilation;
+
     @Config.Comment("Metal shader language version for SDL GPU on macOS as an integer (23 = 2.3). Lower it only if shaders fail to compile on macOS older than 11; some shader packs need 23.")
     @Config.DefaultInt(23)
     @Config.RangeInt(min = 22, max = 23)

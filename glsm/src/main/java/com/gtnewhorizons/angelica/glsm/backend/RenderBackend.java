@@ -379,6 +379,9 @@ public abstract class RenderBackend {
     public abstract void copyBufferSubData(int readTarget, int writeTarget, long readOffset, long writeOffset, long size);
     public abstract void provokingVertex(int provokeMode);
 
+    public boolean preparesDraws() { return false; }
+    public void prepareDraw(int mode) {}
+
     private static boolean beginDraw() {
         if (DepthEcho.skipsDraw()) return false;
         if (DepthPeel.begin()) return true;

@@ -42,6 +42,7 @@ public final class SystemProperties {
     public static final int SDL_FRAMES_IN_FLIGHT = Integer.getInteger("angelica.sdlgpu.framesInFlight", 2);
     public static final boolean DISABLE_SDL_PRESENTER_THREAD = Boolean.getBoolean("angelica.sdlgpu.disablePresenterThread");
     public static final boolean SDL_DISABLE_IN_PASS_CLEAR = Boolean.getBoolean("angelica.sdlgpu.disableInPassClear");
+    public static final boolean SDL_DISABLE_ASYNC_PIPELINES = Boolean.getBoolean("angelica.sdlgpu.disableAsyncPipelines");
 
     public static final boolean VULKAN_DEBUG = Boolean.getBoolean("angelica.vulkan.debug");
     public static final String VULKAN_DEVICE = System.getProperty("angelica.vulkan.device", "");

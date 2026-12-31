@@ -11,7 +11,10 @@ import com.gtnewhorizons.angelica.vulkan.descriptor.DescriptorLayoutCache.Pipeli
 import com.gtnewhorizons.angelica.vulkan.descriptor.DescriptorLayoutCache.SetSpec;
 import com.gtnewhorizons.angelica.vulkan.device.DeviceFeature;
 import com.gtnewhorizons.angelica.vulkan.device.TestCaps;
+import com.gtnewhorizons.angelica.vulkan.device.VulkanException;
 import com.gtnewhorizons.angelica.vulkan.frame.FakeDriver;
+import com.gtnewhorizons.angelica.vulkan.pipeline.PipelineCache.Pipeline;
+import com.gtnewhorizons.angelica.vulkan.pipeline.PipelineCache.Rank;
 import com.gtnewhorizons.angelica.vulkan.pipeline.VertexInputLayout.Attribute;
 import com.gtnewhorizons.angelica.vulkan.pipeline.VertexInputLayout.Binding;
 import com.gtnewhorizons.angelica.vulkan.shader.ProgramStages;
@@ -42,15 +45,19 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.stream.IntStream;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -281,6 +288,32 @@ public class PipelineReplayTest {
         fake.hold("CreateGraphicsPipelines");
     }
 
+    private static void await(BooleanSupplier begun) throws InterruptedException {
+        for (final long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10L); !begun.getAsBoolean(); Thread.sleep(1L)) {
+            assertTrue(System.nanoTime() < end, "not begun");
+        }
+    }
+
+    @Test
+    void stoppingDropsWaitingLinksBeforeItWaitsForBuilds() throws Exception {
+        drawSixAndHoldTheNextBuilds();
+        cache.replay(PACK, six(), false);
+        assertTrue(fake.awaitHeld(1));
+        final ThreadPoolExecutor links = Reflect.get(cache, "optimizedLinks");
+        final CountDownLatch linking = new CountDownLatch(1);
+        try {
+            links.execute(() -> assertDoesNotThrow(() -> linking.await()));
+            links.execute(() -> {});
+            final TestThreads.Worker stopping = TestThreads.start("stop", cache::stopBackground);
+            await(() -> links.isShutdown() && links.getQueue().isEmpty());
+            linking.countDown();
+            fake.release();
+            stopping.join();
+        } finally {
+            linking.countDown();
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"the shutdown", "another pack", "the delete of its programs"})
     void aReplayIsEndedBy(String what) throws Exception {
@@ -299,9 +332,7 @@ public class PipelineReplayTest {
         if (deleted) begun = () -> Reflect.<Integer>get(Reflect.get(cache, "table"), "settling") > 0;
         else if (what.equals("another pack")) begun = replayed::isDone;
         else begun = () -> pool().isShutdown() && pool().getQueue().isEmpty();
-        for (final long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10L); !begun.getAsBoolean(); Thread.sleep(1L)) {
-            assertTrue(System.nanoTime() < end, "not begun");
-        }
+        await(begun);
         fake.release();
         ending.join();
         if (deleted) replayed.get(10L, TimeUnit.SECONDS);
@@ -318,5 +349,80 @@ public class PipelineReplayTest {
         fake.fail("CreateGraphicsPipelines", VK10.VK_ERROR_DEVICE_LOST);
         fake.release();
         assertInstanceOf(GpuDeviceLostError.class, assertThrows(ExecutionException.class, () -> replayed.get(10L, TimeUnit.SECONDS)).getCause());
+    }
+
+    private Pipeline ask(PipelineState s) {
+        return cache.getOrStart(PipelineFixtures.key(s), s);
+    }
+
+    @Test
+    void aMissingPipelineIsBuiltOnceByAWorkerWhileTheDrawsGoOn() throws Exception {
+        final ProgramStages program = plain();
+        final PipelineState drawn = lines(program);
+        fake.hold("CreateGraphicsPipelines");
+        assertNull(ask(drawn));
+        drawn.polygonMode = VK10.VK_POLYGON_MODE_FILL;
+        assertTrue(fake.awaitHeld(1));
+        assertNull(ask(lines(program)), "while the worker builds it");
+        fake.release();
+        PipelineFixtures.drain(cache);
+        assertEquals(1, created());
+        assertNotNull(ask(lines(program)));
+        assertEquals(0, created());
+        session();
+        final ProgramStages again = plain();
+        replay(PACK, again);
+        assertEquals(1, created());
+        draw(lines(again));
+        assertEquals(0, created(), "the row holds the state of the first draw");
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {VK10.VK_ERROR_INITIALIZATION_FAILED, VK10.VK_ERROR_DEVICE_LOST})
+    void aBuildThatFailedOnTheWorkerIsRepeatedByTheDraw(int result) throws Exception {
+        final PipelineState drawn = lines(plain());
+        fake.fail("CreateGraphicsPipelines", result);
+        assertNull(ask(drawn));
+        PipelineFixtures.drain(cache);
+        assertEquals(1, created());
+        assertEquals(result == VK10.VK_ERROR_DEVICE_LOST ? GpuDeviceLostError.class : VulkanException.class, assertThrows(Throwable.class, () -> ask(drawn)).getClass());
+        assertEquals(1, created(), "on the thread of the draw alone");
+    }
+
+    @Test
+    void aProgramThatIsDeletedWhileItsBuildWaitsIsNotBuilt() throws Exception {
+        fake.hold("CreateGraphicsPipelines");
+        final int workers = pool().getCorePoolSize();
+        final List<ProgramStages> programs = six();
+        for (int i = 0; i < workers; i++) {
+            assertNull(ask(PipelineFixtures.state(programs.get(i))));
+        }
+        assertTrue(fake.awaitHeld(workers));
+        final PipelineState deleted = PipelineFixtures.state(programs.get(workers));
+        assertNull(ask(deleted));
+        cache.evict(deleted.stages);
+        fake.release();
+        PipelineFixtures.drain(cache);
+        assertEquals(workers, created());
+        assertThrows(IllegalStateException.class, () -> ask(deleted));
+        assertEquals(Map.of(), Reflect.get(cache, "started"));
+    }
+
+    @Test
+    void whatADrawNeedsIsBuiltBeforeTheRowsOfTheLog() throws Exception {
+        drawSixAndHoldTheNextBuilds();
+        final CompletableFuture<Void> replayed = cache.replay(PACK, six(), false).done;
+        assertTrue(fake.awaitHeld(pool().getCorePoolSize()));
+        assertNull(ask(lines(plain())));
+        assertEquals(Rank.DRAW, Reflect.get(pool().getQueue().peek(), "rank"));
+        fake.release();
+        replayed.get(10L, TimeUnit.SECONDS);
+    }
+
+    @Test
+    void aDeviceWithPipelineLibrariesLeavesNothingOut() {
+        cache.destroy();
+        cache = new PipelineCache(fake.device(), TestCaps.without(), _ -> {});
+        assertNotNull(ask(lines(plain())));
     }
 }

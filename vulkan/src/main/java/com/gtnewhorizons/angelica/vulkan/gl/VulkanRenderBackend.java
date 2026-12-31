@@ -1613,6 +1613,11 @@ public final class VulkanRenderBackend extends GpuRenderBackend {
     }
 
     @Override
+    public void prepareDraw(int mode) {
+        op().drawCall.prepare(GLStateManager.ctx(), mode);
+    }
+
+    @Override
     protected void issueDrawArrays(int mode, int first, int count) {
         session.draws.arrays(mode, first, count, 1);
     }

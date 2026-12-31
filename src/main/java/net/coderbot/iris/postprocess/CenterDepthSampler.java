@@ -1,10 +1,13 @@
 package net.coderbot.iris.postprocess;
 
 import com.google.common.collect.ImmutableSet;
+import com.gtnewhorizons.angelica.glsm.GLSMBlend;
+import com.gtnewhorizons.angelica.glsm.GLSMEnable;
 import com.gtnewhorizons.angelica.glsm.GLSMRasterizer;
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
 import com.gtnewhorizons.angelica.glsm.GLStateManager;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
+import net.coderbot.iris.gl.blending.BlendModeOverride;
 import net.coderbot.iris.gl.framebuffer.GlFramebuffer;
 import net.coderbot.iris.gl.program.Program;
 import net.coderbot.iris.gl.program.ProgramBuilder;
@@ -53,6 +56,7 @@ public class CenterDepthSampler {
 		builder.uniform1f(UniformUpdateFrequency.PER_FRAME, "lastFrameTime", SystemTimeUniforms.TIMER::getLastFrameTime);
 		builder.uniform1f(UniformUpdateFrequency.ONCE, "decay", () -> (1.0f / ((halfLife * 0.1) / LN2)));
 		this.program = builder.build();
+		FullScreenQuadRenderer.INSTANCE.prepare(framebuffer, program, null);
 	}
 
 	public void sampleCenterDepth() {
@@ -69,7 +73,11 @@ public class CenterDepthSampler {
 
 		GLSMRasterizer.glViewport(0, 0, 1, 1);
 
+		BlendModeOverride.restore();
+		final boolean blend = GLSMEnable.glIsEnabled(GL11.GL_BLEND);
+		GLSMBlend.disableBlend();
 		FullScreenQuadRenderer.INSTANCE.render();
+		if (blend) GLSMBlend.enableBlend();
 
 		ProgramUniforms.clearActiveUniforms();
 		ProgramSamplers.clearActiveSamplers();

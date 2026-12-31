@@ -49,6 +49,10 @@ public final class GLSMFramebuffer {
         defaults.readBuffer = DEFAULT_DRAW_BUFFER;
     }
 
+    public static void markRedrawnEachFrame(int framebuffer) {
+        framebufferState(ctx(), framebuffer).redrawnEachFrame = true;
+    }
+
     static FramebufferState framebufferState(GLContextState glCtx, int framebuffer) {
         if (framebuffer == 0) return glCtx.defaultFramebufferState;
         FramebufferState state = glCtx.framebufferStates.get(framebuffer);

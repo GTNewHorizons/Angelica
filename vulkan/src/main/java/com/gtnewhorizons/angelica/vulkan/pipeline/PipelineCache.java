@@ -4,6 +4,8 @@ import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderCacheIO;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderDiskCache;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
+import com.gtnewhorizons.angelica.gpu.BuildThreads;
+import com.gtnewhorizons.angelica.gpu.GpuDeviceLostError;
 import com.gtnewhorizons.angelica.vulkan.device.DeviceFeature;
 import com.gtnewhorizons.angelica.vulkan.device.Vk;
 import com.gtnewhorizons.angelica.vulkan.device.VkCaps;
@@ -29,13 +31,12 @@ import java.nio.LongBuffer;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.PriorityBlockingQueue;
-import java.util.concurrent.ThreadFactory;
-import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -57,7 +58,7 @@ public final class PipelineCache {
     private static final long CACHE_SAVE_INTERVAL_NANOS = TimeUnit.MINUTES.toNanos(5L);
     private static final long QUIET_BEFORE_SAVE_NANOS = TimeUnit.SECONDS.toNanos(10L);
 
-    enum Rank { FIRST, LINK, ROWS, SAVE }
+    enum Rank { DRAW, FIRST, LINK, ROWS, SAVE }
 
     private record Task(Rank rank, long number, Runnable body) implements Runnable, Comparable<Task> {
         @Override
@@ -72,11 +73,11 @@ public final class PipelineCache {
         }
     }
 
-    private static final class Workers extends ThreadPoolExecutor {
+    private static final class Workers extends BuildThreads {
         private final AtomicLong tasks = new AtomicLong();
 
-        Workers(int threads, ThreadFactory factory) {
-            super(threads, threads, 30L, TimeUnit.SECONDS, new PriorityBlockingQueue<>(), factory, new DiscardPolicy());
+        Workers(int threads, String name, int priority) {
+            super(threads, name, priority, new PriorityBlockingQueue<>());
         }
 
         void execute(Rank rank, Runnable body) {
@@ -87,6 +88,7 @@ public final class PipelineCache {
     private static final class DrawTimes {
         private int built;
         private int waited;
+        private int leftOut;
         private long nanos;
         private long longest;
 
@@ -97,13 +99,17 @@ public final class PipelineCache {
             longest = Math.max(longest, took);
         }
 
+        synchronized void leaveOut() {
+            leftOut++;
+        }
+
         synchronized String counts() {
             return "built in draws: " + built + ", waited for in draws: " + waited;
         }
 
         synchronized String take() {
-            final String text = built + " built and " + waited + " waited for in draws, " + millis(nanos) + " ms, the longest " + millis(longest) + " ms";
-            built = waited = 0;
+            final String text = built + " built and " + waited + " waited for in draws, " + millis(nanos) + " ms, the longest " + millis(longest) + " ms, " + leftOut + " draws left out";
+            built = waited = leftOut = 0;
             nanos = longest = 0L;
             return text;
         }
@@ -158,6 +164,7 @@ public final class PipelineCache {
     private long lastCacheSave = System.nanoTime() - CACHE_SAVE_INTERVAL_NANOS;
     private final PipelineFactory factory;
     private final BuildTable table = new BuildTable();
+    private final Map<PipelineKey, Boolean> started = new ConcurrentHashMap<>();
     private final PipelineLog pipelineLog;
     private final Set<CompletableFuture<Void>> replays = ConcurrentHashMap.newKeySet();
     private String replayedPack = "";
@@ -168,7 +175,7 @@ public final class PipelineCache {
     private final DrawTimes inDraws = new DrawTimes();
     private long lastLogSave = System.nanoTime();
     private final Workers shaderBuilds;
-    private final ThreadPoolExecutor optimizedLinks;
+    private final BuildThreads optimizedLinks;
 
     public PipelineCache(VkDevice device, VkCaps caps, Consumer<Destroyable> retireAfterOpenRecordings) {
         this.device = device;
@@ -178,25 +185,54 @@ public final class PipelineCache {
         this.cacheOfEarlyBuilds = createVkCache(null);
         this.vkCache = cacheOfEarlyBuilds;
         this.factory = new PipelineFactory(device, cacheOfEarlyBuilds, caps);
-        this.shaderBuilds = new Workers(Math.clamp(Runtime.getRuntime().availableProcessors() / 4, 1, 2), threads("Angelica Vulkan shader builds", Thread.NORM_PRIORITY - 1));
-        this.optimizedLinks = new ThreadPoolExecutor(1, 1, 30L, TimeUnit.SECONDS, new LinkedBlockingQueue<>(), threads("Angelica Vulkan pipeline links", Thread.MIN_PRIORITY), new ThreadPoolExecutor.DiscardPolicy());
-        shaderBuilds.allowCoreThreadTimeOut(true);
-        optimizedLinks.allowCoreThreadTimeOut(true);
+        this.shaderBuilds = new Workers(BuildThreads.shaderThreads(), "Angelica Vulkan shader builds", Thread.NORM_PRIORITY - 1);
+        this.optimizedLinks = new BuildThreads(1, "Angelica Vulkan pipeline links", Thread.MIN_PRIORITY, new LinkedBlockingQueue<>());
     }
 
-    private static ThreadFactory threads(String name, int priority) {
-        final AtomicInteger number = new AtomicInteger();
-        return body -> {
-            final Thread thread = new Thread(body, name + " #" + number.incrementAndGet());
-            thread.setDaemon(true);
-            thread.setPriority(priority);
-            return thread;
-        };
+    public @Nullable Pipeline find(PipelineKey key) {
+        return table.find(key);
     }
 
     public Pipeline get(PipelineKey key, PipelineState state) {
         final Pipeline known = table.find(key);
         return known != null ? known : build(key, state, true);
+    }
+
+    public @Nullable Pipeline getOrStart(PipelineKey key, PipelineState state) {
+        final Pipeline known = table.find(key);
+        if (known != null) return known;
+        if (caps.has(DeviceFeature.GRAPHICS_PIPELINE_LIBRARY) || isEvicted(state.stages) || started.remove(key, true)) return build(key, state, true);
+        startBuild(key, state, false);
+        inDraws.leaveOut();
+        return null;
+    }
+
+    public void prepare(PipelineKey key, PipelineState state) {
+        if (table.find(key) == null) startBuild(key, state, true);
+    }
+
+    private void startBuild(PipelineKey key, PipelineState state, boolean maySettle) {
+        if (started.containsKey(key)) return;
+        final PipelineState copy = PipelineLog.copy(state);
+        final PipelineKey own = key.copy();
+        if (started.putIfAbsent(own, false) != null) return;
+        submit(Rank.DRAW, () -> buildStarted(own, copy, maySettle));
+    }
+
+    private void buildStarted(PipelineKey key, PipelineState state, boolean maySettle) {
+        boolean done = false;
+        try {
+            loadSaved();
+            if (maySettle && !awaitNoEviction()) return;
+            if (table.find(key) == null) build(key, state, false);
+            pipelineLog.record(state);
+            done = true;
+        } catch (RuntimeException | GpuDeviceLostError e) {
+            if (!isEvicted(state.stages)) LOG.debug("Building a pipeline of stages serial {} ahead of its draw failed; the draw builds it again", state.stages.serial, e);
+        } finally {
+            if (done) started.remove(key);
+            else started.replace(key, true);
+        }
     }
 
     public Pipeline compute(ProgramStages stages, PipelineKey scratch) {
@@ -354,6 +390,7 @@ public final class PipelineCache {
 
     public void evict(ProgramStages stages) {
         final List<Pipeline> gone = table.evict(stages.serial);
+        started.keySet().removeIf(key -> key.stagesSerial() == stages.serial);
         if (!gone.isEmpty()) retireAfterOpenRecordings.accept(() -> destroy(gone));
     }
 
@@ -421,22 +458,10 @@ public final class PipelineCache {
 
     public void stopBackground() {
         final boolean first = !shaderBuilds.isShutdown();
-        shaderBuilds.shutdown();
         optimizedLinks.shutdown();
-        shaderBuilds.getQueue().clear();
         optimizedLinks.getQueue().clear();
-        shaderBuilds.purge();
-        optimizedLinks.purge();
-        boolean interrupted = false;
-        boolean ended = false;
-        while (!ended) {
-            try {
-                ended = shaderBuilds.awaitTermination(Long.MAX_VALUE, TimeUnit.NANOSECONDS) && optimizedLinks.awaitTermination(Long.MAX_VALUE, TimeUnit.NANOSECONDS);
-            } catch (InterruptedException _) {
-                interrupted = true;
-            }
-        }
-        if (interrupted) Thread.currentThread().interrupt();
+        shaderBuilds.stop();
+        optimizedLinks.stop();
         if (first && reportedPack != null) LOG.info("Pipelines at the end, since the load of {}: {}", reportedPack, inDraws.take());
     }
 

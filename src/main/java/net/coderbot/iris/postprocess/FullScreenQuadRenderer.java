@@ -2,20 +2,31 @@ package net.coderbot.iris.postprocess;
 
 
 import com.gtnewhorizon.gtnhlib.client.renderer.vertex.DefaultVertexFormat;
+import com.gtnewhorizons.angelica.glsm.GLSMAttribStack;
+import com.gtnewhorizons.angelica.glsm.GLSMBlend;
 import com.gtnewhorizons.angelica.glsm.GLSMBuffers;
 import com.gtnewhorizons.angelica.glsm.GLSMCurrentAttribs;
 import com.gtnewhorizons.angelica.glsm.GLSMDepthStencilAlpha;
 import com.gtnewhorizons.angelica.glsm.GLSMDraws;
+import com.gtnewhorizons.angelica.glsm.GLSMFramebuffer;
 import com.gtnewhorizons.angelica.glsm.GLSMMatrices;
 import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
 import com.gtnewhorizons.angelica.glsm.GLSMQueries;
+import com.gtnewhorizons.angelica.glsm.GLSMRasterizer;
 import com.gtnewhorizons.angelica.glsm.GLSMVertexInput;
+import com.gtnewhorizons.angelica.glsm.GLStateManager;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
+import com.gtnewhorizons.angelica.glsm.StateSet;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import net.coderbot.iris.gl.blending.BlendModeOverride;
+import net.coderbot.iris.gl.framebuffer.GlFramebuffer;
+import net.coderbot.iris.gl.program.Program;
+import org.jetbrains.annotations.Nullable;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL20;
+import org.lwjgl.opengl.GL30;
 
 import java.nio.FloatBuffer;
 
@@ -23,6 +34,7 @@ import java.nio.FloatBuffer;
  * Renders a full-screen textured quad to the screen. Used in composite / deferred rendering.
  */
 public class FullScreenQuadRenderer {
+	private static boolean leftOut;
 	private int vao;
 
 	public static final FullScreenQuadRenderer INSTANCE = new FullScreenQuadRenderer();
@@ -48,9 +60,37 @@ public class FullScreenQuadRenderer {
 		end();
 	}
 
+	public void prepare(GlFramebuffer framebuffer, Program program, @Nullable BlendModeOverride blendModeOverride) {
+		if (!GLSMDraws.preparesDraws() || GLStateManager.ctx() != GLStateManager.primaryContext()) return;
+		final int drawFramebuffer = GLSMFramebuffer.getDrawFramebuffer();
+		final int readFramebuffer = GLSMFramebuffer.getReadFramebuffer();
+		final int activeProgram = GLSMPrograms.getActiveProgram();
+		final int activeVao = GLSMQueries.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING);
+		final int depth = GLSMAttribStack.pushState(StateSet.forMask(GL11.GL_COLOR_BUFFER_BIT | GL11.GL_POLYGON_BIT));
+		try {
+			GLSMRasterizer.enableCull();
+			GLSMBlend.disableBlend();
+			GLSMBlend.glColorMask(true, true, true, true);
+			if (vao == 0) createVertexArray();
+			GLSMVertexInput.glBindVertexArray(vao);
+			framebuffer.bind();
+			GLSMPrograms.glUseProgram(program.getProgramId());
+			if (blendModeOverride != null) blendModeOverride.apply();
+			GLSMDraws.prepareDraw(GL11.GL_TRIANGLE_STRIP);
+		} finally {
+			if (blendModeOverride != null) BlendModeOverride.restore();
+			GLSMVertexInput.glBindVertexArray(activeVao);
+			GLSMPrograms.glUseProgram(activeProgram);
+			GLSMFramebuffer.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, drawFramebuffer);
+			GLSMFramebuffer.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, readFramebuffer);
+			GLSMAttribStack.popStateTo(depth);
+		}
+	}
+
 	public void begin() {
 		if (vao == 0) createVertexArray();
 
+        leftOut = GLSMDraws.leaveOutUnbuiltDraws(false);
         GLSMDepthStencilAlpha.disableDepthTest();
 
         GLSMMatrices.glMatrixMode(GL11.GL_PROJECTION);
@@ -74,6 +114,7 @@ public class FullScreenQuadRenderer {
 	}
 
 	public static void end() {
+        GLSMDraws.leaveOutUnbuiltDraws(leftOut);
         GLSMVertexInput.glBindVertexArray(0);
 
         GLSMDepthStencilAlpha.enableDepthTest();
