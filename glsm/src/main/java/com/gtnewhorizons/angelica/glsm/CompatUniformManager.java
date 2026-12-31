@@ -252,7 +252,7 @@ public class CompatUniformManager {
         }
 
         pu.lastFogMode = uploadIfChanged(locs[LOC_FOG_MODE], FragmentKey.activeFogMode(glCtx), pu.lastFogMode);
-        pu.lastFogDistanceMode = uploadIfChanged(locs[LOC_FOG_DISTANCE_MODE], glCtx.fogState.getFogDistanceMode(), pu.lastFogDistanceMode);
+        pu.lastFogDistanceMode = uploadIfChanged(locs[LOC_FOG_DISTANCE_MODE], glCtx.fogState.effectiveDistanceMode(), pu.lastFogDistanceMode);
 
         // Lighting-derived uniforms (scene color, light sources, material)
         final boolean lightsChanged = glCtx.lightingGeneration != pu.lastLightingGen;

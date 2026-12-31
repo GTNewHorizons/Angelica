@@ -106,9 +106,9 @@ public class ShaderCache {
         if (Tracy.ENABLED) Tracy.beginZone(Z_FFP_SHADER_GEN);
         try {
             vertSrc = getOrGenerateVertex(vk);
-            fragSrc = findFragSource(fkPacked, fkLen);
+            fragSrc = findFragSource(vkPacked, fkPacked, fkLen);
             if (fragSrc == null) {
-                fragSrc = FragmentShaderGenerator.generate(fk);
+                fragSrc = FragmentShaderGenerator.generate(fk, vk);
                 uniqueFragCount++;
             }
             program = Program.create(vk, fk, vertSrc, fragSrc);
@@ -137,12 +137,12 @@ public class ShaderCache {
         return program;
     }
 
-    private String findFragSource(long[] fkPacked, int fkLen) {
+    private String findFragSource(long vkPacked, long[] fkPacked, int fkLen) {
         for (int i = 0; i < capacity; i++) {
             final int base = i * SLOT_STRIDE;
             if (keys[base + 1] == EMPTY_MARKER) continue;
             final int storedLen = (int) (keys[base + 1] >>> 48);
-            if (storedLen != fkLen) continue;
+            if (storedLen != fkLen || ((keys[base] ^ vkPacked) & VertexKey.FRAGMENT_BITS) != 0) continue;
             if (keysMatch(base + 2, fkPacked, fkLen)) {
                 return fragSources[i];
             }

@@ -6,12 +6,19 @@ import org.joml.Vector3d;
 import org.lwjgl.opengl.GL11;
 
 import java.nio.FloatBuffer;
+import java.util.function.IntSupplier;
 
 @Getter @Setter
 public class FogState implements ISettableState<FogState> {
     public static final int DISTANCE_EYE_RADIAL = 0;
     public static final int DISTANCE_EYE_PLANE = 1;
     public static final int DISTANCE_EYE_PLANE_ABS = 2;
+
+    public static final int FRAGMENT_OFF = 0;
+    public static final int FRAGMENT_RADIAL = 1;
+    public static final int FRAGMENT_RADIAL_FADE = 3;
+
+    private static IntSupplier fragmentFog;
 
     private static final double LN2 = Math.log(2.0);
     private static final double SQRT_LN2 = Math.sqrt(LN2);
@@ -24,6 +31,20 @@ public class FogState implements ISettableState<FogState> {
     protected float start;
     protected float end = 1.0F;
     protected int fogDistanceMode = DISTANCE_EYE_PLANE_ABS;
+
+    public static IntSupplier setFragmentFog(IntSupplier mode) {
+        final IntSupplier previous = fragmentFog;
+        fragmentFog = mode;
+        return previous;
+    }
+
+    public static int fragmentFogMode() {
+        return fragmentFog == null ? FRAGMENT_OFF : fragmentFog.getAsInt();
+    }
+
+    public int effectiveDistanceMode() {
+        return fragmentFogMode() == FRAGMENT_OFF ? fogDistanceMode : DISTANCE_EYE_RADIAL;
+    }
 
     // Mesa STATE_FOG_PARAMS_OPTIMIZED
     public float linearScale() {

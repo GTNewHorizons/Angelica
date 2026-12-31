@@ -1,5 +1,3 @@
-out vec4 fragColor;
-
 vec4 glintLayer(vec4 coord, out bool visible) {
     vec4 color = textureProj(u_Sampler0, coord) * v_Color;
 #if GLINT_OVERLAY == 2
@@ -39,7 +37,13 @@ vec4 glintLayer(vec4 coord, out bool visible) {
     float fog = exp2(-(fogDistance * fogDistance));
 #endif
 #if GLINT_FOG_MODE != 0
-    color.rgb = mix(u_FogColor.rgb, color.rgb, clamp(fog, 0.0, 1.0));
+    fog = clamp(fog, 0.0, 1.0);
+#ifdef GLINT_FOG_FADE
+    color.rgb = mix(u_FogColor.rgb, color.rgb, mix(1.0, fog, clamp(color.a, 0.0, 1.0)));
+    color.a *= fog;
+#else
+    color.rgb = mix(u_FogColor.rgb, color.rgb, fog);
+#endif
 #endif
     return color;
 }
@@ -58,5 +62,8 @@ void main() {
 #endif
 #ifdef COVERAGE_DISCARD
     coverageTest(fragColor);
+#endif
+#ifdef COLOR_MIRROR
+    mirrorColor = fragColor;
 #endif
 }
