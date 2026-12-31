@@ -60,6 +60,7 @@ public final class PipelineCache {
     private boolean shaderDirty = true;
     private boolean inputDirty  = true;
     private boolean usesBlendConstants;
+    private boolean blendConstantsDirty = true;
 
     private long cachedOutputHash;
     private long cachedShaderHash;
@@ -319,11 +320,15 @@ public final class PipelineCache {
     public void markOutputDirty() {
         outputDirty = true;
         lastKey = 0L;
-        usesBlendConstants = computeUsesBlendConstants();
+        blendConstantsDirty = true;
     }
     public void markShaderDirty() { shaderDirty = true; lastKey = 0L; }
 
     public boolean usesBlendConstants() {
+        if (blendConstantsDirty) {
+            usesBlendConstants = computeUsesBlendConstants();
+            blendConstantsDirty = false;
+        }
         return usesBlendConstants;
     }
 
