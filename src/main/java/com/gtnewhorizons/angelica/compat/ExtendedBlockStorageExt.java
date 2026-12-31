@@ -26,10 +26,10 @@ public class ExtendedBlockStorageExt extends ExtendedBlockStorage {
         this.hasSky = srcHasSky;
 
         if (ModStatus.isChunkAPILoaded) {
-            // ChunkAPI BlocklightManager.cloneSubChunk repoints the source at our array
             final NibbleArray liveBlocklight = storage.getBlocklightArray();
             DataRegistry.cloneSubChunk(chunk, storage, this);
-            storage.setBlocklightArray(liveBlocklight);
+            // ChunkAPI < 0.8.5 repoints the source at our array
+            if (ModStatus.isChunkAPIBlocklightCloneBroken) storage.setBlocklightArray(liveBlocklight);
         } else {
             int arrayLen;
             if (ModStatus.isNEIDLoaded){

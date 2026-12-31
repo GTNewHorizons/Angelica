@@ -20,6 +20,7 @@ public class ModStatus {
     public static boolean isMetadataExtended;
     public static boolean isLotrLoaded;
     public static boolean isChunkAPILoaded;
+    public static boolean isChunkAPIBlocklightCloneBroken;
     public static boolean isEIDBiomeLoaded;
     public static boolean isXaerosMinimapLoaded;
     public static boolean isHoloInventoryLoaded;
@@ -80,6 +81,8 @@ public class ModStatus {
                 isNEIDMetadataExtended = true;
             }
         }
+
+        isChunkAPIBlocklightCloneBroken = isChunkAPILoaded && Loader.instance().getIndexedModList().get("chunkapi").getProcessedVersion().compareTo(new DefaultArtifactVersion("0.8.5")) < 0;
 
         if (isCubicChunksLoaded) {
             CubeStatusEvents.init();
