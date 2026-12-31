@@ -47,6 +47,7 @@ public final class SwapchainPresenter {
     private static final Tracy.ZoneId Z_AWAIT_SOURCE = Tracy.zoneId("vkAwaitSourceFree", Tracy.COLOR_SWAP);
     private static final Tracy.ZoneId Z_AWAIT_PRESENT = Tracy.zoneId("vkAwaitPresent", Tracy.COLOR_SWAP);
     private static final Tracy.ZoneId Z_ACQUIRE = Tracy.zoneId("vkAcquire", Tracy.COLOR_SWAP);
+    private static final Tracy.ZoneId Z_AWAIT_SURFACE = Tracy.zoneId("vkAwaitSurface", Tracy.COLOR_SWAP);
     private static final Tracy.ZoneId Z_BLIT = Tracy.zoneId("vkPresentBlit", Tracy.COLOR_SWAP);
     private static final Tracy.ZoneId Z_PRESENT = Tracy.zoneId("vkPresent", Tracy.COLOR_SWAP);
     private static final Tracy.ZoneId Z_REBUILD = Tracy.zoneId("vkSwapchainRebuild", Tracy.COLOR_SWAP);
@@ -107,7 +108,11 @@ public final class SwapchainPresenter {
     private long measured;
     private boolean silent;
     private final ArrayDeque<Swapchain> retired = new ArrayDeque<>();
+    private long layerWindow;
+    private SurfaceRing ring;
+    private volatile boolean onLayer;
     private TrackedImage source;
+    private long sourceView;
     private int sourceWidth;
     private int sourceHeight;
     private long presents;
@@ -119,7 +124,7 @@ public final class SwapchainPresenter {
     private final long[] blitValues = new long[BLITS];
     private int nextBlit;
 
-    private SwapchainPresenter(VulkanDevice device, Recorders recorders, VulkanSurface surface, Executor windowThread, Host host, VSyncMode mode, PresentLimits limits) {
+    private SwapchainPresenter(VulkanDevice device, Recorders recorders, VulkanSurface surface, Executor windowThread, Host host, VSyncMode mode, PresentLimits limits, long layerWindow) {
         this.device = device;
         this.submitter = recorders.submitter();
         this.timeline = recorders.timeline();
@@ -127,6 +132,7 @@ public final class SwapchainPresenter {
         this.windowThread = windowThread;
         this.host = host;
         this.limits = limits;
+        this.layerWindow = layerWindow;
         this.rebuild = new RebuildPolicy();
         this.presentWait = device.caps().has(DeviceFeature.PRESENT_WAIT);
         this.presentFences = device.caps().has(DeviceFeature.SWAPCHAIN_MAINTENANCE_1);
@@ -138,8 +144,8 @@ public final class SwapchainPresenter {
         blits = new CommandPools(device.handle(), device.caps().graphicsFamily(), BLITS);
     }
 
-    public static SwapchainPresenter create(VulkanDevice device, Recorders recorders, VulkanSurface surface, Executor windowThread, Host host, VSyncMode mode, PresentLimits limits) {
-        final SwapchainPresenter p = new SwapchainPresenter(device, recorders, surface, windowThread, host, mode, limits);
+    public static SwapchainPresenter create(VulkanDevice device, Recorders recorders, VulkanSurface surface, Executor windowThread, Host host, VSyncMode mode, PresentLimits limits, long layerWindow) {
+        final SwapchainPresenter p = new SwapchainPresenter(device, recorders, surface, windowThread, host, mode, limits, layerWindow);
         p.thread.start();
         return p;
     }
@@ -159,7 +165,15 @@ public final class SwapchainPresenter {
         return prepare();
     }
 
-    public void present(TrackedImage image, int imageWidth, int imageHeight, VSyncMode wanted) {
+    public boolean usesLayer() {
+        return layerWindow != 0L;
+    }
+
+    public boolean isOnLayer() {
+        return onLayer;
+    }
+
+    public void present(TrackedImage image, long view, int imageWidth, int imageHeight, VSyncMode wanted) {
         if (wanted != mode) setMode(wanted);
         if (!awaitIdle() || !prepare()) {
             synchronized (lock) {
@@ -169,6 +183,7 @@ public final class SwapchainPresenter {
         }
         synchronized (lock) {
             source = image;
+            sourceView = view;
             sourceWidth = imageWidth;
             sourceHeight = imageHeight;
             busy = true;
@@ -382,8 +397,23 @@ public final class SwapchainPresenter {
         swapchain = created;
         builtWidth = width;
         builtHeight = height;
+        if (usesLayer() && presentMode == KHRSurface.VK_PRESENT_MODE_IMMEDIATE_KHR) resizeRing(created.extent());
         synchronized (lock) {
             rebuild.rebuilt(old != null && old.extent().equals(created.extent()));
+        }
+    }
+
+    private void resizeRing(Extent size) {
+        try {
+            if (ring == null) ring = new SurfaceRing(device, timeline, windowThread, layerWindow);
+            timeline.waitFor(lastBlit);
+            ring.resize(size.width(), size.height());
+        } catch (RuntimeException | LinkageError e) {
+            LOG.warn("The Metal presenter cannot start, frames are shown without it", e);
+            layerWindow = 0L;
+            onLayer = false;
+            if (ring != null) ring.destroy();
+            ring = null;
         }
     }
 
@@ -422,6 +452,12 @@ public final class SwapchainPresenter {
         else Tracy.plotInt(PLOT_DROPPED, ++droppedFrames);
     }
 
+    public long shownFrames() {
+        synchronized (lock) {
+            return presentedFrames;
+        }
+    }
+
     private void finishFrame() {
         busy = false;
         releaseSource();
@@ -458,20 +494,20 @@ public final class SwapchainPresenter {
         while (!timeline.waitFor(blitValues[blit], WAIT_SLICE_NANOS)) {
             if (System.nanoTime() >= deadline || isStopping()) return notShown(Swapchain.NOT_READY);
         }
+        if (ring != null && !ring.hasFailed() && swapchain.presentMode() == KHRSurface.VK_PRESENT_MODE_IMMEDIATE_KHR) return showOnRing(blit, deadline);
+        if (onLayer) ring.hide();
+        onLayer = false;
         final int image = acquire(deadline);
         if (image < 0) return notShown(image);
         if (!readSource()) return Outcome.DROPPED;
 
-        nextBlit = (blit + 1) % BLITS;
         Tracy.beginCpuZone(Z_BLIT);
         try {
-            lastBlit = submitter.submitPresentBlit(recordBlit(blit, image), source, blits, swapchain.blitSemaphore(image));
+            submitCopy(recordBlit(blit, image), blit, ImageUse.TRANSFER_SRC, swapchain.blitSemaphore(image));
         } finally {
             Tracy.endZone();
         }
-        blitValues[blit] = lastBlit;
         swapchain.blitSubmitted(lastBlit);
-        releaseSource();
 
         final boolean shown;
         Tracy.beginCpuZone(Z_PRESENT);
@@ -488,6 +524,40 @@ public final class SwapchainPresenter {
         collectRetired();
         if (shown && swapchain.presentMode() == KHRSurface.VK_PRESENT_MODE_IMMEDIATE_KHR) acquire(lastPresentNanos + WAIT_SLICE_NANOS);
         return shown ? Outcome.SHOWN : Outcome.DROPPED;
+    }
+
+    private void submitCopy(VkCommandBuffer cmd, int blit, ImageUse read, long blitSemaphore) {
+        nextBlit = (blit + 1) % BLITS;
+        lastBlit = submitter.submitPresentCopy(cmd, source, read, blits, blitSemaphore);
+        blitValues[blit] = lastBlit;
+        releaseSource();
+    }
+
+    private Outcome showOnRing(int blit, long deadline) {
+        final int surface;
+        Tracy.beginCpuZone(Z_AWAIT_SURFACE);
+        try {
+            surface = ring.awaitFree(sliceEnd(deadline));
+        } finally {
+            Tracy.endZone();
+        }
+        if (surface < 0 || !readSource()) return Outcome.DROPPED;
+        Tracy.beginCpuZone(Z_BLIT);
+        try {
+            blits.roll(blit);
+            final VkCommandBuffer cmd = blits.begin();
+            ring.copy(cmd, surface, sourceView);
+            Vk.check(VK10.vkEndCommandBuffer(cmd), "vkEndCommandBuffer(surface)");
+            submitCopy(cmd, blit, ImageUse.SAMPLED, 0L);
+        } finally {
+            Tracy.endZone();
+        }
+        ring.copied(surface, lastBlit);
+        onLayer = true;
+        synchronized (lock) {
+            lastPresentNanos = System.nanoTime();
+        }
+        return Outcome.SHOWN;
     }
 
     private long sliceEnd(long deadline) {
@@ -541,7 +611,7 @@ public final class SwapchainPresenter {
         synchronized (lock) {
             if (stalled || !awaitWhile(isBusy, DISPLAY_NANOS) || failure != null || lastBlit == 0L) return;
         }
-        final boolean isReported = presentWait && swapchain.lastPresent() == presents;
+        final boolean isReported = presentWait && !onLayer && swapchain.lastPresent() == presents;
         final long serial = presents - (silent ? SILENT_FRAMES : framesAhead.count());
         final int result = isReported && serial > 0L ? swapchain.awaitPresent(serial, silent ? 0L : DISPLAY_NANOS) : Swapchain.NOT_READY;
         if (result == Swapchain.DONE) {
@@ -625,6 +695,7 @@ public final class SwapchainPresenter {
         } catch (RuntimeException | GpuDeviceLostError e) {
             LOG.error("Destroying the presenter's command buffers without knowing that the last one has finished", e);
         }
+        if (ring != null) ring.destroy();
         blits.destroy();
     }
 

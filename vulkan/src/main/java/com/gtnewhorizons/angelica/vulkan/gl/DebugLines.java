@@ -6,6 +6,7 @@ import com.gtnewhorizons.angelica.vulkan.device.DeviceExt;
 import com.gtnewhorizons.angelica.vulkan.frame.RecorderCounters;
 import com.gtnewhorizons.angelica.vulkan.memory.Allocations;
 import com.gtnewhorizons.angelica.vulkan.memory.MemoryClass;
+import com.gtnewhorizons.angelica.vulkan.present.SwapchainPresenter;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
@@ -13,10 +14,16 @@ import java.util.Locale;
 
 final class DebugLines {
 
+    private static final long SHOWN_NANOS = 500_000_000L;
+    private static final long LONGEST_GAP_NANOS = 4L * SHOWN_NANOS;
+
     private final VulkanSession session;
     private final long[] counts = new long[RecorderCounters.COUNT];
     private long countedFrame;
     private @Nullable String perFrame;
+    private long shownNanos;
+    private long shownFrames;
+    private @Nullable String shown;
 
     DebugLines(VulkanSession session) {
         this.session = session;
@@ -34,6 +41,8 @@ final class DebugLines {
             + mib(memory.bytes(MemoryClass.STAGING) + memory.bytes(MemoryClass.UNIFORMS)) + " MiB, downloads " + mib(memory.bytes(MemoryClass.READBACK)) + " MiB");
         count();
         if (perFrame != null) lines.add(perFrame);
+        countShown();
+        if (shown != null) lines.add(shown);
         lines.add("Pipelines " + session.pipelines.drawCounts());
         if (session.instance.validationActive()) lines.add("Validation errors: " + session.instance.errors());
     }
@@ -46,6 +55,20 @@ final class DebugLines {
         session.recorders.takeCounters(counts);
         perFrame = String.format(Locale.ROOT, "Per frame: %.1f render passes, %.1f submits, %.1f uploads (%.1f KiB)", counts[RecorderCounters.RENDER_PASSES] / frames,
             counts[RecorderCounters.SUBMITS] / frames, counts[RecorderCounters.UPLOADS] / frames, counts[RecorderCounters.UPLOAD_BYTES] / frames / 1024.0);
+    }
+
+    private void countShown() {
+        final SwapchainPresenter presenter = session.frames.presenter();
+        if (presenter == null) return;
+        final long now = System.nanoTime();
+        final long passed = now - shownNanos;
+        if (passed < SHOWN_NANOS) return;
+        final long frames = presenter.shownFrames();
+        if (passed < LONGEST_GAP_NANOS) {
+            shown = "Frames sent to the screen: " + Math.round((frames - shownFrames) * 1e9 / passed) + " per second" + (presenter.isOnLayer() ? ", Metal presenter" : "");
+        }
+        shownNanos = now;
+        shownFrames = frames;
     }
 
     private static long mib(long bytes) {

@@ -3,9 +3,12 @@ package com.gtnewhorizons.angelica.vulkan.present;
 import com.gtnewhorizons.angelica.glsm.backend.VSyncMode;
 import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
 import com.gtnewhorizons.angelica.glsm.testutil.TestThreads;
+import com.gtnewhorizons.angelica.vulkan.device.DeviceExt;
 import com.gtnewhorizons.angelica.vulkan.device.DeviceFeature;
 import com.gtnewhorizons.angelica.vulkan.device.VulkanSurface;
 import com.gtnewhorizons.angelica.vulkan.frame.Recorder;
+import com.gtnewhorizons.angelica.vulkan.gl.Fbo0Target;
+import com.gtnewhorizons.angelica.vulkan.memory.StreamingRing;
 import com.gtnewhorizons.angelica.vulkan.resource.FormatTable;
 import com.gtnewhorizons.angelica.vulkan.resource.ImageAllocator;
 import com.gtnewhorizons.angelica.vulkan.resource.ImageVersion;
@@ -22,29 +25,40 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.sdl.SDLError;
 import org.lwjgl.sdl.SDLEvents;
 import org.lwjgl.sdl.SDLInit;
 import org.lwjgl.sdl.SDLVideo;
+import org.lwjgl.system.JNI;
 import org.lwjgl.system.MemoryStack;
+import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.system.Platform;
+import org.lwjgl.system.macosx.ObjCRuntime;
 import org.lwjgl.vulkan.KHRSurface;
 import org.lwjgl.vulkan.VK10;
+import org.lwjgl.vulkan.VkBufferImageCopy;
 import org.lwjgl.vulkan.VkClearColorValue;
 import org.lwjgl.vulkan.VkImageSubresourceRange;
 import org.lwjgl.vulkan.VkSurfaceCapabilitiesKHR;
 
 import java.util.ArrayDeque;
+import java.util.Arrays;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.LockSupport;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -65,6 +79,8 @@ class PresentGpuTest {
     private VulkanSurface surface;
     private SwapchainPresenter presenter;
     private VkRig.Image source;
+    private long layerWindow;
+    private Fbo0Target target;
 
     @BeforeAll
     static void video() {
@@ -89,6 +105,7 @@ class PresentGpuTest {
     @AfterEach
     void closeWindow() {
         if (presenter != null) presenter.destroy();
+        if (target != null) target.retire();
         if (surface != null) surface.destroy();
         SDLVideo.SDL_DestroyWindow(window);
         SDLEvents.SDL_PumpEvents();
@@ -103,7 +120,7 @@ class PresentGpuTest {
             public void displayChanged() {
                 rebuilds.incrementAndGet();
             }
-        }, vsync, limits);
+        }, vsync, limits, layerWindow);
     }
 
     private void openSized() {
@@ -131,7 +148,11 @@ class PresentGpuTest {
 
     private void presentSource() {
         render(source.tracked());
-        presenter.present(source.tracked(), W, H, vsync);
+        present(source.tracked());
+    }
+
+    private void present(TrackedImage image) {
+        presenter.present(image, target == null ? 0L : target.colorView(), W, H, vsync);
     }
 
     private void frames(int count) {
@@ -197,7 +218,7 @@ class PresentGpuTest {
     void awaitSourceFreeReturnsAfterTheBlitThatReadsTheSourceIsSubmitted() {
         openSized();
         final long rendered = render(source.tracked());
-        presenter.present(source.tracked(), W, H, vsync);
+        present(source.tracked());
         presenter.awaitSourceFree();
         assertTrue(rig.recorders().submittedPoint() > rendered);
     }
@@ -211,7 +232,7 @@ class PresentGpuTest {
         r.commands().require(image, ImageUse.TRANSFER_DST);
         r.commands().flushBarriers();
         rig.recorders().flush(r, "another use");
-        presenter.present(image, W, H, vsync);
+        present(image);
         assertEquals(1L, PresentAccess.presented(presenter));
     }
 
@@ -275,6 +296,167 @@ class PresentGpuTest {
         assertEquals(30L, handled());
         assertTrue(Reflect.<ArrayDeque<Swapchain>>get(presenter, "retired").isEmpty());
         presenter = null;
+    }
+
+    private SurfaceRing ring() {
+        return Reflect.get(presenter, "ring");
+    }
+
+    private void openWithLayer(VSyncMode mode) {
+        assumeTrue(Platform.get() == Platform.MACOSX, "macOS only");
+        assumeTrue(rig.caps().enabled(DeviceExt.EXTERNAL_MEMORY_HOST));
+        target = Fbo0Target.create(new ImageAllocator(rig.device(), rig.recorders()::forget), FormatTable.of(rig.physicalDevice()), rig.recorders(), W, H);
+        source = new VkRig.Image(target.color().handle(), 0L, W, H, target.color().image());
+        layerWindow = window;
+        vsync = mode;
+        openSized();
+    }
+
+    private SurfaceRing openOnLayer() {
+        openWithLayer(VSyncMode.OFF);
+        final SurfaceRing ring = ring();
+        assertNotNull(ring);
+        return ring;
+    }
+
+    private static int pixel(SurfaceRing ring, int x, int y) {
+        synchronized (ring) {
+            final int current = Reflect.get(ring, "current");
+            if (current < 0) return 0;
+            return MemoryUtil.memGetInt(MacLayer.baseAddress(Reflect.<long[]>get(ring, "surfaces")[current]) + (long) (y * Reflect.<Integer>get(ring, "rowPixels") + x) * 4L);
+        }
+    }
+
+    private void presentUntilShown(SurfaceRing ring) {
+        final long deadline = System.nanoTime() + 10_000_000_000L;
+        while (pixel(ring, 0, H - 1) == 0 && System.nanoTime() < deadline) {
+            presentWithBottomRow();
+            LockSupport.parkNanos(5_000_000L);
+        }
+    }
+
+    private void presentWithBottomRow() {
+        renderWithBottomRow(0x40302010);
+        present(source.tracked());
+        presenter.awaitSourceFree();
+        rig.recorders().rollFrame();
+    }
+
+    private void renderWithBottomRow(int rgba) {
+        render(source.tracked());
+        final Recorder r = rig.recorder();
+        final int[] row = new int[W];
+        Arrays.fill(row, rgba);
+        final StreamingRing.Slice slice = VkRig.slice(r, row);
+        r.commands().require(source.tracked(), ImageUse.TRANSFER_DST);
+        r.commands().flushBarriers();
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            final VkBufferImageCopy.Buffer region = VkBufferImageCopy.calloc(1, stack).bufferOffset(slice.offset());
+            region.imageSubresource().aspectMask(VK10.VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
+            region.imageExtent().set(W, 1, 1);
+            VK10.vkCmdCopyBufferToImage(r.commands().cmd(), slice.buffer().handle(), source.handle(), VK10.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, region);
+        }
+        r.commands().require(source.tracked(), ImageUse.TRANSFER_SRC);
+        r.commands().flushBarriers();
+        rig.recorders().flush(r, "frame");
+    }
+
+    @Test
+    void framesReachTheCompositorUprightAndOpaque() {
+        final SurfaceRing ring = openOnLayer();
+        presentUntilShown(ring);
+        for (int x : new int[] {0, W / 2, W - 1}) {
+            assertEquals("ff336699", Integer.toHexString(pixel(ring, x, 0)), "top " + x);
+            assertEquals("ff336699", Integer.toHexString(pixel(ring, x, H - 2)), "above the bottom " + x);
+            assertEquals("ff102030", Integer.toHexString(pixel(ring, x, H - 1)), "bottom " + x);
+        }
+        resizeWindow(W + 64, H);
+        presenter.resize(W + 64, H);
+        presentUntilShown(ring);
+        assertEquals("ff102030", Integer.toHexString(pixel(ring, 0, H - 1)));
+    }
+
+    private static long send(long object, String name) {
+        return JNI.invokePPP(object, ObjCRuntime.sel_getUid(name), ObjCRuntime.getLibrary().getFunctionAddress("objc_msgSend"));
+    }
+
+    private static long send(long object, String name, String text) {
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            final long function = ObjCRuntime.getLibrary().getFunctionAddress("objc_msgSend");
+            final long string = JNI.invokePPPP(ObjCRuntime.objc_getClass("NSString"), ObjCRuntime.sel_getUid("stringWithUTF8String:"), MemoryUtil.memAddress(stack.UTF8(text)), function);
+            return JNI.invokePPPP(object, ObjCRuntime.sel_getUid(name), string, function);
+        }
+    }
+
+    private static String description(long object) {
+        return object == 0L ? null : MemoryUtil.memUTF8(send(send(object, "description"), "UTF8String"));
+    }
+
+    @Test
+    void theLayerTakesTheSizeOfTheWindowAtOnce() {
+        final SurfaceRing ring = openOnLayer();
+        presentUntilShown(ring);
+        final long layer = Reflect.<Long>get(ring, "layer");
+        resizeWindow(W + 64, H + 64);
+        assertEquals(description(send(send(layer, "superlayer"), "valueForKey:", "bounds")), description(send(layer, "valueForKey:", "frame")));
+        assertNull(description(send(layer, "animationKeys")));
+    }
+
+    private void assertShownOnLayer(SurfaceRing ring, int width, int height) {
+        presentUntilShown(ring);
+        assertEquals(width, Reflect.<Integer>get(ring, "width"));
+        assertEquals(height, Reflect.<Integer>get(ring, "height"));
+        assertEquals("ff336699", Integer.toHexString(pixel(ring, width - 1, 0)));
+        assertEquals("ff102030", Integer.toHexString(pixel(ring, width - 1, height - 1)));
+    }
+
+    @Test
+    void theLayerIsOnlyPreparedWithoutVsync() {
+        openWithLayer(VSyncMode.ON);
+        frames(3);
+        assertNull(ring());
+
+        vsync = VSyncMode.OFF;
+        presentWithBottomRow();
+        final SurfaceRing ring = ring();
+        assertNotNull(ring);
+        assertShownOnLayer(ring, W, H);
+
+        vsync = VSyncMode.ON;
+        frames(3);
+        final long[] surfaces = Reflect.<long[]>get(ring, "surfaces").clone();
+        resizeWindow(W + 64, H + 64);
+        presenter.resize(W + 64, H + 64);
+        frames(3);
+        assertArrayEquals(surfaces, Reflect.<long[]>get(ring, "surfaces"));
+        assertTrue(Reflect.<Boolean>get(ring, "hidden"));
+
+        vsync = VSyncMode.OFF;
+        assertShownOnLayer(ring, W + 64, H + 64);
+        assertSame(ring, ring());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"vsync", "the layer fails"})
+    void theSwapchainTakesOverFromTheLayer(String why) {
+        final SurfaceRing ring = openOnLayer();
+        frames(3);
+        if (why.equals("vsync")) vsync = VSyncMode.ON;
+        else Reflect.set(ring, "failed", true);
+        final long before = PresentAccess.presented(presenter);
+        frames(3);
+        assertEquals(before + 3L, PresentAccess.presented(presenter));
+        assertTrue(Reflect.<Boolean>get(ring, "hidden"), "a picture of the layer covers the swapchain");
+    }
+
+    @Test
+    void aWindowWithoutALayerIsServedByTheSwapchain() {
+        layerWindow = 1L;
+        vsync = VSyncMode.OFF;
+        openSized();
+        frames(3);
+        assertNull(ring());
+        assertTrue(PresentAccess.presented(presenter) > 0L);
     }
 
     private static void assertFaster(long millis, Runnable call) {
@@ -428,7 +610,7 @@ class PresentGpuTest {
     void aFailureOnThePresentThreadReachesThePresentingThread() {
         openSized();
         render(source.tracked());
-        presenter.present(null, W, H, vsync);
+        present(null);
         presenter.awaitSourceFree();
         presenter.awaitDisplayed(0L);
         assertThrows(NullPointerException.class, () -> frames(1));

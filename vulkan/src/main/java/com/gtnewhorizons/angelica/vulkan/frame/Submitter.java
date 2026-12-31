@@ -134,19 +134,20 @@ public final class Submitter {
         return timeline.allocate();
     }
 
-    public long submitPresentBlit(VkCommandBuffer cmd, TrackedImage source, CommandPools pools, long blitSemaphore) {
+    public long submitPresentCopy(VkCommandBuffer cmd, TrackedImage source, ImageUse read, CommandPools pools, long blitSemaphore) {
         synchronized (lock) {
             awaitPresent();
             long point = 0L;
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 final VkCommandBufferSubmitInfo.Buffer commands = VkCommandBufferSubmitInfo.calloc(2, stack);
-                images.use(source, ImageUse.TRANSFER_SRC, barriers);
+                images.use(source, read, barriers);
                 final int n = addBarriers(pools, commands, 0);
                 commands.get(n).sType$Default().commandBuffer(cmd);
                 commands.limit(n + 1);
                 final VkSemaphoreSubmitInfo.Buffer signals = VkSemaphoreSubmitInfo.calloc(2, stack);
-                signal(signals, 1, blitSemaphore, 0L);
-                point = submit(stack, commands, signals, Thread.currentThread().getName(), "present blit");
+                if (blitSemaphore != 0L) signal(signals, 1, blitSemaphore, 0L);
+                else signals.limit(1);
+                point = submit(stack, commands, signals, Thread.currentThread().getName(), "present copy");
             } finally {
                 failed = point == 0L;
             }

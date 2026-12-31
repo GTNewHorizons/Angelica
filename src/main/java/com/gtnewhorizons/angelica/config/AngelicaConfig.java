@@ -534,6 +534,11 @@ public class AngelicaConfig {
     @Config.RequiresMcRestart
     public static MacVulkanDriverChoice macVulkanDriver;
 
+    @Config.Comment("Uses Metal instead of Vulkan to present frames, for smoother motion on macOS. Turn off if the screen flickers or stays black.")
+    @Config.DefaultBoolean(true)
+    @Config.RequiresMcRestart
+    public static boolean metalPresenter;
+
     @Config.Comment("Metal shader language version for SDL GPU on macOS as an integer (23 = 2.3). Lower it only if shaders fail to compile on macOS older than 11; some shader packs need 23.")
     @Config.DefaultInt(23)
     @Config.RangeInt(min = 22, max = 23)

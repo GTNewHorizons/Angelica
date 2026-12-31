@@ -18,12 +18,12 @@ class DisplayBackendsTest {
     @BeforeEach
     void configuresVulkan() {
         assertNull(getClass().getResource("/org/lwjglx/opengl/Display.class"), "LWJGL3 is on the class path, this test proves nothing");
-        BackendOptions.latch(BackendOptions.Choice.VULKAN, "", null, 0, 0, true);
+        BackendOptions.latch(BackendOptions.Choice.VULKAN, "", null, 0, 0, true, false);
     }
 
     @AfterEach
     void restore() {
-        BackendOptions.latch(BackendOptions.Choice.OPENGL, "", null, 0, 0, true);
+        BackendOptions.latch(BackendOptions.Choice.OPENGL, "", null, 0, 0, true, false);
     }
 
     @Test

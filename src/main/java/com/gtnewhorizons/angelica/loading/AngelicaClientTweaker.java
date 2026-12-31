@@ -78,7 +78,7 @@ public final class AngelicaClientTweaker implements IFMLLoadingPlugin, IEarlyMix
                 AngelicaConfig.renderBackend = RenderBackendChoice.OPENGL;
                 ConfigurationManager.save(AngelicaConfig.class);
             }
-            BackendOptions.latch(AngelicaConfig.backend(), AngelicaConfig.sdlGpuDriverName(), AngelicaConfig.macVulkanDriver(), AngelicaConfig.metalVersion, AngelicaConfig.glVersion, AngelicaConfig.precisePosition);
+            BackendOptions.latch(AngelicaConfig.backend(), AngelicaConfig.sdlGpuDriverName(), AngelicaConfig.macVulkanDriver(), AngelicaConfig.metalVersion, AngelicaConfig.glVersion, AngelicaConfig.precisePosition, AngelicaConfig.metalPresenter);
             ConfigurationManager.registerConfig(CompatConfig.class);
             ConfigurationManager.registerConfig(FontConfig.class);
             MCPatcherForgeConfig.registerConfig();

@@ -6,6 +6,7 @@ import org.jetbrains.annotations.Nullable;
 import org.lwjgl.vulkan.EXTNonSeamlessCubeMap;
 import org.lwjgl.vulkan.EXTDepthClipControl;
 import org.lwjgl.vulkan.EXTDeviceFault;
+import org.lwjgl.vulkan.EXTExternalMemoryHost;
 import org.lwjgl.vulkan.EXTGraphicsPipelineLibrary;
 import org.lwjgl.vulkan.EXTImage2dViewOf3d;
 import org.lwjgl.vulkan.EXTIndexTypeUint8;
@@ -49,6 +50,7 @@ public enum DeviceExt {
     MEMORY_BUDGET(Use.OPTIONAL, EXTMemoryBudget.VK_EXT_MEMORY_BUDGET_EXTENSION_NAME),
     PRIMITIVE_TOPOLOGY_LIST_RESTART(Use.OPTIONAL, EXTPrimitiveTopologyListRestart.VK_EXT_PRIMITIVE_TOPOLOGY_LIST_RESTART_EXTENSION_NAME),
     MULTI_DRAW(Use.OPTIONAL, EXTMultiDraw.VK_EXT_MULTI_DRAW_EXTENSION_NAME),
+    EXTERNAL_MEMORY_HOST(Use.OPTIONAL, EXTExternalMemoryHost.VK_EXT_EXTERNAL_MEMORY_HOST_EXTENSION_NAME),
     SHADER_ATOMIC_FLOAT(Use.OPTIONAL, EXTShaderAtomicFloat.VK_EXT_SHADER_ATOMIC_FLOAT_EXTENSION_NAME),
 
     PRESENT_ID(Use.WINDOW_OPTIONAL, KHRPresentId.VK_KHR_PRESENT_ID_EXTENSION_NAME),

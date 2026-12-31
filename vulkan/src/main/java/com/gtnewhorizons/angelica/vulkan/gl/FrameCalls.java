@@ -1,6 +1,7 @@
 package com.gtnewhorizons.angelica.vulkan.gl;
 
 import com.gtnewhorizons.angelica.glsm.GLStateManager;
+import com.gtnewhorizons.angelica.glsm.backend.BackendOptions;
 import com.gtnewhorizons.angelica.glsm.backend.RenderBackend;
 import com.gtnewhorizons.angelica.glsm.backend.VSyncMode;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMHooks;
@@ -12,7 +13,9 @@ import com.gtnewhorizons.angelica.vulkan.present.PresentLimits;
 import com.gtnewhorizons.angelica.vulkan.present.PresentModes;
 import com.gtnewhorizons.angelica.vulkan.present.SurfaceLostException;
 import com.gtnewhorizons.angelica.vulkan.present.SwapchainPresenter;
+import com.gtnewhorizons.angelica.vulkan.resource.FormatInfo;
 import com.gtnewhorizons.angelica.vulkan.resource.ImageVersion;
+import com.gtnewhorizons.angelica.vulkan.resource.Swizzle;
 import com.gtnewhorizons.angelica.vulkan.sync.ImageUse;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -23,6 +26,7 @@ import org.jetbrains.annotations.Nullable;
 import org.lwjgl.sdl.SDLVideo;
 import org.lwjgl.sdl.SDL_DisplayMode;
 import org.lwjgl.system.Platform;
+import org.lwjgl.vulkan.VK10;
 
 import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
@@ -85,7 +89,7 @@ final class FrameCalls implements SwapchainPresenter.Host {
         SwapchainPresenter opened = null;
         boolean sized = false;
         try {
-            opened = SwapchainPresenter.create(session.device, session.recorders, created, gameWindow.thread(), this, vsync, limits);
+            opened = SwapchainPresenter.create(session.device, session.recorders, created, gameWindow.thread(), this, vsync, limits, showsOnLayer() ? window : 0L);
             opened.resize(gameWindow.width(), gameWindow.height());
             sized = true;
         } finally {
@@ -97,6 +101,10 @@ final class FrameCalls implements SwapchainPresenter.Host {
                 if (!sized) close();
             }
         }
+    }
+
+    private boolean showsOnLayer() {
+        return BackendOptions.metalPresenter() && Platform.get() == Platform.MACOSX;
     }
 
     synchronized boolean shutdown() {
@@ -193,7 +201,7 @@ final class FrameCalls implements SwapchainPresenter.Host {
             session.recorders.flush(r, "frame");
             hold(color);
             final VSyncMode mode = vsync;
-            to.present(color.image(), color.width(), color.height(), mode);
+            to.present(color.image(), to.usesLayer() ? linearView(color) : 0L, color.width(), color.height(), mode);
             if (mode != presentedWith) logVsync(mode);
             return true;
         } catch (SurfaceLostException e) {
@@ -204,6 +212,10 @@ final class FrameCalls implements SwapchainPresenter.Host {
             reopen();
             return false;
         }
+    }
+
+    private static long linearView(ImageVersion color) {
+        return color.view(VK10.VK_IMAGE_VIEW_TYPE_2D, FormatInfo.linearVkFormat(color.format().vkFormat()), VK10.VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1, Swizzle.IDENTITY);
     }
 
     private void hold(ImageVersion presented) {

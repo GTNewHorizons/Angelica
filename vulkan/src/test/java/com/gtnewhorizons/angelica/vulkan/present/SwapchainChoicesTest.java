@@ -13,6 +13,7 @@ import com.gtnewhorizons.angelica.vulkan.frame.FakeDriver;
 import com.gtnewhorizons.angelica.vulkan.frame.Recorders;
 import com.gtnewhorizons.angelica.vulkan.frame.Submitter;
 import com.gtnewhorizons.angelica.vulkan.present.Swapchain.Extent;
+import com.gtnewhorizons.angelica.vulkan.sync.ImageUse;
 import com.gtnewhorizons.angelica.vulkan.sync.TrackedImage;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -128,7 +129,7 @@ class SwapchainChoicesTest {
                 switch (next) {
                     case "QueueWaitIdle" -> submitter.waitQueueIdle();
                     case "DeviceWaitIdle" -> recorders.shutdown();
-                    default -> submitter.submitPresentBlit(pools.begin(), new TrackedImage(2L, VK10.VK_IMAGE_ASPECT_COLOR_BIT, "source"), pools, 3L);
+                    default -> submitter.submitPresentCopy(pools.begin(), new TrackedImage(2L, VK10.VK_IMAGE_ASPECT_COLOR_BIT, "source"), ImageUse.TRANSFER_SRC, pools, 0L);
                 }
             });
         } finally {
@@ -167,7 +168,7 @@ class SwapchainChoicesTest {
         final VulkanDevice device = device(fake);
         final VulkanSurface surface = Reflect.allocate(VulkanSurface.class);
         Reflect.set(surface, "presentModes", new int[0]);
-        final SwapchainPresenter presenter = SwapchainPresenter.create(device, new Recorders(device, null, 1, _ -> {}), surface, windowThread, null, VSyncMode.ON, new PresentLimits(0L, TimeUnit.MILLISECONDS.toNanos(50L)));
+        final SwapchainPresenter presenter = SwapchainPresenter.create(device, new Recorders(device, null, 1, _ -> {}), surface, windowThread, null, VSyncMode.ON, new PresentLimits(0L, TimeUnit.MILLISECONDS.toNanos(50L)), 0L);
         Reflect.set(presenter, "swapchain", swapchain(fake));
         Reflect.set(presenter, "windowMustAnswer", true);
         return presenter;

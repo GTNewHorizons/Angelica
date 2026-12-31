@@ -22,6 +22,7 @@ import me.jellysquid.mods.sodium.client.gui.options.OptionGroup;
 import me.jellysquid.mods.sodium.client.gui.options.OptionImpl;
 import me.jellysquid.mods.sodium.client.gui.options.OptionPage;
 import me.jellysquid.mods.sodium.client.gui.options.control.CyclingControl;
+import me.jellysquid.mods.sodium.client.gui.options.control.TickBoxControl;
 import me.jellysquid.mods.sodium.client.gui.options.storage.AngelicaOptionsStorage;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.util.EnumChatFormatting;
@@ -89,6 +90,15 @@ public class RendererOptionPages {
                         .setEnabled(!envOverride)
                         .setFlags(OptionFlag.REQUIRES_GAME_RESTART)
                         .build());
+            if (offersVulkan) {
+                settings.add(OptionImpl.createBuilder(boolean.class, angelicaOpts)
+                        .setName(I18n.format("options.angelica.renderer.metalpresenter"))
+                        .setTooltip(I18n.format("options.angelica.renderer.metalpresenter.tooltip"))
+                        .setControl(TickBoxControl::new)
+                        .setBinding((opts, value) -> AngelicaConfig.metalPresenter = value, opts -> AngelicaConfig.metalPresenter)
+                        .setFlags(OptionFlag.REQUIRES_GAME_RESTART)
+                        .build());
+            }
         }
         settings.add(OptionImpl.createBuilder(GLVersionChoice.class, angelicaOpts)
                         .setName(I18n.format("options.angelica.renderer.glVersion"))
@@ -234,6 +244,7 @@ public class RendererOptionPages {
                 || !AngelicaConfig.sdlGpuDriverName().equals(BackendOptions.configDriver())
                 || AngelicaConfig.glVersion != BackendOptions.configGlVersion()
                 || AngelicaConfig.macVulkanDriver() != BackendOptions.configMacVulkanDriver()
+                || AngelicaConfig.metalPresenter != BackendOptions.metalPresenter()
                 || AngelicaConfig.precisePosition != BackendOptions.precisePosition()) {
                 return restartLabel;
             }
