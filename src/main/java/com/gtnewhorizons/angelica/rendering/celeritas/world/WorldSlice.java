@@ -58,11 +58,10 @@ public class WorldSlice implements IBlockAccessExtended, FLBlockAccess, LiquidLo
     // The number of blocks on each axis in a section.
     private static final int SECTION_BLOCK_LENGTH = 16;
 
-    // The number of blocks in a section.
-    private static final int SECTION_BLOCK_COUNT = SECTION_BLOCK_LENGTH * SECTION_BLOCK_LENGTH * SECTION_BLOCK_LENGTH;
-
-    // The radius of blocks around the origin chunk that should be copied.
+    // Only the two-block border of adjacent sections belongs to the snapshot.
     private static final int NEIGHBOR_BLOCK_RADIUS = 2;
+    private static final int SLICE_LENGTH = SECTION_BLOCK_LENGTH + 2 * NEIGHBOR_BLOCK_RADIUS;
+    private static final int SLICE_SIZE = SLICE_LENGTH * SLICE_LENGTH * SLICE_LENGTH;
 
     // The radius of chunks around the origin chunk that should be copied.
     private static final int NEIGHBOR_CHUNK_RADIUS = CompatMathHelper.roundUpToMultiple(NEIGHBOR_BLOCK_RADIUS, 16) >> 4;
@@ -83,10 +82,9 @@ public class WorldSlice implements IBlockAccessExtended, FLBlockAccess, LiquidLo
     // The world this slice has copied data from
     private final WorldClient world;
 
-    // Local Section->Block table
-    private final Block[][] blockArrays;
-    private final Fluid[][] fluidArrays;
-    private final int[][] metadataArrays;
+    private final Block[] blocks = new Block[SLICE_SIZE];
+    private final int[] metadata = new int[SLICE_SIZE];
+    private final Fluid[] fluids;
 
     // Local Section->Light table
     private final NibbleArray[][] lightArrays;
@@ -178,33 +176,11 @@ public class WorldSlice implements IBlockAccessExtended, FLBlockAccess, LiquidLo
         this.defaultLightValues[EnumSkyBlock.Block.ordinal()] = EnumSkyBlock.Block.defaultLightValue;
 
         // Note: sections array is assigned in copyData() from ChunkRenderContext
-        this.blockArrays = new Block[SECTION_TABLE_ARRAY_SIZE][];
-        this.metadataArrays = new int[SECTION_TABLE_ARRAY_SIZE][];
         this.biomeData = new BiomeGenBase[SECTION_TABLE_ARRAY_SIZE][];
         this.lightArrays = new NibbleArray[SECTION_TABLE_ARRAY_SIZE][LIGHT_TYPES.length];
         this.sectionLightData = new SectionLightData[SECTION_TABLE_ARRAY_SIZE];
 
-        if (ModStatus.isFluidLoggedLoaded || ModStatus.isLiquidLoggedLoaded) {
-            this.fluidArrays = new Fluid[SECTION_TABLE_ARRAY_SIZE][];
-        } else {
-            this.fluidArrays = null;
-        }
-
-        for (int x = 0; x < SECTION_LENGTH; x++) {
-            for (int y = 0; y < SECTION_LENGTH; y++) {
-                for (int z = 0; z < SECTION_LENGTH; z++) {
-                    final int i = getLocalSectionIndex(x, y, z);
-                    this.blockArrays[i] = new Block[SECTION_BLOCK_COUNT];
-                    Arrays.fill(this.blockArrays[i], Blocks.air);
-                    this.metadataArrays[i] = new int[SECTION_BLOCK_COUNT];
-
-                    if (this.fluidArrays != null) {
-                        this.fluidArrays[i] = new Fluid[SECTION_BLOCK_COUNT];
-                    }
-                }
-            }
-        }
-
+        this.fluids = ModStatus.isFluidLoggedLoaded || ModStatus.isLiquidLoggedLoaded ? new Fluid[SLICE_SIZE] : null;
         this.biomeColorCache = new SmoothBiomeColorCache(this);
     }
 
@@ -242,12 +218,7 @@ public class WorldSlice implements IBlockAccessExtended, FLBlockAccess, LiquidLo
                     final int idx = getLocalSectionIndex(x, y, z);
                     final ClonedChunkSection section = this.sections[idx];
 
-                    this.unpackBlockData(this.blockArrays[idx], this.metadataArrays[idx], section, context.getVolume());
-
-                    if (this.fluidArrays != null) {
-                        this.unpackFluidLoggedData(this.fluidArrays[idx], section, context.getVolume());
-                    }
-
+                    this.unpackBlockData(section);
                     this.biomeData[idx] = section.getBiomeData();
 
                     this.lightArrays[idx][EnumSkyBlock.Block.ordinal()] = section.getLightArray(EnumSkyBlock.Block);
@@ -370,18 +341,15 @@ public class WorldSlice implements IBlockAccessExtended, FLBlockAccess, LiquidLo
             return Blocks.air;
         }
 
-        final int relX = x - this.baseX;
-        final int relY = y - this.baseY;
-        final int relZ = z - this.baseZ;
-        return this.blockArrays[getLocalSectionIndex(relX >> 4, relY >> 4, relZ >> 4)][getLocalBlockIndex(relX & 15, relY & 15, relZ & 15)];
+        return this.blocks[blockIndex(x, y, z)];
     }
 
     public Block getBlockRelative(int x, int y, int z) {
-        return this.blockArrays[getLocalSectionIndex(x >> 4, y >> 4, z >> 4)][getLocalBlockIndex(x & 15, y & 15, z & 15)];
+        return getBlock(x + baseX, y + baseY, z + baseZ);
     }
 
     public int getBlockMetadataRelative(int x, int y, int z) {
-        return this.metadataArrays[getLocalSectionIndex(x >> 4, y >> 4, z >> 4)][getLocalBlockIndex(x & 15, y & 15, z & 15)];
+        return getBlockMetadata(x + baseX, y + baseY, z + baseZ);
     }
 
     @Override
@@ -389,11 +357,7 @@ public class WorldSlice implements IBlockAccessExtended, FLBlockAccess, LiquidLo
         if (!blockBoxContains(this.volume, x, y, z)) {
             return 0;
         }
-        final int relX = x - this.baseX;
-        final int relY = y - this.baseY;
-        final int relZ = z - this.baseZ;
-
-        return this.metadataArrays[getLocalSectionIndex(relX >> 4, relY >> 4, relZ >> 4)][getLocalBlockIndex(relX & 15, relY & 15, relZ & 15)];
+        return this.metadata[blockIndex(x, y, z)];
     }
 
     @Override
@@ -462,14 +426,11 @@ public class WorldSlice implements IBlockAccessExtended, FLBlockAccess, LiquidLo
     // FluidLogged API support
 
     public @Nullable Fluid fl$getFluid(int x, int y, int z) {
-        if (!blockBoxContains(this.volume, x, y, z) || this.fluidArrays == null) {
+        if (!blockBoxContains(this.volume, x, y, z) || this.fluids == null) {
             return null;
         }
 
-        final int relX = x - this.baseX;
-        final int relY = y - this.baseY;
-        final int relZ = z - this.baseZ;
-        return this.fluidArrays[getLocalSectionIndex(relX >> 4, relY >> 4, relZ >> 4)][getLocalBlockIndex(relX & 15, relY & 15, relZ & 15)];
+        return this.fluids[blockIndex(x, y, z)];
     }
 
     // LiquidLogged API support
@@ -496,39 +457,13 @@ public class WorldSlice implements IBlockAccessExtended, FLBlockAccess, LiquidLo
 
     // Internal helper methods
 
-    private void unpackBlockData(Block[] blocks, int[] metas, ClonedChunkSection section, StructureBoundingBox box) {
-        if (this.origin.equals(section.getPosition())) {
-            this.unpackBlockDataZ(blocks, metas, section);
-        } else {
-            this.unpackBlockDataR(blocks, metas, section, box);
-        }
+    private int blockIndex(int x, int y, int z) {
+        return ((y - volume.minY) * SLICE_LENGTH + (z - volume.minZ)) * SLICE_LENGTH + (x - volume.minX);
     }
 
-    private void unpackFluidLoggedData(Fluid[] fluids, ClonedChunkSection section, StructureBoundingBox box) {
-        if (this.origin.equals(section.getPosition())) {
-            this.unpackFluidLoggedDataZ(fluids, section);
-        } else {
-            this.unpackFluidLoggedDataR(fluids, section, box);
-        }
-    }
-
-    private void unpackBlockDataZ(Block[] blocks, int[] metas, ClonedChunkSection section) {
+    private void unpackBlockData(ClonedChunkSection section) {
         final ChunkSectionPos pos = section.getPosition();
-
-        for (int y = pos.getMinY(); y <= pos.getMaxY(); y++) {
-            for (int z = pos.getMinZ(); z <= pos.getMaxZ(); z++) {
-                for (int x = pos.getMinX(); x <= pos.getMaxX(); x++) {
-                    final int blockIdx = getLocalBlockIndex(x & 15, y & 15, z & 15);
-                    blocks[blockIdx] = section.getBlock(x & 15, y & 15, z & 15);
-                    metas[blockIdx] = section.getBlockMetadata(x & 15, y & 15, z & 15);
-                }
-            }
-        }
-    }
-
-    private void unpackBlockDataR(Block[] blocks, int[] metas, ClonedChunkSection section, StructureBoundingBox box) {
-        final ChunkSectionPos pos = section.getPosition();
-
+        final StructureBoundingBox box = this.volume;
         final int minBlockX = Math.max(box.minX, pos.getMinX());
         final int maxBlockX = Math.min(box.maxX, pos.getMaxX());
         final int minBlockY = Math.max(box.minY, pos.getMinY());
@@ -538,43 +473,11 @@ public class WorldSlice implements IBlockAccessExtended, FLBlockAccess, LiquidLo
 
         for (int y = minBlockY; y <= maxBlockY; y++) {
             for (int z = minBlockZ; z <= maxBlockZ; z++) {
-                for (int x = minBlockX; x <= maxBlockX; x++) {
-                    final int blockIdx = getLocalBlockIndex(x & 15, y & 15, z & 15);
-                    blocks[blockIdx] = section.getBlock(x & 15, y & 15, z & 15);
-                    metas[blockIdx] = section.getBlockMetadata(x & 15, y & 15, z & 15);
-                }
-            }
-        }
-    }
-
-    private void unpackFluidLoggedDataZ(Fluid[] fluids, ClonedChunkSection section) {
-        final ChunkSectionPos pos = section.getPosition();
-
-        for (int y = pos.getMinY(); y <= pos.getMaxY(); y++) {
-            for (int z = pos.getMinZ(); z <= pos.getMaxZ(); z++) {
-                for (int x = pos.getMinX(); x <= pos.getMaxX(); x++) {
-                    final int blockIdx = getLocalBlockIndex(x & 15, y & 15, z & 15);
-                    fluids[blockIdx] = section.getFluid(x & 15, y & 15, z & 15);
-                }
-            }
-        }
-    }
-
-    private void unpackFluidLoggedDataR(Fluid[] fluids, ClonedChunkSection section, StructureBoundingBox box) {
-        final ChunkSectionPos pos = section.getPosition();
-
-        final int minBlockX = Math.max(box.minX, pos.getMinX());
-        final int maxBlockX = Math.min(box.maxX, pos.getMaxX());
-        final int minBlockY = Math.max(box.minY, pos.getMinY());
-        final int maxBlockY = Math.min(box.maxY, pos.getMaxY());
-        final int minBlockZ = Math.max(box.minZ, pos.getMinZ());
-        final int maxBlockZ = Math.min(box.maxZ, pos.getMaxZ());
-
-        for (int y = minBlockY; y <= maxBlockY; y++) {
-            for (int z = minBlockZ; z <= maxBlockZ; z++) {
-                for (int x = minBlockX; x <= maxBlockX; x++) {
-                    final int blockIdx = getLocalBlockIndex(x & 15, y & 15, z & 15);
-                    fluids[blockIdx] = section.getFluid(x & 15, y & 15, z & 15);
+                int i = blockIndex(minBlockX, y, z);
+                for (int x = minBlockX; x <= maxBlockX; x++, i++) {
+                    blocks[i] = section.getBlock(x & 15, y & 15, z & 15);
+                    metadata[i] = section.getBlockMetadata(x & 15, y & 15, z & 15);
+                    if (fluids != null) fluids[i] = section.getFluid(x & 15, y & 15, z & 15);
                 }
             }
         }

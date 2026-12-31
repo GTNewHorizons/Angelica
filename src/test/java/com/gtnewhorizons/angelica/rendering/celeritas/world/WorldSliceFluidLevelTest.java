@@ -56,6 +56,9 @@ class WorldSliceFluidLevelTest {
         final ClonedChunkSection center = sections[WorldSlice.getLocalSectionIndex(1, 1, 1)];
         final ClonedChunkSection east = sections[WorldSlice.getLocalSectionIndex(2, 1, 1)];
         when(center.getFluid(0, 4, 7)).thenReturn(water);
+        when(sections[WorldSlice.getLocalSectionIndex(0, 0, 0)].getBlockMetadata(14, 14, 14)).thenReturn(3);
+        when(sections[WorldSlice.getLocalSectionIndex(2, 2, 2)].getBlockMetadata(1, 1, 1)).thenReturn(11);
+        when(center.getBlockMetadata(0, 4, 7)).thenReturn(7);
         when(west.getFluidLevel(15, 4, 7)).thenReturn(3);
         when(center.getFluidLevel(15, 4, 7)).thenReturn(5);
         when(east.getFluidLevel(0, 4, 7)).thenReturn(8);
@@ -64,6 +67,11 @@ class WorldSliceFluidLevelTest {
         slice.copyData(new ChunkRenderContext(ChunkSectionPos.from(-1, 1, 0), sections,
             new StructureBoundingBox(-18, 14, -2, 1, 33, 17)));
 
+        assertEquals(3, slice.getBlockMetadata(-18, 14, -2));
+        assertEquals(11, slice.getBlockMetadata(1, 33, 17));
+        assertEquals(7, slice.getBlockMetadataRelative(16, 20, 23));
+        assertEquals(0, slice.getBlockMetadata(-19, 14, -2));
+        assertEquals(0, slice.getBlockMetadataRelative(34, 33, 33));
         assertSame(water, slice.liquidlogged$getFluid(-16, 20, 7));
         assertEquals(0, slice.liquidlogged$getFluidLevel(-16, 20, 7));
         assertEquals(3, slice.liquidlogged$getFluidLevel(-17, 20, 7));
