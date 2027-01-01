@@ -102,6 +102,7 @@ dependencies {
 val glsmSdlTag = "glsm-sdl"
 val sdlGpuDeviceTag = "sdl-gpu-device"
 val sdlGpuWindowTag = "sdl-gpu-window"
+val vkrtDeviceTag = "vkrt-device"
 
 val glsmSdlStubs = sourceSets.create("glsmSdlStubs") {
     java.srcDir("src/glsmSdlStubs/java")
@@ -138,7 +139,7 @@ tasks.withType<Test>().configureEach {
 
 tasks.test {
     useJUnitPlatform {
-        excludeTags(glsmSdlTag, sdlGpuDeviceTag, sdlGpuWindowTag)
+        excludeTags(glsmSdlTag, sdlGpuDeviceTag, sdlGpuWindowTag, vkrtDeviceTag)
     }
 }
 
@@ -150,6 +151,20 @@ val sdlGpuDeviceTest by tasks.registering(Test::class) {
     useJUnitPlatform {
         includeTags(sdlGpuDeviceTag)
     }
+    mustRunAfter(tasks.test)
+}
+
+val vkrtDeviceTest by tasks.registering(Test::class) {
+    description = "Runs the ray tracing self-test on the real GPU. Without ray query support it is skipped, or fails in CI."
+    group = "verification"
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    useJUnitPlatform {
+        includeTags(vkrtDeviceTag)
+    }
+    systemProperty("angelica.vkrt", "true")
+    systemProperty("angelica.vkrt.test.required", providers.environmentVariable("CI").isPresent)
+    systemProperty("angelica.vkrt.dir", layout.buildDirectory.dir("vkrt-test").get().asFile.path)
     mustRunAfter(tasks.test)
 }
 
@@ -188,7 +203,7 @@ fun registerGlsmTest(name: String, summary: String, tag: String) = tasks.registe
 val glsmSdlTest = registerGlsmTest("glsmSdlTest", "Runs the headless GLSM-on-SDL FFP rig in its own JVM, with the SDL GPU gate engaged.", glsmSdlTag)
 val sdlGpuWindowTest = registerGlsmTest("sdlGpuWindowTest", "Runs the tests that show textures in two extra windows.", sdlGpuWindowTag)
 
-val deviceTests = listOf(glsmSdlTest, sdlGpuDeviceTest, sdlGpuWindowTest)
+val deviceTests = listOf(glsmSdlTest, sdlGpuDeviceTest, sdlGpuWindowTest, vkrtDeviceTest)
 
 deviceTests.forEach {
     it.configure {
