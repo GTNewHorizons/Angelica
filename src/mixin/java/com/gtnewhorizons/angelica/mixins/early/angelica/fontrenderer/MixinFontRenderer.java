@@ -6,8 +6,10 @@ import static com.gtnewhorizons.angelica.client.font.ColorCodeUtils.FORMATTING_C
 import static com.gtnewhorizons.angelica.client.font.ColorCodeUtils.GRADIENT_LENGTH;
 import static com.gtnewhorizons.angelica.client.font.ColorCodeUtils.SECTION_X_LENGTH;
 
+import com.gtnewhorizons.angelica.api.font.FontEffects;
 import com.gtnewhorizons.angelica.client.font.ColorCodeUtils;
 import com.gtnewhorizons.angelica.client.font.FontEffectRegistry;
+import com.gtnewhorizons.angelica.client.font.GlyphLayout;
 import com.gtnewhorizons.angelica.compat.GTNHLibCompat;
 import com.gtnewhorizons.angelica.config.AngelicaConfig;
 import com.gtnewhorizons.angelica.glsm.GLSMCurrentAttribs;
@@ -27,6 +29,7 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import java.util.List;
 import java.util.Random;
 
 /**
@@ -146,6 +149,12 @@ public abstract class MixinFontRenderer implements FontRendererAccessor, IFontPa
         }
     }
 
+    // Display lists replay vanilla glyphs. Never record transient batch buffers into them.
+    @ModifyVariable(method = "renderString", at = @At("HEAD"), argsOnly = true, ordinal = 0, order = 800)
+    private String angelica$displayListText(String text) {
+        return GLSMDraws.getListMode() != 0 && GlyphLayout.handles(text) ? FontEffects.plainText(text) : text;
+    }
+
     /**
      * See above explanation about batched renderer in display lists.
      */
@@ -164,9 +173,10 @@ public abstract class MixinFontRenderer implements FontRendererAccessor, IFontPa
         }
         else
         {
-            text = ColorCodeUtils.convertAmpersandToSectionX(text);
+            final boolean effects = GlyphLayout.handles(text);
+            if (!effects) text = ColorCodeUtils.convertAmpersandToSectionX(text);
 
-            if (this.bidiFlag)
+            if (this.bidiFlag && !effects)
             {
                 text = this.bidiReorder(text);
             }
@@ -183,8 +193,14 @@ public abstract class MixinFontRenderer implements FontRendererAccessor, IFontPa
             GLSMCurrentAttribs.glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
             this.posX = (float)x;
             this.posY = (float)y;
+            if (effects) return (int) Math.ceil(angelica$batcher.drawFormatted(text, x, y, argb, dropShadow, unicodeFlag));
             return (int) angelica$batcher.drawString(x, y, argb, dropShadow, unicodeFlag, text, 0, text.length());
         }
+    }
+
+    @Override
+    public String angelica$visualOrder(String text) {
+        return bidiReorder(text);
     }
 
     @Override
@@ -230,8 +246,12 @@ public abstract class MixinFontRenderer implements FontRendererAccessor, IFontPa
         return angelica$getBatcher().getCharWidthFine(chr);
     }
 
-    @Inject(method = "getFormatFromString", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "getFormatFromString", at = @At("HEAD"), cancellable = true, order = 800)
     private static void angelica$getFormatFromString(String text, CallbackInfoReturnable<String> cir) {
+        if (GlyphLayout.handles(text)) {
+            cir.setReturnValue(GlyphLayout.continuation(text));
+            return;
+        }
         if (!AngelicaConfig.enableRGBColors) return;
         cir.setReturnValue(angelica$extractFormat(text));
     }
@@ -326,6 +346,67 @@ public abstract class MixinFontRenderer implements FontRendererAccessor, IFontPa
         final StringBuilder result = EXTRACT_RESULT; result.setLength(0);
         result.append(lastColor).append(styles).append(effects).append(custom);
         return result.toString();
+    }
+
+    @Inject(method = "getStringWidth", at = @At("HEAD"), cancellable = true, order = 800)
+    private void angelica$measureEffectText(String text, CallbackInfoReturnable<Integer> cir) {
+        if (GlyphLayout.handles(text)) {
+            cir.setReturnValue((int) Math.ceil(GlyphLayout.get((FontRenderer) (Object) this, text).width()));
+        }
+    }
+
+    @Inject(method = "trimStringToWidth(Ljava/lang/String;I)Ljava/lang/String;", at = @At("HEAD"), cancellable = true, order = 800)
+    private void angelica$trimEffectText(String text, int width, CallbackInfoReturnable<String> cir) {
+        if (GlyphLayout.handles(text)) {
+            cir.setReturnValue(GlyphLayout.trim((FontRenderer) (Object) this, text, width, false));
+        }
+    }
+
+    @Inject(method = "trimStringToWidth(Ljava/lang/String;IZ)Ljava/lang/String;", at = @At("HEAD"), cancellable = true, order = 800)
+    private void angelica$trimEffectText(String text, int width, boolean reverse, CallbackInfoReturnable<String> cir) {
+        if (GlyphLayout.handles(text)) {
+            cir.setReturnValue(GlyphLayout.trim((FontRenderer) (Object) this, text, width, reverse));
+        }
+    }
+
+    @Inject(method = "sizeStringToWidth", at = @At("HEAD"), cancellable = true, order = 800)
+    private void angelica$effectSourceLength(String text, int width, CallbackInfoReturnable<Integer> cir) {
+        if (GlyphLayout.handles(text)) {
+            cir.setReturnValue(GlyphLayout.sizeToWidth((FontRenderer) (Object) this, text, width));
+        }
+    }
+
+    @Inject(method = "listFormattedStringToWidth", at = @At("HEAD"), cancellable = true, order = 800)
+    private void angelica$wrapEffectText(String text, int width, CallbackInfoReturnable<List<String>> cir) {
+        if (GlyphLayout.handles(text)) {
+            cir.setReturnValue(GlyphLayout.wrap((FontRenderer) (Object) this, text, width));
+        }
+    }
+
+    @Inject(method = "wrapFormattedStringToWidth", at = @At("HEAD"), cancellable = true, order = 800)
+    private void angelica$wrapEffectString(String text, int width, CallbackInfoReturnable<String> cir) {
+        if (GlyphLayout.handles(text)) {
+            cir.setReturnValue(String.join("\n", GlyphLayout.wrap((FontRenderer) (Object) this, text, width)));
+        }
+    }
+
+    @Inject(method = "drawSplitString", at = @At("HEAD"), cancellable = true, order = 800)
+    private void angelica$drawWrappedEffect(String text, int x, int y, int width, int color, CallbackInfo ci) {
+        if (!GlyphLayout.handles(text)) return;
+        final FontRenderer font = (FontRenderer) (Object) this;
+        float lineY = y;
+        for (String line : GlyphLayout.wrap(font, text, width)) {
+            font.drawString(line, x, (int) lineY, color);
+            lineY += GlyphLayout.fontHeight(font);
+        }
+        ci.cancel();
+    }
+
+    @Inject(method = "splitStringWidth", at = @At("HEAD"), cancellable = true, order = 800)
+    private void angelica$wrappedHeight(String text, int width, CallbackInfoReturnable<Integer> cir) {
+        if (!GlyphLayout.handles(text)) return;
+        final FontRenderer font = (FontRenderer) (Object) this;
+        cir.setReturnValue((int) Math.ceil(GlyphLayout.wrap(font, text, width).size() * GlyphLayout.fontHeight(font)));
     }
 
     @ModifyVariable(method = "getStringWidth", at = @At("HEAD"), argsOnly = true, ordinal = 0)

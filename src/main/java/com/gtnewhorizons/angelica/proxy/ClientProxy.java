@@ -14,7 +14,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiMainMenu;
-import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.GuiVideoSettings;
 import net.minecraft.client.resources.IReloadableResourceManager;
 import net.minecraft.server.integrated.IntegratedServer;
@@ -34,7 +33,9 @@ import biomesoplenty.api.content.BOPCBlocks;
 import com.gtnewhorizon.gtnhlib.client.model.loading.ModelRegistry;
 import com.gtnewhorizon.gtnhlib.client.renderer.vao.VAOManager;
 import com.gtnewhorizons.angelica.client.font.DarkModeUtils;
+import com.gtnewhorizons.angelica.client.font.FontEffectRegistry;
 import com.gtnewhorizons.angelica.client.font.FontProviderBitmap;
+import com.gtnewhorizons.angelica.client.font.TypewriterTimeline;
 import com.gtnewhorizons.angelica.commands.AngelicaCommand;
 import com.gtnewhorizons.angelica.commands.UniformReadout;
 import com.gtnewhorizons.angelica.AngelicaMod;
@@ -219,6 +220,10 @@ public final class ClientProxy extends CommonProxy {
         ((IReloadableResourceManager) mc.getResourceManager()).registerReloadListener(manager -> EntityTextureAtlas.INSTANCE.clear());
         TextureInfoCache.INSTANCE.addDeleteListener(EntityTextureAtlas.INSTANCE::onTextureDeleted);
         FontProviderBitmap.registerReloadListener();
+        if (AngelicaConfig.enableFontRenderer) {
+            FMLCommonHandler.instance().bus().register(TypewriterTimeline.INSTANCE);
+            ((IReloadableResourceManager) mc.getResourceManager()).registerReloadListener(manager -> FontEffectRegistry.reload());
+        }
 
         ClientCommandHandler.instance.registerCommand(new AngelicaCommand());
         // Debug tooling
