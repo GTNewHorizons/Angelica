@@ -4,6 +4,7 @@ import com.gtnewhorizons.angelica.compat.mojang.NativeImage;
 import com.gtnewhorizons.angelica.config.AngelicaConfig;
 import com.gtnewhorizons.angelica.glsm.texture.TextureInfo;
 import com.gtnewhorizons.angelica.glsm.texture.TextureInfoCache;
+import com.gtnewhorizons.angelica.mixins.interfaces.IPatchedTextureAtlasSprite;
 import com.gtnewhorizons.angelica.mixins.interfaces.ISpriteExt;
 import com.gtnewhorizons.angelica.rendering.celeritas.SpriteExtension;
 import net.coderbot.iris.Iris;
@@ -213,6 +214,10 @@ public class AtlasPBRLoader implements PBRTextureLoader<TextureMap> {
         if (!((ISpriteExt)source).isAnimation() || !((ISpriteExt)target).isAnimation()) {
 			return;
 		}
+
+        if ((Object) source instanceof IPatchedTextureAtlasSprite patched) {
+            patched.angelica$flushDryRunTicks();
+        }
 
         final AnimationMetadataSection sourceMetadata = source.animationMetadata;
 

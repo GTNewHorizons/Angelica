@@ -9,10 +9,13 @@ import net.minecraft.client.resources.data.AnimationMetadataSection;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.List;
 
-/** Provides animation active-state tracking and dry-run updates. */
+/** Provides animation active-state tracking and lazy dry-run catch-up. */
 @Mixin(TextureAtlasSprite.class)
 public abstract class MixinTextureAtlasSprite implements IPatchedTextureAtlasSprite {
 
@@ -23,6 +26,12 @@ public abstract class MixinTextureAtlasSprite implements IPatchedTextureAtlasSpr
     @Shadow public abstract void updateAnimation();
 
     @Unique private boolean angelica$isActive = false;
+    @Unique private int angelica$deferredDryRunTicks = 0;
+
+    @Inject(method = "clearFramesTextureData", at = @At("HEAD"))
+    private void angelica$resetDeferredOnClear(CallbackInfo ci) {
+        this.angelica$deferredDryRunTicks = 0;
+    }
 
     @Override
     public void angelica$markNeedsAnimationUpdate() {
@@ -57,22 +66,42 @@ public abstract class MixinTextureAtlasSprite implements IPatchedTextureAtlasSpr
     @Override
     public boolean angelica$tickAnimation(boolean onlyVisible) {
         if (!onlyVisible || angelica$needsAnimationUpdate()) {
+            angelica$flushDryRunTicks();
             updateAnimation();
             return true;
         }
-        angelica$advanceFramesDryRun();
+        this.angelica$deferredDryRunTicks++;
         return false;
     }
 
-    @Unique
-    private void angelica$advanceFramesDryRun() {
-        if (animationMetadata == null || framesTextureData == null) return;
+    @Override
+    public void angelica$flushDryRunTicks() {
+        int remaining = this.angelica$deferredDryRunTicks;
+        this.angelica$deferredDryRunTicks = 0;
+        if (remaining <= 0 || animationMetadata == null || framesTextureData == null) return;
 
-        tickCounter++;
-        if (tickCounter >= animationMetadata.getFrameTimeSingle(frameCounter)) {
-            int j = this.animationMetadata.getFrameCount() == 0 ? framesTextureData.size()
-                    : this.animationMetadata.getFrameCount();
-            this.frameCounter = (this.frameCounter + 1) % j;
+        final int count = this.animationMetadata.getFrameCount() == 0 ? framesTextureData.size()
+                : this.animationMetadata.getFrameCount();
+        if (count <= 0) return;
+
+        // One real step first: it brings a state outside the cycle (e.g. copied by syncAnimation) into it
+        angelica$advanceFrameDryRun(count);
+        if (--remaining == 0) return;
+
+        int cycle = 0;
+        for (int i = 0; i < count; i++) {
+            cycle += Math.max(1, animationMetadata.getFrameTimeSingle(i));
+        }
+        for (remaining %= cycle; remaining > 0; remaining--) {
+            angelica$advanceFrameDryRun(count);
+        }
+    }
+
+    @Unique
+    private void angelica$advanceFrameDryRun(int count) {
+        this.tickCounter++;
+        if (this.tickCounter >= animationMetadata.getFrameTimeSingle(this.frameCounter)) {
+            this.frameCounter = (this.frameCounter + 1) % count;
             this.tickCounter = 0;
         }
     }
