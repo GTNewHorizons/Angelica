@@ -600,6 +600,12 @@ sodium.options.upload_method.map_buffer=MapBufferRange
 sodium.options.enable_deferred_batching.name=Particle Batching
 sodium.options.enable_deferred_batching.tooltip=Draws particles as instanced quads, or merged draws where instancing is unavailable. Disable if particles render incorrectly.
 
+angelica.font.effects.title=Font effects  %s / %s
+angelica.font.effects.sample=Angelica 12345
+angelica.font.effects.palette=Palette
+angelica.font.effects.off=Disabled
+angelica.font.effects.disabled=Enable the Angelica font renderer to preview effects.
+angelica.font.effects.clear=Clear layers
 options.angelica.texteffects.effect.tooltip=Enable %s using %s
 options.angelica.texteffects.angelica.obfuscated=Obfuscated
 options.angelica.texteffects.angelica.bold=Bold
