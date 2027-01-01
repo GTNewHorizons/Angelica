@@ -193,7 +193,7 @@ public final class ParticleInstancer {
         if (CAPTURE.captured() == 0) return;
 
         if (!ParticleQuadDecoder.decode(CAPTURE.vertices(), CAPTURE.captured(), rotationX, rotationXZ, rotationZ, rotationYZ, rotationXY, SCRATCH)) {
-            CAPTURE.replayInto(runTessellator);
+            CAPTURE.spill();
             undecodable++;
             return;
         }

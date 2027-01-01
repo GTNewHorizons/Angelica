@@ -1,8 +1,11 @@
 package com.gtnewhorizons.angelica.api.particles;
 
 import com.gtnewhorizon.gtnhlib.client.renderer.TessellatorManager;
+import com.gtnewhorizons.angelica.rendering.particles.ParticleDescriptorRegistry;
+import com.gtnewhorizons.angelica.rendering.particles.ParticleInstancer;
 import net.coderbot.iris.layer.GbufferPrograms;
 import net.minecraft.client.particle.EntityFX;
+import net.minecraft.client.renderer.Tessellator;
 
 import java.util.Arrays;
 
@@ -94,5 +97,37 @@ public final class ParticleRendering {
         if (!TessellatorManager.isOnMainThread()) {
             throw new IllegalStateException("Angelica's particle API is render thread only");
         }
+    }
+
+    @FunctionalInterface
+    public interface Center {
+        void set(double x, double y, double z);
+    }
+
+    @FunctionalInterface
+    public interface Position {
+        void interpolate(EntityFX particle, float ticks, Center center);
+    }
+
+    /** Register before the first descriptor lookup for this class. Null uses vanilla interpolation. */
+    public static void registerBillboard(String className, Position position) {
+        ParticleDescriptorRegistry.register(className, position == null ? ParticleDescriptorRegistry.VANILLA : (fx, ticks, out, state) -> {
+            if (!ParticleDescriptorRegistry.VANILLA.describe(fx, ticks, out, state)) return false;
+            position.interpolate(fx, ticks, out);
+            return true;
+        });
+    }
+
+    public static boolean requiresCapture(Class<?> type) {
+        return ParticleDescriptorRegistry.forClass(type) == ParticleDescriptorRegistry.CAPTURE;
+    }
+
+    public static boolean renderParticle(EntityFX fx, Tessellator tess, float ticks,
+        float x, float xz, float z, float yz, float xy) {
+        return ParticleInstancer.renderParticle(fx, tess, ticks, x, xz, z, yz, xy);
+    }
+
+    public static void endLayer() {
+        ParticleInstancer.endLayer();
     }
 }

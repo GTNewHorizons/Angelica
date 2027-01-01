@@ -91,7 +91,7 @@ public final class ParticleCaptureTessellator extends Tessellator {
         }
     }
 
-    private void spill() {
+    void spill() {
         if (spilled) return;
         spilled = true;
         if (closed) {
