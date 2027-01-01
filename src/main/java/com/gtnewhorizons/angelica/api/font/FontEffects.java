@@ -75,6 +75,55 @@ public class FontEffects {
         return FontEffectFormat.INLINE_OPEN + String.join("+", names) + "}";
     }
 
+    public static final FontEffectStyle INFERNUM_RED_RARITY = preset("infernum_red_rarity");
+    public static final FontEffectStyle GENESIS_COMPONENT_RARITY_SHADER = preset("genesis_component_rarity_shader");
+    public static final FontEffectStyle PULSE_CIRCLE = preset("pulse_circle");
+    public static final FontEffectStyle NAMELESS_BOSS_BAR_SHADER = preset("nameless_boss_bar_shader");
+    public static final FontEffectStyle PULSE_UPWARDS = preset("pulse_upwards");
+    public static final FontEffectStyle CALAMITY_RED = preset("calamity_red");
+    public static final FontEffectStyle EXOTIC_RAINBOW = preset("exotic_rainbow");
+    public static final FontEffectStyle SUPERBOSS_RARITY = preset("superboss_rarity");
+    public static final FontEffectStyle INFERNUM_SPARK_RARITY = preset("infernum_spark_rarity");
+    public static final FontEffectStyle INFERNUM_CYAN_SPARK = preset("infernum_cyan_spark");
+    public static final FontEffectStyle BURNISHED_AURIC = preset("burnished_auric");
+    public static final FontEffectStyle EVERCOLD_CYAN = preset("evercold_cyan");
+    public static final FontEffectStyle STARSILVER_RARITY = preset("starsilver_rarity");
+    public static final FontEffectStyle NEBULA_RIFT = preset("nebula_rift");
+    public static final FontEffectStyle PRISMATIC_SCAN = preset("prismatic_scan");
+    public static final FontEffectStyle QUANTUM_GLITCH = preset("quantum_glitch");
+    public static final FontEffectStyle MOLTEN_CORE = preset("molten_core");
+    public static final FontEffectStyle PIXEL_REASSEMBLY = preset("pixel_reassembly");
+    public static final FontEffectStyle REFRACTED_PRISM = preset("refracted_prism");
+    public static final FontEffectStyle RUNE_ETCHING = preset("rune_etching");
+    public static final FontEffectStyle CIRCUIT_AWAKENING = preset("circuit_awakening");
+    public static final FontEffectStyle GHOST_ECHO = preset("ghost_echo");
+    public static final FontEffectStyle PAPER_FOLD = preset("paper_fold");
+    public static final FontEffectStyle FROST_CRYSTAL = preset("frost_crystal");
+    /**
+     * A glowing tube sign: the whole sign dips every few seconds and random glyphs sputter; see {@code withFault}.
+     */
+    public static final FontEffectStyle NEON_FLICKER = preset(FontEffectFormat.NEON_FLICKER);
+    /**
+     * Text written in shifting runes; a wave reads it to plain text and back. Options: {@code hold}, {@code hide},
+     * {@code sweep} (seconds), {@code flip} (rune changes per second), {@code shards} and {@code flick} (percent).
+     */
+    public static final FontEffectStyle ARCANE_CIPHER = preset(FontEffectFormat.ARCANE_CIPHER);
+    /**
+     * An unseen black hole crosses the line and back every eight seconds, bending the text around it.
+     */
+    public static final FontEffectStyle GRAVITY_LENS = preset(FontEffectFormat.GRAVITY_LENS);
+    /**
+     * Glowing molten metal: beads swell under the strokes, snap off with sparks and cool to a crust as they fall.
+     */
+    public static final FontEffectStyle MELTING = preset(FontEffectFormat.MELTING);
+    /**
+     * Every six seconds stars light up on the strokes and lines join them into a new constellation.
+     */
+    public static final FontEffectStyle CONSTELLATION = preset(FontEffectFormat.CONSTELLATION);
+    /**
+     * Pitted dark strokes with writhing tendrils, crossed by flux waves and torn by rifts; four colors.
+     */
+    public static final FontEffectStyle CORRUPTION = preset(FontEffectFormat.CORRUPTION);
     /**
      * Plain text typed one glyph at a time; other effects type the same way through {@code withTyping}.
      */
