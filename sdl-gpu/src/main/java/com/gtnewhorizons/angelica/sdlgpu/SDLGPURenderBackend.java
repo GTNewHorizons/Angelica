@@ -185,7 +185,8 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
     private final ComputeBinder computeBinder = new ComputeBinder(device, frameManager, resourceManager, shaderManager, samplerBinder, fboClearTracker);
     private final VoxelizationDispatcher voxelizationDispatcher = new VoxelizationDispatcher(computeBinder);
     private final VertexAttribs vertexAttribs = new VertexAttribs();
-    private final TextureOps textureOps = new TextureOps(device, frameManager, resourceManager, fboClearTracker);
+    private final AttachmentClear attachmentClear = new AttachmentClear(frameManager, pipelineStore, fullscreenPass);
+    private final TextureOps textureOps = new TextureOps(device, frameManager, resourceManager, fboClearTracker, attachmentClear);
     private final ReadbackShadows readbackShadows = new ReadbackShadows(device, resourceManager, fenceTracker);
     private final PersistentBufferSync persistentSync = new PersistentBufferSync(frameManager, resourceManager,
         new PersistentBufferSync.UploadSink() {
@@ -197,7 +198,6 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
         });
     private final PipelineApplier pipelineApplier = new PipelineApplier(frameManager, resourceManager, shaderManager, pipelineStore, fboClearTracker, persistentSync, samplerBinder, storageTextureBinder, storageBufferBinder, movedSamplerCopies);
     private final VertexWriteReplayer vertexWriteReplayer = new VertexWriteReplayer(shaderManager, resourceManager, pipelineApplier, computeBinder, SDLGPURenderBackend::s);
-    private final AttachmentClear attachmentClear = new AttachmentClear(frameManager, pipelineStore, fullscreenPass);
     private final DepthStencilReadback depthStencilReadback = new DepthStencilReadback(frameManager, resourceManager, pipelineStore, fullscreenPass, fboClearTracker);
     private final DepthMipChain depthMipChain = new DepthMipChain(frameManager, resourceManager, pipelineStore, fullscreenPass);
     private final DrawDispatch drawDispatch = new DrawDispatch(frameManager, resourceManager, pipelineApplier);
@@ -1224,7 +1224,7 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
                     present = i == 0;
                 }
                 if (!present) continue;
-                final int fm = PixelOps.colorComponentMask(formats[i]);
+                final int fm = PixelOps.colorComponentMask(formats[i]) & st.pipeline.storedComponents(i);
                 final int m = st.pipeline.colorWriteMasks[i] & fm;
                 if (m == 0) {
                     skipSlots |= 1 << i;
@@ -1288,11 +1288,12 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
                 if (db < 0 || db >= ContextState.MAX_COLOR_ATTACHMENTS) continue;
                 final long tex = fbo.colorTextures[db];
                 if (tex == 0) continue;
+                final float clearA = fbo.padsAlpha(db) ? 1f : st.clearA;
                 if (fbo.colorLevels[db] != 0) {
-                    fboClearTracker.clearColorLevel(tex, fbo.colorLevels[db], st.clearR, st.clearG, st.clearB, st.clearA);
+                    fboClearTracker.clearColorLevel(tex, fbo.colorLevels[db], st.clearR, st.clearG, st.clearB, clearA);
                     continue;
                 }
-                FBOClearTracker.recordPendingColorClear(st, tex, st.clearR, st.clearG, st.clearB, st.clearA);
+                FBOClearTracker.recordPendingColorClear(st, tex, st.clearR, st.clearG, st.clearB, clearA);
                 if (passActive && tex == activeColor) affectsActivePass = true;
             }
         }
@@ -1746,6 +1747,10 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
             return;
         }
 
+        if (pixels == null) {
+            clearPaddedLevel(glId, level);
+            return;
+        }
         textureOps.uploadTextureRegion(st, glId, resourceManager.getTextureMeta(glId), resourceManager.getTextureHandle(glId), pixels, 0, 0, width, height, level, format, type);
     }
     @Override public void texImage3D(int target, int level, int internalFormat, int width, int height, int depth, int border, int format, int type, ByteBuffer pixels) {
@@ -1780,7 +1785,7 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
         final long cp = frameManager.ensureCopyPass();
         if (cp == 0) return;
         final ByteBuffer unpacked = PixelOps.applyUnpackPixelStore(pixels, width, height * depth, format, type, st.pixelStore);
-        final ByteBuffer prepped = PixelOps.prepareUploadBuffer(format, type, meta.sdlFormat(), unpacked, width, height * depth);
+        final ByteBuffer prepped = PixelOps.prepareUploadBuffer(format, type, meta, unpacked, width, height * depth);
         try {
             if (meta.glTarget() == GL12.GL_TEXTURE_3D) {
                 resourceManager.uploadToTexture3D(cp, prepped, texHandle, x, y, z, width, height, depth, level);
@@ -1825,7 +1830,10 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
             return;
         }
 
-        if (st.boundPixelUnpackBuffer == 0) return;
+        if (st.boundPixelUnpackBuffer == 0) {
+            clearPaddedLevel(glId, level);
+            return;
+        }
         final ByteBuffer source = pixelUnpackSource(st, pixelBufferOffset, PixelOps.unpackedBytes(width, height, format, type, st.pixelStore));
         if (source == null) return;
         textureOps.uploadTextureRegion(st, glId, resourceManager.getTextureMeta(glId), resourceManager.getTextureHandle(glId), source, 0, 0, width, height, level, format, type);
@@ -2116,11 +2124,11 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
             cs.pipeline.setColorTargetFormats(cachedSwapchainFormatArray);
             cs.pipeline.setDrawBuffers(null);
             cs.pipeline.setDepthTargetFormat(resourceManager.getSwapchainDepthStencilFormat());
+            cs.pipeline.markOutputDirty();
         } else if (drawing != null) {
             fboClearTracker.updatePipelineCacheColorFormats(cs, drawing);
             cs.pipeline.setDepthTargetFormat(drawing.depthTexture != 0 ? drawing.depthFormat : 0);
         }
-        cs.pipeline.markOutputDirty();
     }
 
     private void makeColorTargets(FboState fbo) {
@@ -2146,10 +2154,7 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
         if (colorIdx >= 0 && colorIdx < ContextState.MAX_COLOR_ATTACHMENTS) {
             if (texture == 0) {
                 fbo.detachColor(colorIdx);
-                if (drawTarget) {
-                    fboClearTracker.updatePipelineCacheColorFormats(cs, fbo);
-                    cs.pipeline.markOutputDirty();
-                }
+                if (drawTarget) fboClearTracker.updatePipelineCacheColorFormats(cs, fbo);
                 return;
             }
             final long handle = resourceManager.ensureTextureUsage(texture, drawTarget ? SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET : SDL_GPU_TEXTUREUSAGE_SAMPLER);
@@ -2164,7 +2169,7 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
             }
             fbo.targetsDirty = true;
             if (meta != null) {
-                fbo.colorFormats[colorIdx] = meta.sdlFormat();
+                fbo.setColorFormat(colorIdx, meta);
                 if (colorIdx == 0) {
                     fbo.width = TextureInfo.mipLevelSize(meta.width(), level);
                     fbo.height = TextureInfo.mipLevelSize(meta.height(), level);
@@ -2172,10 +2177,7 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
             }
             fbo.colorAttachmentCount = Math.max(fbo.colorAttachmentCount, colorIdx + 1);
             fbo.cachedFormatsDirty = true;
-            if (drawTarget) {
-                fboClearTracker.updatePipelineCacheColorFormats(cs, fbo);
-                cs.pipeline.markOutputDirty();
-            }
+            if (drawTarget) fboClearTracker.updatePipelineCacheColorFormats(cs, fbo);
         } else if (attachment == GL30.GL_DEPTH_ATTACHMENT || attachment == GL30.GL_DEPTH_STENCIL_ATTACHMENT || attachment == GL30.GL_STENCIL_ATTACHMENT) {
             final boolean stencilOnly = attachment == GL30.GL_STENCIL_ATTACHMENT;
             if (texture == 0) {
@@ -2298,10 +2300,7 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
         final ContextState cs = s();
         fbo.targetsDirty = true;
         fbo.cachedFormatsDirty = true;
-        if (isBound) {
-            fboClearTracker.updatePipelineCacheColorFormats(cs, fbo);
-            cs.pipeline.markOutputDirty();
-        }
+        if (isBound) fboClearTracker.updatePipelineCacheColorFormats(cs, fbo);
     }
     @Override public void readBuffer(int mode) {
         final ContextState cs = s();
@@ -4141,6 +4140,16 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
         textureOps.releaseTextureForRealloc(st, glId);
         resourceManager.createTexture(glId, target, internalFormat, w, h, d, levels);
         resourceManager.refreshTextureReferences(glId);
+        for (int level = 0; level < levels; level++) clearPaddedLevel(glId, level);
+    }
+
+    /** Draws leave padded alpha alone, so a level without data needs it up front. */
+    private void clearPaddedLevel(int glId, int level) {
+        final ResourceManager.TextureMeta meta = resourceManager.getTextureMeta(glId);
+        final long texture = resourceManager.getTextureHandle(glId);
+        if (texture == 0 || meta == null || !meta.padsAlpha() || frameManager.getCommandBuffer() == 0) return;
+        if (level == 0 && resourceManager.isTextureContentDefined(texture)) return;
+        fboClearTracker.clearColorLevel(texture, level, 0f, 0f, 0f, 1f);
     }
     @Override public void generateTextureMipmap(int texture) {
         if (resourceManager.getTextureHandle(texture) == 0 || frameManager.getCommandBuffer() == 0) return;
@@ -4203,10 +4212,7 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
         cs.boundFboId = savedFbo;
         if (savedFbo != 0 && savedFbo != framebuffer) {
             final FboState currentFbo = resourceManager.getFbo(savedFbo);
-            if (currentFbo != null) {
-                fboClearTracker.updatePipelineCacheColorFormats(cs, currentFbo);
-                cs.pipeline.markOutputDirty();
-            }
+            if (currentFbo != null) fboClearTracker.updatePipelineCacheColorFormats(cs, currentFbo);
         }
     }
     @Override public void namedFramebufferReadBuffer(int framebuffer, int mode) {
@@ -4297,6 +4303,7 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
         if (!CopyRectClip.clip(sx, sy, dx, dy, w, h, TextureOps.levelWidth(srcMeta, srcLevel), TextureOps.levelHeight(srcMeta, srcLevel), TextureOps.levelWidth(dstMeta, dstLevel), TextureOps.levelHeight(dstMeta, dstLevel), r)) return;
         resolveBlitClears(cs, srcTex, dstTex, dstMeta, dstLevel, r.dstX, r.dstY, r.width, r.height, allAspects);
         textureOps.copyTexture(srcTex, srcLevel, r.srcX, r.srcY, dstTex, dstLevel, r.dstX, r.dstY, r.width, r.height);
+        textureOps.fillPaddedAlpha(cs, srcMeta, dstTex, dstMeta, dstLevel, r.dstX, r.dstY, r.width, r.height);
     }
 
     private void blitColorTarget(ContextState cs, ResourceManager.TextureMeta srcMeta, long srcTex, int srcLevel, int sx, int sy, int sw, int sh, long dstTex, int dstGlId, int dstLevel, int dx, int dy, int dw, int dh, int filter, int flipMode, boolean srcIsFbo0, boolean dstIsFbo0) {
@@ -4315,6 +4322,7 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
         if (!clipScaled(r, 4, dstIsFbo0 ? frameManager.getFbo0Width() : TextureOps.levelWidth(dstMeta, dstLevel), dstIsFbo0 ? frameManager.getFbo0Height() : TextureOps.levelHeight(dstMeta, dstLevel), flipH, flipV)) return;
         resolveBlitClears(cs, srcTex, dstTex, dstMeta, dstLevel, r[4], r[5], r[6], r[7], true);
         textureOps.blitTexture(srcTex, srcLevel, r[0], r[1], r[2], r[3], dstTex, dstLevel, r[4], r[5], r[6], r[7], filter, flipMode);
+        textureOps.fillPaddedAlpha(cs, srcMeta, dstTex, dstMeta, dstLevel, r[4], r[5], r[6], r[7]);
     }
 
     static boolean clipScaled(int[] r, int a, int limW, int limH, boolean flipH, boolean flipV) {
@@ -4740,7 +4748,11 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
                     GLStateManager.recordError(GL11.GL_INVALID_OPERATION);
                     return;
                 }
-                texel = PixelOps.prepareUploadBuffer(format, type, meta.sdlFormat(), data, 1, 1);
+                texel = PixelOps.prepareUploadBuffer(format, type, meta, data, 1, 1);
+            }
+        } else if (meta.padsAlpha()) {
+            try (var stack = MemoryStack.stackPush()) {
+                texel = PixelOps.prepareUploadBuffer(GL11.GL_RGB, GL11.GL_UNSIGNED_BYTE, meta, stack.calloc(3), 1, 1);
             }
         }
         try {

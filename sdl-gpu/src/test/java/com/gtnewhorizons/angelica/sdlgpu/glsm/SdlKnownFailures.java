@@ -54,8 +54,6 @@ final class SdlKnownFailures {
         failures.bug("a texture bound to one target of a unit pushes out those of the others, texture 0 too",
             "SamplerSuite.onlyACompleteTextureIsSampled[a 2D array with more layers than texels]",
             "SamplerSuite.onlyACompleteTextureIsSampled[a volume whose depth is the longest]");
-        failures.bug("GL_RGB8 keeps an alpha, which blending reads",
-            "StateSuite.aTargetWithoutAlphaBlendsAsAlphaOne");
         failures.bug("a texture that changes between two draws changes for the wrong one",
             "StateSuite.theNextDrawShowsAChange[the texture's image]",
             "StateSuite.theNextDrawShowsAChange[the texture's texels]");

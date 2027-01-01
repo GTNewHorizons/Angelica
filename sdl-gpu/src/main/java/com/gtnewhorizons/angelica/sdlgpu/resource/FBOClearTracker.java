@@ -455,14 +455,19 @@ public final class FBOClearTracker {
         if (fbo.cachedFormatsDirty || reshape) {
             if (reshape) fbo.cachedColorFormats = new int[fbo.drawBuffers.length];
             final int[] formats = fbo.cachedColorFormats;
+            int paddedAlpha = 0;
             for (int i = 0; i < formats.length; i++) {
                 final int db = fbo.drawBuffers[i];
-                formats[i] = (db >= 0 && db < ContextState.MAX_COLOR_ATTACHMENTS && fbo.colorTextures[db] != 0) ? fbo.colorFormats[db] : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+                final boolean attached = db >= 0 && db < ContextState.MAX_COLOR_ATTACHMENTS && fbo.colorTextures[db] != 0;
+                formats[i] = attached ? fbo.colorFormats[db] : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+                if (attached && fbo.padsAlpha(db)) paddedAlpha |= 1 << i;
             }
+            fbo.cachedPaddedAlpha = paddedAlpha;
             fbo.cachedFormatsDirty = false;
         }
-        st.pipeline.setColorTargetFormats(fbo.cachedColorFormats);
+        st.pipeline.setColorTargetFormats(fbo.cachedColorFormats, fbo.cachedPaddedAlpha);
         st.pipeline.setDrawBuffers(fbo.drawBuffers);
         st.pipeline.setFboDebug(st.boundFboId, fbo.colorAttachmentCount);
+        st.pipeline.markOutputDirty();
     }
 }

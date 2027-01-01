@@ -445,7 +445,7 @@ public final class FrameManager {
         endActiveEncoders(f, PASS_END_TARGET);
         if (preRenderPassHook != null) preRenderPassHook.run();
         assertNoEncoderActive(f, "SDL_BeginGPURenderPass");
-        f.renderPass = SDL_BeginGPURenderPass(f.commandBuffer, colorTargets, depthTarget);
+        f.renderPass = SDL_BeginGPURenderPass(getCommandBuffer(f), colorTargets, depthTarget);
         if (f.renderPass == 0) {
             throw new RuntimeException("Failed to begin render pass: " + SDLError.SDL_GetError());
         }
@@ -701,7 +701,7 @@ public final class FrameManager {
     }
 
     public long getCommandBuffer(FrameState f) {
-        if (f.flushRequested) {
+        if (f.flushRequested && f.renderPass == 0) {
             if (f.commandBuffer == 0 && f.pendingUploadCommandBuffer != 0) {
                 endCopyPassIfActive(f);
                 flushPendingUploadCommandBuffer(f);

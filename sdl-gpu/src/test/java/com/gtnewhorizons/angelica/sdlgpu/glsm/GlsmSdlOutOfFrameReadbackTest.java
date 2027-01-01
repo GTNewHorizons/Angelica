@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.sdlgpu.glsm;
 
+import com.gtnewhorizons.angelica.glsm.GLSMFramebuffer;
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -46,6 +47,26 @@ class GlsmSdlOutOfFrameReadbackTest {
         assertReadback(dst, TEX_SIZE, TEX_SIZE, pattern);
         GLSMTextures.glDeleteTextures(src);
         GLSMTextures.glDeleteTextures(dst);
+    }
+
+    @Test
+    void anRgbTextureHoldsAlphaOne() {
+        final ByteBuffer expected = pattern(TEX_SIZE, TEX_SIZE, 5);
+        int source = 0;
+        for (int i = 0; i < 3; i++) {
+            final int texture = GlsmSdlHeadlessRig.newNearestTexture();
+            GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, 0, i == 1 ? GL11.GL_RGB8 : GL11.GL_RGBA8, TEX_SIZE, TEX_SIZE, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, i == 0 ? expected : null);
+            if (i > 0) {
+                final int fbo = GlsmSdlHeadlessRig.fboWithColor(source, 0);
+                GLSMTextures.glCopyTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, 0, 0, TEX_SIZE, i == 1 ? TEX_SIZE / 2 : TEX_SIZE);
+                GLSMFramebuffer.glDeleteFramebuffers(fbo);
+                GLSMTextures.glDeleteTextures(source);
+            }
+            source = texture;
+        }
+        for (int i = 0; i < TEX_SIZE * TEX_SIZE; i++) expected.putInt(i * 4, (i < TEX_SIZE * TEX_SIZE / 2 ? expected.getInt(i * 4) : 0) | 0xFF000000);
+        assertReadback(source, TEX_SIZE, TEX_SIZE, expected);
+        GLSMTextures.glDeleteTextures(source);
     }
 
     private static ByteBuffer pattern(int w, int h, int seed) {

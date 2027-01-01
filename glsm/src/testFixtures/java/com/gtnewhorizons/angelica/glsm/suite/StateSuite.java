@@ -34,6 +34,7 @@ import org.lwjgl.opengl.GL40;
 import org.lwjgl.opengl.GL43;
 import org.lwjgl.opengl.GL45;
 
+import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.function.Consumer;
 import java.util.function.IntPredicate;
@@ -228,6 +229,51 @@ public abstract class StateSuite extends GlSuite {
         GLSMEnable.glDisable(GL11.GL_BLEND);
         GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, color);
         assertEquals(1f, draw.fetch(1, "uniform sampler2D tex;", "texelFetch(tex, ivec2(3), 0)")[3], "alpha");
+    }
+
+    @ParameterizedTest(name = "{0}, {1}")
+    @MethodSource("opaqueWrites")
+    void alphaWrittenToAFormatWithoutItIsDropped(String how, String name, int internalFormat) {
+        final int level = how.startsWith("drawn into a level") ? 1 : 0;
+        final int color = tex.target(internalFormat, 2 * TARGET_SIZE, 2 * TARGET_SIZE);
+        GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, color);
+        Tex.maxLevel(GL11.GL_TEXTURE_2D, level);
+        switch (how) {
+            case "drawn", "drawn into a level", "drawn into a level after glClearTexImage" -> {
+                if (level == 1) GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, 1, internalFormat, TARGET_SIZE, TARGET_SIZE, 0, GL11.GL_RGB, GL11.GL_UNSIGNED_BYTE, (ByteBuffer) null);
+                if (how.endsWith("glClearTexImage")) {
+                    require(Need.CLEAR_TEXTURE);
+                    GLSMTextures.glClearTexImage(color, level, GL11.GL_RGB, GL11.GL_UNSIGNED_BYTE, null);
+                }
+                tex.fbo(FBO);
+                GLSMFramebuffer.glFramebufferTexture2D(FBO, C0, GL11.GL_TEXTURE_2D, color, level);
+                full(0f, rgba(51, 102, 153, 64));
+            }
+            case "drawn after its format changed" -> {
+                GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, TARGET_SIZE, TARGET_SIZE, 0, GL11.GL_RGB, GL11.GL_UNSIGNED_BYTE, (ByteBuffer) null);
+                tex.fbo(FBO, C0, color);
+                GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, 0, internalFormat, TARGET_SIZE, TARGET_SIZE, 0, GL11.GL_RGB, GL11.GL_UNSIGNED_BYTE, (ByteBuffer) null);
+                full(0f, rgba(51, 102, 153, 64));
+            }
+            case "uploaded" -> Tex.image(GL11.GL_TEXTURE_2D, 0, internalFormat, 1, 1, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, rgba(51, 102, 153, 64));
+            default -> {
+                tex.reads(tex.filled(GL11.GL_RGBA8, TARGET_SIZE, TARGET_SIZE, Tex.texels(TARGET_SIZE, TARGET_SIZE, (x, y) -> rgba(51, 102, 153, 64))));
+                GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, color);
+                if (how.equals("copied")) {
+                    GLSMTextures.glCopyTexImage2D(GL11.GL_TEXTURE_2D, 0, internalFormat, 0, 0, TARGET_SIZE, TARGET_SIZE, 0);
+                } else {
+                    tex.draws(color);
+                    GLSMFramebuffer.glBlitFramebuffer(0, 0, TARGET_SIZE, TARGET_SIZE, 0, 0, TARGET_SIZE, TARGET_SIZE, GL11.GL_COLOR_BUFFER_BIT, GL11.GL_NEAREST);
+                }
+            }
+        }
+        GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, color);
+        assertArrayEquals(new float[] {0.2f, 0.4f, 0.6f, 1f}, draw.fetch(1, "uniform sampler2D tex;", "texelFetch(tex, ivec2(0), " + level + ")"), 0.005f);
+    }
+
+    static Stream<Arguments> opaqueWrites() {
+        return Stream.of("drawn", "drawn into a level", "drawn into a level after glClearTexImage", "drawn after its format changed", "uploaded", "copied", "blitted")
+            .flatMap(how -> Stream.of(Arguments.of(how, "RGB8", GL11.GL_RGB8), Arguments.of(how, "RGB16F", GL30.GL_RGB16F)));
     }
 
     @Test

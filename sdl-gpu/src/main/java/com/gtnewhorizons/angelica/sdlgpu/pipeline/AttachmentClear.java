@@ -10,11 +10,11 @@ import com.gtnewhorizons.angelica.sdlgpu.resource.FboState;
 import com.gtnewhorizons.angelica.sdlgpu.resource.PixelOps;
 import org.embeddedt.embeddium.impl.render.shader.ShaderLoader;
 import org.lwjgl.sdl.SDL_GPUColorTargetDescription;
+import org.lwjgl.sdl.SDL_GPUColorTargetInfo;
 import org.lwjgl.sdl.SDL_GPUDepthStencilState;
 import org.lwjgl.system.MemoryStack;
 import org.taumc.glsl.Transformer;
 
-import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.function.LongSupplier;
 
@@ -47,6 +47,7 @@ public final class AttachmentClear {
 
     private final Target fboTarget = new Target();
     private final Target fbo0Target = new Target();
+    private final Target alphaTarget = new Target();
 
     private final FullscreenPass fullscreen;
     private final FullscreenPass.Fragment[] fragments = new FullscreenPass.Fragment[MAX_COLOR_TARGETS + 1];
@@ -69,6 +70,7 @@ public final class AttachmentClear {
         this.frameManager = frameManager;
         this.pipelineStore = pipelineStore;
         this.fullscreen = fullscreen;
+        alphaTarget.colorFormats = new int[1];
         for (int i = 0; i <= MAX_COLOR_TARGETS; i++) {
             final int count = i;
             fragments[i] = fullscreen.fragment(FRAGMENT_SOURCE + " COLOR_TARGETS=" + count, count > 0 ? 16 : -1, () -> {
@@ -158,15 +160,7 @@ public final class AttachmentClear {
         }
 
         if (colorTargets > 0) {
-            try (MemoryStack stack = stackPush()) {
-                final ByteBuffer clearColor = stack.malloc(16);
-                clearColor.putFloat(0, st.clearR);
-                clearColor.putFloat(4, st.clearG);
-                clearColor.putFloat(8, st.clearB);
-                clearColor.putFloat(12, st.clearA);
-                SDL_PushGPUFragmentUniformData(frameManager.getCommandBuffer(f), 0, clearColor);
-            }
-            st.lastPushedProgram[ShaderType.FRAGMENT.ordinal()] = -1;
+            pushColor(st, f, st.clearR, st.clearG, st.clearB, st.clearA);
         }
 
         SDL_DrawGPUPrimitives(rp, 3, 1, 0, 0);
@@ -175,6 +169,35 @@ public final class AttachmentClear {
 
         frameManager.noteInPassClear();
         return true;
+    }
+
+    /** Sets the alpha of a rectangle to one and leaves its color. */
+    public void fillAlpha(ContextState st, long texture, int format, int level, int levelWidth, int levelHeight, int x, int y, int width, int height) {
+        alphaTarget.colorFormats[0] = format;
+        final long pipeline = getOrCreatePipeline(alphaTarget, 1, false, false, 0, SDL_GPU_COLORCOMPONENT_A);
+        if (pipeline == 0) return;
+
+        final FrameState f = frameManager.frame();
+        final long rp;
+        try (MemoryStack stack = stackPush()) {
+            final SDL_GPUColorTargetInfo.Buffer color = SDL_GPUColorTargetInfo.calloc(1, stack);
+            color.get(0).texture(texture).mip_level(level).load_op(SDL_GPU_LOADOP_LOAD).store_op(SDL_GPU_STOREOP_STORE);
+            rp = frameManager.beginRenderPass(color, null);
+        }
+        SDL_BindGPUGraphicsPipeline(rp, pipeline);
+        FullscreenPass.setViewport(rp, st, levelWidth, levelHeight, 0f);
+        FullscreenPass.setScissor(rp, st, x, y, width, height);
+        pushColor(st, f, 0f, 0f, 0f, 1f);
+        SDL_DrawGPUPrimitives(rp, 3, 1, 0, 0);
+        frameManager.endRenderPassIfActive(f, FrameManager.PASS_END_COPY);
+        FullscreenPass.markStateClobbered(st);
+    }
+
+    private void pushColor(ContextState st, FrameState f, float r, float g, float b, float a) {
+        try (MemoryStack stack = stackPush()) {
+            SDL_PushGPUFragmentUniformData(frameManager.getCommandBuffer(f), 0, stack.malloc(16).putFloat(0, r).putFloat(4, g).putFloat(8, b).putFloat(12, a));
+        }
+        st.lastPushedProgram[ShaderType.FRAGMENT.ordinal()] = -1;
     }
 
     long getOrCreatePipeline(Target t, int colorTargets, boolean depth, boolean stencil, int stencilMask, int colorMask) {
