@@ -141,9 +141,11 @@ public class HUDCaching {
             GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, framebuffer.depthAttachment);
             GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
             GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, framebuffer.framebufferTexture);
-            compositeProgram.bind();
-            GLSMVertexInput.glBindVertexArray(compositeVao);
-            GLSMDraws.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
+            if (!CacheTiles.draw(framebuffer)) {
+                compositeProgram.bind();
+                GLSMVertexInput.glBindVertexArray(compositeVao);
+                GLSMDraws.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
+            }
         } finally {
             GLSMVertexInput.glBindVertexArray(vao);
             GLSMPrograms.glUseProgram(program);
@@ -179,6 +181,7 @@ public class HUDCaching {
         if (dirty) {
             dirty = false;
             nextHudRefresh = System.currentTimeMillis() + (1000 / AngelicaConfig.hudCachingFPS);
+            CacheTiles.invalidate();
             if (Tracy.ENABLED) Tracy.beginZone(Z_CACHE_WRAP);
             final int outerDepth = GLSMAttribStack.pushState(allState);
             try {
@@ -199,6 +202,7 @@ public class HUDCaching {
                 GLSMBlend.setHudCacheOverride(false);
                 GLSMAttribStack.popStateTo(hudDepth + 1);
                 GLSMAttribStack.retainModifiedState(hudDepth, hudExitState);
+                CacheTiles.mark(framebuffer);
             } finally {
                 renderingCacheOverride = false;
                 GLSMBlend.setHudCacheOverride(false);
