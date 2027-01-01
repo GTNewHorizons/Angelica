@@ -135,7 +135,7 @@ public final class ShaderManager {
         ShaderType.VERTEX, EnumSet.of(ShaderType.VERTEX, ShaderType.FRAGMENT), EnumSet.copyOf(Arrays.asList(GRAPHICS_STAGES)),
         EnumSet.of(ShaderType.VERTEX, ShaderType.FRAGMENT, ShaderType.COMPUTE), true, false);
 
-    private static final int DEFAULT_UBO_BINDING = 0;
+    public static final int DEFAULT_UBO_BINDING = 0;
 
     private static final ShaderType[] TESSELLATION_STAGES = { ShaderType.TESSELATION_CONTROL, ShaderType.TESSELATION_EVAL };
 
@@ -936,13 +936,13 @@ public final class ShaderManager {
             n = collectResourceIds(resources, compiler, Spvc.SPVC_RESOURCE_TYPE_SAMPLED_IMAGE,    idToNewSet, idToNewBinding, resourceSet, n, stack);
             n = collectGraphicsStorageImages(resources, compiler, idToNewSet, idToNewBinding, resourceSet, n, roStorageTextureGlSlots, rwStorageTextureGlSlots, stack);
             n = collectComputeBindings(resources, compiler, Spvc.SPVC_RESOURCE_TYPE_STORAGE_BUFFER, idToNewSet, idToNewBinding, roSsboGlSlots, resourceSet, n, stack);
-            collectResourceIds(resources, compiler, Spvc.SPVC_RESOURCE_TYPE_UNIFORM_BUFFER, idToNewSet, idToNewBinding, uboSet, 0, stack);
+            final int[] externalUbo = collectGraphicsUbos(resources, compiler, idToNewSet, idToNewBinding, uboSet, stack);
             warnOnSeparateSamplers(resources, stack, isVertex ? "vertex" : "fragment");
 
             if (idToNewSet.isEmpty()) return new BindingAssignment<>(idToNewSet, idToNewBinding, GraphicsBindingMap.EMPTY);
             LOG.debug("Remapped {} SPIR-V resources for {} shader (resourceSet={}, uboSet={})", idToNewSet.size(), isVertex ? "vertex" : "fragment", resourceSet, uboSet);
             return new BindingAssignment<>(idToNewSet, idToNewBinding,
-                new GraphicsBindingMap(roStorageTextureGlSlots.toIntArray(), rwStorageTextureGlSlots.toIntArray(), roSsboGlSlots.toIntArray()));
+                new GraphicsBindingMap(roStorageTextureGlSlots.toIntArray(), rwStorageTextureGlSlots.toIntArray(), roSsboGlSlots.toIntArray(), externalUbo[0], externalUbo[1]));
         }
 
         @Override
@@ -1049,6 +1049,36 @@ public final class ShaderManager {
         }
     }
 
+    private static boolean isDefaultUniformBlock(long compiler, SpvcReflectedResource res) {
+        final String resName = res.nameString();
+        final String typeName = Spvc.spvc_compiler_get_name(compiler, res.base_type_id());
+        return (resName != null && resName.endsWith("DefaultUniformBlock")) || (typeName != null && typeName.endsWith("DefaultUniformBlock"));
+    }
+
+    private static int declaredStructSize(long compiler, SpvcReflectedResource res, PointerBuffer pSize) {
+        final long typeHandle = Spvc.spvc_compiler_get_type_handle(compiler, res.base_type_id());
+        return Spvc.spvc_compiler_get_declared_struct_size(compiler, typeHandle, pSize) == Spvc.SPVC_SUCCESS ? (int) pSize.get(0) : 0;
+    }
+
+    /** Loose uniforms go to DEFAULT_UBO_BINDING, where they are reflected, and named blocks follow. Returns the slot and size of the first named block. */
+    private static int[] collectGraphicsUbos(long resources, long compiler, Int2IntOpenHashMap idToNewSet, Int2IntOpenHashMap idToNewBinding, int uboSet, MemoryStack stack) {
+        final int[] external = { -1, 0 };
+        final int[] next = { DEFAULT_UBO_BINDING };
+        final PointerBuffer pSize = stack.pointers(0);
+        for (boolean loose : new boolean[] { true, false }) {
+            SpirvReflector.forEachResource(resources, Spvc.SPVC_RESOURCE_TYPE_UNIFORM_BUFFER, stack, (j, res) -> {
+                if (isDefaultUniformBlock(compiler, res) != loose) return;
+                final int slot = next[0]++;
+                idToNewSet.put(res.id(), uboSet);
+                idToNewBinding.put(res.id(), slot);
+                if (loose || external[0] >= 0) return;
+                external[0] = slot;
+                external[1] = declaredStructSize(compiler, res, pSize);
+            });
+        }
+        return external;
+    }
+
     private static void collectComputeUbos(long resources, long compiler, Int2IntOpenHashMap idToNewSet, Int2IntOpenHashMap idToNewBinding, IntArrayList glSlotsOut, BooleanArrayList isDefaultOut, IntArrayList sizesOut, MemoryStack stack) {
         final int[] next = { 0 };
         final PointerBuffer pSize = stack.pointers(0);
@@ -1058,15 +1088,8 @@ public final class ShaderManager {
             idToNewSet.put(spvId, 2);
             idToNewBinding.put(spvId, next[0]++);
             glSlotsOut.add(oldBinding);
-            final String resName = res.nameString();
-            final String typeName = Spvc.spvc_compiler_get_name(compiler, res.base_type_id());
-            isDefaultOut.add((resName != null && resName.endsWith("DefaultUniformBlock")) || (typeName != null && typeName.endsWith("DefaultUniformBlock")));
-            int size = 0;
-            final long typeHandle = Spvc.spvc_compiler_get_type_handle(compiler, res.base_type_id());
-            if (Spvc.spvc_compiler_get_declared_struct_size(compiler, typeHandle, pSize) == Spvc.SPVC_SUCCESS) {
-                size = (int) pSize.get(0);
-            }
-            sizesOut.add(size);
+            isDefaultOut.add(isDefaultUniformBlock(compiler, res));
+            sizesOut.add(declaredStructSize(compiler, res, pSize));
         });
     }
 
@@ -1200,8 +1223,8 @@ public final class ShaderManager {
             new int[0], new int[0], new int[0], new int[0]);
     }
 
-    public record GraphicsBindingMap(int[] roStorageTextureGlSlots, int[] rwStorageTextureGlSlots, int[] roSsboGlSlots) {
-        public static final GraphicsBindingMap EMPTY = new GraphicsBindingMap(new int[0], new int[0], new int[0]);
+    public record GraphicsBindingMap(int[] roStorageTextureGlSlots, int[] rwStorageTextureGlSlots, int[] roSsboGlSlots, int externalUboSlot, int externalUboSize) {
+        public static final GraphicsBindingMap EMPTY = new GraphicsBindingMap(new int[0], new int[0], new int[0], -1, 0);
     }
 
     public static StageReflection reflectStage(ByteBuffer spirv, ShaderType type) {

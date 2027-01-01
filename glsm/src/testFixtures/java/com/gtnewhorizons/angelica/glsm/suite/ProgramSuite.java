@@ -869,6 +869,60 @@ public abstract class ProgramSuite extends GlSuite {
         return out;
     }
 
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"a block", "a block and a uniform", "a uniform and a block"})
+    void aBlockSurvivesAClearBetweenDraws(String kind) {
+        final String block = "layout(std140) uniform Tint { vec4 tint; };\n";
+        final String uniform = "uniform float scale;\n";
+        final boolean mixed = !kind.equals("a block");
+        final String declared = mixed ? kind.startsWith("a block") ? block + uniform : uniform + block : block;
+        final int program = programs.link(COVER_VS, shows(declared, mixed ? "tint * scale" : "tint"));
+        GLSMPrograms.glUniformBlockBinding(program, GLSMPrograms.glGetUniformBlockIndex(program, "Tint"), 2);
+        GLSMBuffers.glBindBufferBase(GL31.GL_UNIFORM_BUFFER, 2, uniformBuffer(Tex.texels(4, 1, (x, y) -> Float.floatToRawIntBits(x + 1))));
+        GLSMPrograms.glUseProgram(program);
+        if (mixed) GLSMPrograms.glUniform1f(location(program, "scale"), 2f);
+        tex.fbo(GL30.GL_FRAMEBUFFER, Tex.C0, tex.target(GL30.GL_RGBA32F, 3, 1));
+        GLSMRasterizer.glViewport(0, 0, 3, 1);
+        Tex.scissor(0, 0, 1, 1);
+        draw.cover(program);
+        Tex.scissor(1, 0, 1, 1);
+        Tex.clear(0.5f, 0.5f, 0.5f, 0.5f);
+        Tex.scissor(2, 0, 1, 1);
+        draw.cover(program);
+        final float s = mixed ? 2f : 1f;
+        assertArrayEquals(new float[] {s, 2 * s, 3 * s, 4 * s, 0.5f, 0.5f, 0.5f, 0.5f, s, 2 * s, 3 * s, 4 * s}, Tex.readFloats(0, 0, 3, 1));
+    }
+
+    @Test
+    void aBlockInOneStageLeavesTheUniformsOfTheOther() {
+        final int program = programs.link(
+            "layout(std140) uniform Place { vec4 offset; };\nuniform float depth;\nflat out float z;\n" + COVER_VS.replace("{ ", "{ z = depth + offset.x; "),
+            shows("flat in float z;\nuniform vec4 tint;", "tint + z"));
+        GLSMPrograms.glUniformBlockBinding(program, GLSMPrograms.glGetUniformBlockIndex(program, "Place"), 2);
+        GLSMBuffers.glBindBufferBase(GL31.GL_UNIFORM_BUFFER, 2, uniformBuffer(Tex.texels(4, 1, (x, y) -> Float.floatToRawIntBits(8f))));
+        GLSMPrograms.glUseProgram(program);
+        GLSMPrograms.glUniform1f(location(program, "depth"), 16f);
+        GLSMPrograms.glUniform4f(location(program, "tint"), 1f, 2f, 3f, 4f);
+        assertArrayEquals(new float[] {25, 26, 27, 28}, drawn(program));
+    }
+
+    @Test
+    void aBlockAndAUniformChangeOneAtATime() {
+        final int program = programs.link(COVER_VS, shows("layout(std140) uniform Tint { vec4 tint; };\nuniform float scale;", "tint * scale"));
+        GLSMPrograms.glUniformBlockBinding(program, GLSMPrograms.glGetUniformBlockIndex(program, "Tint"), 2);
+        final int[] tints = {uniformBuffer(Tex.texels(4, 1, (x, y) -> Float.floatToRawIntBits(x + 1))), uniformBuffer(Tex.texels(4, 1, (x, y) -> Float.floatToRawIntBits(x + 5)))};
+        tex.fbo(GL30.GL_FRAMEBUFFER, Tex.C0, tex.target(GL30.GL_RGBA32F, 3, 1));
+        GLSMRasterizer.glViewport(0, 0, 3, 1);
+        GLSMPrograms.glUseProgram(program);
+        for (int i = 0; i < 3; i++) {
+            if (i != 1) GLSMBuffers.glBindBufferBase(GL31.GL_UNIFORM_BUFFER, 2, tints[i / 2]);
+            if (i != 2) GLSMPrograms.glUniform1f(location(program, "scale"), i + 1);
+            Tex.scissor(i, 0, 1, 1);
+            draw.cover(program);
+        }
+        assertArrayEquals(new float[] {1, 2, 3, 4, 2, 4, 6, 8, 10, 12, 14, 16}, Tex.readFloats(0, 0, 3, 1));
+    }
+
     @Test
     void aRelinkWithALargerBlockReadsAllOfIt() {
         final int program = programs.link(COVER_VS, shows("layout(std140) uniform Tint { vec4 tint; };", "tint"));

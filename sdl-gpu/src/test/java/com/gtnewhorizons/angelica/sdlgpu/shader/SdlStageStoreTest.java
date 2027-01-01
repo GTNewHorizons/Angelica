@@ -132,6 +132,8 @@ class SdlStageStoreTest {
         assertArrayEquals(e.roStorageTextureGlSlots(), a.roStorageTextureGlSlots());
         assertArrayEquals(e.rwStorageTextureGlSlots(), a.rwStorageTextureGlSlots());
         assertArrayEquals(e.roSsboGlSlots(), a.roSsboGlSlots());
+        assertEquals(e.externalUboSlot(), a.externalUboSlot());
+        assertEquals(e.externalUboSize(), a.externalUboSize());
     }
 
     private static void assertDefaults(Map<String, int[]> defaults) {
