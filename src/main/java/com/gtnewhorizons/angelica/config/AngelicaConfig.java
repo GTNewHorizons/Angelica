@@ -141,6 +141,10 @@ public class AngelicaConfig {
     @Config.RequiresMcRestart
     public static boolean enableFontRenderer;
 
+    @Config.Comment("Disabled font effect IDs. Unlisted effects, including those registered by other mods, are enabled.")
+    @Config.DefaultStringList({})
+    public static String[] disabledFontEffects = {};
+
     @Config.Comment("Collapse vanilla sign text into a single batched draw per sign (requires font batching)")
     @Config.DefaultBoolean(true)
     @Config.RequiresMcRestart
