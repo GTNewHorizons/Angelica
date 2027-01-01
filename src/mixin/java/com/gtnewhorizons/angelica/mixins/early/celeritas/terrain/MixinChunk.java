@@ -1,14 +1,18 @@
 package com.gtnewhorizons.angelica.mixins.early.celeritas.terrain;
 
+import java.lang.ref.WeakReference;
+import java.util.Arrays;
 import java.util.Map;
 
 import net.minecraft.block.Block;
+import net.minecraft.init.Blocks;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.ChunkPosition;
 import net.minecraft.world.World;
 import net.minecraft.world.biome.BiomeGenBase;
 import net.minecraft.world.biome.WorldChunkManager;
 import net.minecraft.world.chunk.Chunk;
+import net.minecraft.world.chunk.NibbleArray;
 import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 
 import org.spongepowered.asm.mixin.Final;
@@ -20,6 +24,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import com.falsepattern.endlessids.mixin.helpers.SubChunkBlockHook;
 import com.gtnewhorizon.gtnhlib.hash.Fnv1a64;
 import com.gtnewhorizons.angelica.compat.ModStatus;
 import com.gtnewhorizons.angelica.event.ChunkBiomeDataChangedEvent;
@@ -108,6 +113,82 @@ public abstract class MixinChunk implements IChunkTileEntityMapHolder {
         return null;
     }
 
+    // Per block ID: 0 = not probed; PROBED | bit m set if hasTileEntity(m), m in 0..15; -1 = probe threw, always ask
+    @Unique private static final int ANGELICA$PROBED = 1 << 16;
+    @Unique private static final int[] angelica$teMasks = new int[65536];
+    // IDs can be remapped between worlds
+    @Unique private static WeakReference<World> angelica$teMaskWorld = new WeakReference<>(null);
+    @Unique private static boolean angelica$eidScanSupported = true;
+
+    @Unique
+    private static int angelica$probeTeMask(Block block) {
+        int mask = ANGELICA$PROBED;
+        if (block == Blocks.air) return mask;
+        try {
+            for (int meta = 0; meta < 16; meta++) {
+                if (block.hasTileEntity(meta)) mask |= 1 << meta;
+            }
+        } catch (Throwable t) {
+            return -1;
+        }
+        return mask;
+    }
+
+    @Unique
+    private void angelica$createTileEntity(Block block, int meta, int x, int worldY, int z, boolean hasExistingTEs) {
+        if (hasExistingTEs) {
+            final ChunkPosition pos = new ChunkPosition(x, worldY, z);
+            final TileEntity existing = this.chunkTileEntityMap.get(pos);
+            if (existing != null && !existing.isInvalid()) return;
+        }
+        final TileEntity te = block.createTileEntity(this.worldObj, meta);
+        if (te != null) {
+            te.xCoord = (this.xPosition << 4) + x;
+            te.yCoord = worldY;
+            te.zCoord = (this.zPosition << 4) + z;
+            AwaitingDescriptor.begin(te);
+            this.addTileEntity(te);
+        }
+    }
+
+    /** Reads the EndlessIDs arrays directly and skips IDs that have no tile entity for any metadata in 0..15. */
+    @Unique
+    private void angelica$scanExtendedSection(ExtendedBlockStorage section, int baseY, boolean hasExistingTEs) {
+        final SubChunkBlockHook hook = (SubChunkBlockHook) (Object) section;
+        final byte[] b1 = hook.eid$getB1();
+        final NibbleArray b2Low = hook.eid$getB2Low();
+        final NibbleArray b2High = b2Low != null ? hook.eid$getB2High() : null;
+        final byte[] b3 = b2High != null ? hook.eid$getB3() : null;
+        final byte[] metaLow = hook.eid$getM1Low().data;
+        final boolean extendedMeta = hook.eid$getM1High() != null;
+
+        for (int idx = 0; idx < 4096; idx++) {
+            final int shift = (idx & 1) << 2;
+            int id = b1[idx] & 0xFF;
+            if (b2Low != null) id |= (b2Low.data[idx >> 1] >> shift & 0xF) << 8;
+            if (b2High != null) id |= (b2High.data[idx >> 1] >> shift & 0xF) << 12;
+            if (b3 != null) id |= (b3[idx] & 0xFF) << 16;
+            if (id == 0) continue;
+
+            int mask = id < angelica$teMasks.length ? angelica$teMasks[id] : -1;
+            if (mask == ANGELICA$PROBED && !extendedMeta) continue;
+            final Block block = Block.getBlockById(id);
+            if (block == null) continue;
+            if (mask == 0) {
+                mask = angelica$teMasks[id] = angelica$probeTeMask(block);
+                if (mask == ANGELICA$PROBED && !extendedMeta) continue;
+            }
+
+            final int x = idx & 15;
+            final int y = idx >> 8;
+            final int z = idx >> 4 & 15;
+            final int meta = extendedMeta ? section.getExtBlockMetadata(x, y, z) : metaLow[idx >> 1] >> shift & 0xF;
+            if (mask != -1 && meta < 16 ? (mask & 1 << meta) != 0 : block.hasTileEntity(meta)) {
+                angelica$createTileEntity(block, meta, x, baseY + y, z, hasExistingTEs);
+            }
+        }
+    }
+
     @Inject(method = "fillChunk", at = @At("RETURN"))
     private void angelica$createTileEntities(byte[] data, int primaryBitMask, int addBitMask, boolean groundUp, CallbackInfo ci) {
         final ConcurrentTileEntityMap map = (ConcurrentTileEntityMap) this.chunkTileEntityMap;
@@ -115,13 +196,27 @@ public abstract class MixinChunk implements IChunkTileEntityMapHolder {
         try {
             final boolean hasExistingTEs = !this.chunkTileEntityMap.isEmpty();
 
+            if (angelica$teMaskWorld.get() != this.worldObj) {
+                Arrays.fill(angelica$teMasks, 0);
+                angelica$teMaskWorld = new WeakReference<>(this.worldObj);
+            }
+
             for (int sectionY = 0; sectionY < this.storageArrays.length; sectionY++) {
                 if ((primaryBitMask & (1 << sectionY)) == 0) continue;
 
                 final ExtendedBlockStorage section = this.storageArrays[sectionY];
-                if (section == null) continue;
+                if (section == null || section.isEmpty()) continue;
 
                 final int baseY = sectionY << 4;
+                // EndlessIDs only adds the hook with extendBlockItem=true (and eid$ getters require 1.7.x)
+                if (ModStatus.isEIDLoaded && angelica$eidScanSupported && (Object) section instanceof SubChunkBlockHook) {
+                    try {
+                        angelica$scanExtendedSection(section, baseY, hasExistingTEs);
+                        continue;
+                    } catch (NoSuchMethodError e) {
+                        angelica$eidScanSupported = false;
+                    }
+                }
                 for (int y = 0; y < 16; y++) {
                     final int worldY = baseY + y;
                     for (int z = 0; z < 16; z++) {
@@ -130,19 +225,7 @@ public abstract class MixinChunk implements IChunkTileEntityMapHolder {
                             if (block == null) continue;
                             final int meta = section.getExtBlockMetadata(x, y, z);
                             if (block.hasTileEntity(meta)) {
-                                if (hasExistingTEs) {
-                                    final ChunkPosition pos = new ChunkPosition(x, worldY, z);
-                                    final TileEntity existing = this.chunkTileEntityMap.get(pos);
-                                    if (existing != null && !existing.isInvalid()) continue;
-                                }
-                                final TileEntity te = block.createTileEntity(this.worldObj, meta);
-                                if (te != null) {
-                                    te.xCoord = (this.xPosition << 4) + x;
-                                    te.yCoord = worldY;
-                                    te.zCoord = (this.zPosition << 4) + z;
-                                    AwaitingDescriptor.begin(te);
-                                    this.addTileEntity(te);
-                                }
+                                angelica$createTileEntity(block, meta, x, worldY, z, hasExistingTEs);
                             }
                         }
                     }
