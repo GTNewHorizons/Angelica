@@ -1,8 +1,17 @@
 package com.gtnewhorizons.angelica.api.glstate;
 
+import com.gtnewhorizons.angelica.glsm.DisplayListManager;
+import com.gtnewhorizons.angelica.glsm.GLSMBuffers;
+import com.gtnewhorizons.angelica.glsm.GLSMDepthStencilAlpha;
 import com.gtnewhorizons.angelica.glsm.GLSMFog;
+import com.gtnewhorizons.angelica.glsm.GLSMFramebuffer;
 import com.gtnewhorizons.angelica.glsm.GLSMMatrices;
+import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
+import com.gtnewhorizons.angelica.glsm.GLSMRasterizer;
+import com.gtnewhorizons.angelica.glsm.GLSMTextures;
+import com.gtnewhorizons.angelica.glsm.GLSMVertexInput;
 import com.gtnewhorizons.angelica.glsm.GLStateManager;
+import com.gtnewhorizons.angelica.glsm.backend.BackendManager;
 import com.gtnewhorizons.angelica.glsm.stacks.FogStateStack;
 import org.joml.Matrix4f;
 import org.joml.Vector3d;
@@ -69,5 +78,82 @@ public final class GLState {
 
     public static boolean isRenderThread() {
         return GLStateManager.isMainThread();
+    }
+
+    public static boolean isRecording() {
+        return DisplayListManager.isRecording();
+    }
+
+    public static boolean isCachingEnabled() {
+        return GLStateManager.isCachingEnabled();
+    }
+
+    public static boolean supportsGpuProfiling() {
+        return BackendManager.RENDER_BACKEND.supportsGpuProfiling();
+    }
+
+    public static boolean depthWriteEnabled() {
+        return GLSMDepthStencilAlpha.getDepthState().isEnabled();
+    }
+
+    public static double getDepthClearValue() {
+        return GLSMDepthStencilAlpha.getDepthState().getClearValue();
+    }
+
+    public static int getMatrixMode() {
+        return GLSMMatrices.getMatrixMode().getMode();
+    }
+
+    public static int getActiveProgram() {
+        return GLSMPrograms.getActiveProgram();
+    }
+
+    public static int getBoundVAO() {
+        return GLSMVertexInput.getBoundVAO();
+    }
+
+    public static int getBoundVBO() {
+        return GLSMBuffers.getBoundVBO();
+    }
+
+    public static int getReadFramebuffer() {
+        return GLSMFramebuffer.getReadFramebuffer();
+    }
+
+    public static int getDrawFramebuffer() {
+        return GLSMFramebuffer.getDrawFramebuffer();
+    }
+
+    public static int getActiveTextureUnitForServerState() {
+        return GLSMTextures.getActiveTextureUnitForServerState();
+    }
+
+    public static int getClientActiveTextureUnit() {
+        return GLSMTextures.getClientActiveTextureUnit();
+    }
+
+    /** Writes x, y, width and height in GL_VIEWPORT order. */
+    public static void getViewport(int[] dest) {
+        final var viewport = GLSMRasterizer.getViewportState();
+        dest[0] = viewport.x;
+        dest[1] = viewport.y;
+        dest[2] = viewport.width;
+        dest[3] = viewport.height;
+    }
+
+    public static int getBoundTextureForServerState(int unit) {
+        return GLSMTextures.getBoundTextureForServerState(unit);
+    }
+
+    public static void getProjectionMatrix(float[] values) {
+        GLSMMatrices.getProjectionMatrix().get(values);
+    }
+
+    public static void getModelViewMatrix(float[] values) {
+        GLSMMatrices.getModelViewMatrix().get(values);
+    }
+
+    public static Matrix4f getModelViewProjection(Matrix4f dest) {
+        return getProjectionMatrix(dest).mul(GLSMMatrices.getModelViewMatrix());
     }
 }

@@ -14,6 +14,7 @@ import net.minecraft.util.MathHelper;
 
 import com.cardinalstar.cubicchunks.api.compat.CubicChunksVideoSettings;
 import com.google.common.collect.ImmutableList;
+import com.gtnewhorizons.angelica.api.options.RenderOptions;
 import com.gtnewhorizons.angelica.client.gui.AtlasPackScreen;
 import com.gtnewhorizons.angelica.compat.ModStatus;
 import com.gtnewhorizons.angelica.config.AngelicaConfig;
@@ -326,8 +327,9 @@ public class SodiumGameOptionPages {
                 .build());
 
 
-        groups.add(OptionGroup.createBuilder()
-                .add(mipmapLevels)
+        final OptionGroup.Builder mipmaps = OptionGroup.createBuilder();
+        if (RenderOptions.isMipmapLevelsVisible()) mipmaps.add(mipmapLevels);
+        groups.add(mipmaps
                 .add(OptionImpl.createBuilder(MipmapGeneration.class, sodiumOpts)
                     .setName(I18n.format("sodium.options.mipmap_generation.name"))
                     .setTooltip(I18n.format("sodium.options.mipmap_generation.tooltip"))
