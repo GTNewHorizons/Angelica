@@ -11,6 +11,7 @@ import com.gtnewhorizons.angelica.glsm.loading.DependencyVerifier.Check;
 import com.gtnewhorizons.angelica.gpu.compat.Lwjgl3ifyChecks;
 import com.gtnewhorizons.angelica.gpu.display.WindowTakeover;
 import com.gtnewhorizons.angelica.sdlgpu.device.Device;
+import com.gtnewhorizons.angelica.sdlgpu.rt.VkRt;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.lwjgl.sdl.SDLLog;
@@ -87,6 +88,7 @@ public final class SDLGPUGate {
             Sys.initialize();
             BackendStartGuard.SDL_GPU.arm();
             ok = MainThreadExec.runOnMainThread(device()::createDevice);
+            if (ok) VkRt.deviceCreated(device().getDevice(), device().getDriverName(), device().getDeviceName());
         } catch (Throwable t) {
             LOG.error("SDL GPU device probe failed", t);
             ok = false;

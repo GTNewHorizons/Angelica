@@ -7,6 +7,7 @@ import com.gtnewhorizons.angelica.glsm.backend.VSyncMode;
 import com.gtnewhorizons.angelica.glsm.backend.RenderBackend;
 import com.gtnewhorizons.angelica.gpu.GpuDeviceLostError;
 import com.gtnewhorizons.angelica.sdlgpu.compute.ImageAtomicsProbe;
+import com.gtnewhorizons.angelica.sdlgpu.rt.VkRt;
 import com.gtnewhorizons.angelica.sdlgpu.util.SdlDebugMessages;
 import it.unimi.dsi.fastutil.longs.Long2BooleanOpenHashMap;
 import org.apache.logging.log4j.LogManager;
@@ -333,18 +334,22 @@ public final class Device {
             SDLProperties.SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, gpuDebug);
             SDLProperties.SDL_SetStringProperty(props, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, driver);
             SDLProperties.SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_CLIP_DISTANCE_BOOLEAN, attempt.clipDistance());
-            if (!attempt.vulkanFeatures()) return SDL_CreateGPUDeviceWithProperties(props);
-            try (MemoryStack stack = MemoryStack.stackPush()) {
-                final ByteBuffer features = stack.calloc(VK_FEATURES_SIZEOF);
-                features.putInt(VK_FEATURE_VERTEX_PIPELINE_STORES_AND_ATOMICS, 1);
-                features.putInt(VK_FEATURE_FRAGMENT_STORES_AND_ATOMICS, 1);
-                features.putInt(VK_FEATURE_SHADER_STORAGE_IMAGE_WRITE_WITHOUT_FORMAT, 1);
-                final SDL_GPUVulkanOptions options = SDL_GPUVulkanOptions.calloc(stack).vulkan_api_version(VK_API_VERSION_1_0).vulkan_10_physical_device_features(MemoryUtil.memAddress(features));
-                SDLProperties.SDL_SetPointerProperty(props, SDL_PROP_GPU_DEVICE_CREATE_VULKAN_OPTIONS_POINTER, options.address());
-                return SDL_CreateGPUDeviceWithProperties(props);
-            }
+            return VkRt.createDevice(props, driver, attempt.vulkanFeatures(), () -> createPlain(props, attempt));
         } finally {
             SDLProperties.SDL_DestroyProperties(props);
+        }
+    }
+
+    private static long createPlain(int props, Attempt attempt) {
+        if (!attempt.vulkanFeatures()) return SDL_CreateGPUDeviceWithProperties(props);
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            final ByteBuffer features = stack.calloc(VK_FEATURES_SIZEOF);
+            features.putInt(VK_FEATURE_VERTEX_PIPELINE_STORES_AND_ATOMICS, 1);
+            features.putInt(VK_FEATURE_FRAGMENT_STORES_AND_ATOMICS, 1);
+            features.putInt(VK_FEATURE_SHADER_STORAGE_IMAGE_WRITE_WITHOUT_FORMAT, 1);
+            final SDL_GPUVulkanOptions options = SDL_GPUVulkanOptions.calloc(stack).vulkan_api_version(VK_API_VERSION_1_0).vulkan_10_physical_device_features(MemoryUtil.memAddress(features));
+            SDLProperties.SDL_SetPointerProperty(props, SDL_PROP_GPU_DEVICE_CREATE_VULKAN_OPTIONS_POINTER, options.address());
+            return SDL_CreateGPUDeviceWithProperties(props);
         }
     }
 
@@ -410,6 +415,7 @@ public final class Device {
 
     public void destroyDevice() {
         if (device == 0) return;
+        VkRt.deviceDestroying();
         if (!storageLimitProbeFinished()) {
             LOG.error("Leaking the SDL GPU device: its storage buffer limit probe is stuck in the driver");
         } else {
