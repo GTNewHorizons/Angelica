@@ -79,6 +79,7 @@ public final class VulkanRenderBackend extends GpuRenderBackend {
         Lwjgl3GLCapabilitiesShim.installFunctionProvider();
         Lwjgl3GLCapabilitiesShim.installOnCurrentThread(VulkanCapabilityNames.ALL);
         session.frames.start();
+        session.access.grant();
     }
 
     @Override

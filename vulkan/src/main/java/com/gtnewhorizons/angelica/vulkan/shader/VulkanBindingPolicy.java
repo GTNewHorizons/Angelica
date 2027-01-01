@@ -16,6 +16,8 @@ import com.gtnewhorizons.angelica.vulkan.shader.StageLayout.Kind;
 import com.gtnewhorizons.angelica.vulkan.shader.StageLayout.Resource;
 import com.gtnewhorizons.angelica.vulkan.shader.StageLayout.Varying;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.ints.IntList;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
@@ -311,7 +313,7 @@ public final class VulkanBindingPolicy implements BindingPolicy<StageLayout> {
 
     private static final class Capabilities {
         private final Set<DeviceFeature> features = EnumSet.noneOf(DeviceFeature.class);
-        private int unknown = StageLayout.NO_CAPABILITY;
+        private final IntList unknown = new IntArrayList();
 
         private Capabilities(long compiler, MemoryStack stack) {
             try (MemoryStack frame = stack.push()) {
@@ -347,7 +349,7 @@ public final class VulkanBindingPolicy implements BindingPolicy<StageLayout> {
                 case Spv.SpvCapabilityStorageImageWriteWithoutFormat -> features.add(DeviceFeature.SHADER_STORAGE_IMAGE_WRITE_WITHOUT_FORMAT);
                 case Spv.SpvCapabilityFloat64 -> features.add(DeviceFeature.SHADER_FLOAT64);
                 case Spv.SpvCapabilityInt64 -> features.add(DeviceFeature.SHADER_INT64);
-                default -> unknown = capability;
+                default -> unknown.add(capability);
             }
         }
     }

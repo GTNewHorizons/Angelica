@@ -66,6 +66,7 @@ public final class VulkanSession {
     final QueryManager queries;
     final Contexts contexts;
     final FrameCalls frames;
+    final VulkanNativeAccess access;
     final List<VulkanWindowOutput> extraWindows = new CopyOnWriteArrayList<>();
     final DebugCalls debug;
     final DebugLines debugLines;
@@ -114,6 +115,7 @@ public final class VulkanSession {
             queries = new QueryManager(this);
             contexts = new Contexts(this);
             frames = new FrameCalls(this, presentLimits);
+            access = new VulkanNativeAccess(this);
             debug = new DebugCalls(this);
             debugLines = new DebugLines(this);
             recorders.releaseCurrent();
@@ -237,6 +239,7 @@ public final class VulkanSession {
             pipelines.save();
             return false;
         }
+        access.shutdown();
         pipelines.destroy();
         framebuffers.destroy();
         textures.destroy();

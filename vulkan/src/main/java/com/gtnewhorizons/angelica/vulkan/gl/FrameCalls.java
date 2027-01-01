@@ -163,6 +163,7 @@ final class FrameCalls implements SwapchainPresenter.Host {
             session.extraWindows.get(i).frameSubmitted();
         }
         session.pipelines.saveLogWhenDue();
+        session.access.runFinished();
     }
 
     private void logFirstFrame() {
@@ -173,12 +174,14 @@ final class FrameCalls implements SwapchainPresenter.Host {
     void swap() {
         if (present(false)) {
             session.recorders.rollFrame();
+            session.access.runFinished();
             return;
         }
         session.contexts.keepShown();
         final Recorder r = session.operation().recorder;
         session.recorders.flush(r, "swap");
         if (r.hasUsedSlot() && session.contexts.isDisplayCurrent()) session.recorders.rollCheckpoint();
+        session.access.runFinished();
     }
 
     private boolean present(boolean maySkip) {
@@ -254,7 +257,9 @@ final class FrameCalls implements SwapchainPresenter.Host {
     }
 
     private void loadingCheckpoint() {
-        if (session.isEngaged() && GLStateManager.isMainThread()) session.recorders.rollCheckpoint();
+        if (!session.isEngaged() || !GLStateManager.isMainThread()) return;
+        session.recorders.rollCheckpoint();
+        session.access.runFinished();
     }
 
     VSyncMode vsync(VSyncMode preferred) {

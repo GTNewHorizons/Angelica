@@ -122,6 +122,7 @@ val vkGlRigTag = "vk-gl-rig"
 val vkGlRigFallbackTag = "vk-gl-rig-fallback"
 val vkGlRigWindowTag = "vk-gl-rig-window"
 val vkGlRigTracyTag = "vk-gl-rig-tracy"
+val vkGlRigAccessTag = "vk-gl-rig-access"
 val withTracy = "angelica.vulkan.rig.tracy" to "true"
 
 tasks.withType<Test>().configureEach {
@@ -143,7 +144,7 @@ tasks.test {
     classpath = testRuntime
     exclude(glRigClasses)
     useJUnitPlatform {
-        excludeTags(vkRigTag, vkStartTag, vkGlRigTag)
+        excludeTags(vkRigTag, vkStartTag, vkGlRigTag, vkGlRigAccessTag)
     }
     limitRunTime()
 }
@@ -217,6 +218,8 @@ registerRigTest("vulkanGlRigTestFallbacks", "Reruns the draw tests of the GLSM r
     "$vkGlRigTag & $vkGlRigFallbackTag | $vkGlRigTracyTag", "angelica.vulkan.disableExtension" to fallbackFeatures.joinToString(","), withTracy, "angelica.tracy.gpuZones" to "true")
 
 registerRigTest("vulkanGlRigTestWindow", "Runs the tests that present through GLSM, in a window.", vkGlRigWindowTag, "angelica.vulkan.rig.window" to "true", withTracy)
+
+registerRigTest("vulkanGlRigTestAccess", "Runs the tests that need a device made with a request, in their own JVM.", vkGlRigAccessTag)
 
 val unpackLwjgl3Natives = registerLwjgl3NativesUnpack()
 (rigTests + tasks.test).forEach { it.configure { loadLwjgl3NativesFrom(unpackLwjgl3Natives) } }

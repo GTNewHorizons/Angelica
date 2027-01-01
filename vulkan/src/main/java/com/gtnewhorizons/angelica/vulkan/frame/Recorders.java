@@ -138,6 +138,7 @@ public final class Recorders {
     }
 
     public long flush(Recorder r, String label) {
+        r.commands().rejectInsideForeign();
         if (!r.isRecording()) {
             r.settleRing();
             return r.lastSubmitted();
@@ -196,7 +197,11 @@ public final class Recorders {
     }
 
     public void retireAfterOpenRecordings(Destroyable d) {
-        final Retirement waiting = new Retirement(deferred, d);
+        retireAfterOpenRecordings(deferred, d);
+    }
+
+    public void retireAfterOpenRecordings(DeferredDestroyQueue queue, Destroyable d) {
+        final Retirement waiting = new Retirement(queue, d);
         for (Recorder r : registry.snapshot()) {
             waiting.hold();
             if (!r.epochs().parkIfOpen(waiting)) waiting.submitted(0L);

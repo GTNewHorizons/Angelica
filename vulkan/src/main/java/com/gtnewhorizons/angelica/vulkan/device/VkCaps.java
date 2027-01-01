@@ -1,9 +1,12 @@
 package com.gtnewhorizons.angelica.vulkan.device;
 
+import com.gtnewhorizons.angelica.glsm.backend.DeviceRequest;
 import com.gtnewhorizons.angelica.vulkan.device.DeviceCandidate.MemoryHeap;
 import com.gtnewhorizons.angelica.vulkan.device.DeviceCandidate.MemoryType;
 import com.gtnewhorizons.angelica.vulkan.device.DeviceCandidate.QueueFamily;
+import lombok.AccessLevel;
 import lombok.Getter;
+import lombok.Setter;
 import lombok.experimental.Accessors;
 import org.apache.logging.log4j.Logger;
 import org.lwjgl.system.MemoryStack;
@@ -13,6 +16,7 @@ import org.lwjgl.vulkan.VK12;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -32,6 +36,7 @@ public final class VkCaps {
     @Getter private final float pointSizeMax;
     @Getter private final int maxDrawIndirectCount;
     @Getter private final int maxMultiDraws;
+    @Getter @Setter(AccessLevel.PACKAGE) private List<DeviceRequest> granted = List.of();
 
     private VkCaps(DeviceCandidate device, int graphicsFamily, Map<DeviceExt, String> extensions, EnumSet<DeviceFeature> features, boolean rebar) {
         this.device = device;
@@ -132,7 +137,11 @@ public final class VkCaps {
     }
 
     public List<String> enabledExtensionNames() {
-        return List.copyOf(extensions.values());
+        final Set<String> names = new LinkedHashSet<>(extensions.values());
+        for (DeviceRequest request : granted) {
+            names.addAll(request.extensions);
+        }
+        return List.copyOf(names);
     }
 
     public FeatureChain enabledFeatures(MemoryStack stack) {
@@ -140,7 +149,21 @@ public final class VkCaps {
         for (DeviceFeature feature : features) {
             feature.enable(chain);
         }
+        for (DeviceRequest request : granted) {
+            chain.add(request, stack);
+            chain.enable(request);
+        }
         return chain;
+    }
+
+    FeatureChain queryFor(DeviceRequest request, MemoryStack stack) {
+        final FeatureChain chain = new FeatureChain(stack, extensions.keySet());
+        chain.add(request, stack);
+        return chain;
+    }
+
+    public boolean grantsShaderCapability(int capability) {
+        return granted.stream().anyMatch(request -> request.shaderCapabilities.contains(capability));
     }
 
     public DeviceCandidate.Limits limits() {

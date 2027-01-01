@@ -8,6 +8,7 @@ import com.gtnewhorizons.angelica.vulkan.shader.StageLayout.ImageType;
 import com.gtnewhorizons.angelica.vulkan.shader.StageLayout.Kind;
 import com.gtnewhorizons.angelica.vulkan.shader.StageLayout.Resource;
 import com.gtnewhorizons.angelica.vulkan.shader.StageLayout.Varying;
+import it.unimi.dsi.fastutil.ints.IntList;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.lwjgl.util.spvc.Spv;
@@ -32,7 +33,7 @@ class VulkanStageStoreTest {
         new Resource(7, Kind.STORAGE_IMAGE, "img", 1, 3, 0, 0, IMAGE, 2, true, false, true),
         new Resource(9, Kind.UNIFORM_BLOCK, "Block", 0, 1, 64, -5, null, StageLayout.NO_BINDING, false, true, false)),
         List.of(new Varying("in", true, 1, 0, true, false, 7, 0L)), List.of(new Varying("out", false, 0, 1, false, true, 0, 1L << 40)), Map.of("u", 3, "v", 9), List.of(new Attribute("offsets", Spvc.SPVC_BASETYPE_FP32, 2, 1, 3, true)), Set.of("read"),
-        EnumSet.of(DeviceFeature.GEOMETRY_SHADER, DeviceFeature.SHADER_CLIP_DISTANCE), 54, StageLayout.WRITES_POINT_SIZE, 1L << 40 | 1L);
+        EnumSet.of(DeviceFeature.GEOMETRY_SHADER, DeviceFeature.SHADER_CLIP_DISTANCE), IntList.of(54, 4472), StageLayout.WRITES_POINT_SIZE, 1L << 40 | 1L);
 
     @ParameterizedTest
     @MethodSource("layouts")

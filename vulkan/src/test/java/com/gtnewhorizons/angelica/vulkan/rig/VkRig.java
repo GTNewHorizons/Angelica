@@ -1,6 +1,8 @@
 package com.gtnewhorizons.angelica.vulkan.rig;
 
 import com.gtnewhorizons.angelica.config.SystemProperties;
+import com.gtnewhorizons.angelica.glsm.backend.DeviceRequest;
+import com.gtnewhorizons.angelica.glsm.backend.DeviceRequests;
 import com.gtnewhorizons.angelica.glsm.backend.RenderBackend;
 import com.gtnewhorizons.angelica.gpu.debug.DebugMessageRelay;
 import com.gtnewhorizons.angelica.vulkan.device.VkCaps;
@@ -188,8 +190,12 @@ public final class VkRig implements BeforeEachCallback, AfterEachCallback {
     }
 
     public static VulkanProbe.Result probe(VulkanInstance.Loader loader) {
+        return probe(loader, DeviceRequests.close());
+    }
+
+    public static VulkanProbe.Result probe(VulkanInstance.Loader loader, List<DeviceRequest> requests) {
         listen();
-        final VulkanProbe.Result probe = VulkanProbe.run(loader);
+        final VulkanProbe.Result probe = VulkanProbe.run(loader, requests);
         boolean validated = false;
         try {
             assertTrue(SystemProperties.VULKAN_DEBUG, "run through a rig task: validation is off");

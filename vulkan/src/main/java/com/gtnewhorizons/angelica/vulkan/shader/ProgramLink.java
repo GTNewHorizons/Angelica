@@ -150,11 +150,13 @@ final class ProgramLink {
             if (caps.has(feature) || feature == DeviceFeature.GEOMETRY_SHADER && takesPrimitiveIdFromTessellation(caps, layout)) continue;
             throw missing(layout.stage(), feature);
         }
-        if (layout.unknownCapability() != StageLayout.NO_CAPABILITY) {
-            throw new LinkRejectedException(shader(layout.stage()) + switch (layout.unknownCapability()) {
+        for (int i = 0; i < layout.unknownCapabilities().size(); i++) {
+            final int capability = layout.unknownCapabilities().getInt(i);
+            if (caps.grantsShaderCapability(capability)) continue;
+            throw new LinkRejectedException(shader(layout.stage()) + switch (capability) {
                 case Spv.SpvCapabilitySampledRect, Spv.SpvCapabilityImageRect -> " uses a rectangle texture or image, which the Vulkan backend does not support; use a sampler2D or an image2D";
                 case Spv.SpvCapabilityStorageImageMultisample, Spv.SpvCapabilityImageMSArray -> " uses a multisample image, which the Vulkan backend does not support";
-                default -> " needs SPIR-V capability " + layout.unknownCapability() + ", which this backend does not support";
+                default -> " needs SPIR-V capability " + capability + ", which this backend does not support";
             });
         }
         for (Resource r : layout.resources()) {
