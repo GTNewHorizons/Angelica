@@ -9,6 +9,18 @@ import static com.falsepattern.endlessids.constants.ExtendedConstants.biomeIDMas
 import static com.falsepattern.endlessids.constants.ExtendedConstants.biomeIDNull;
 
 public class EndlessIDsCompat {
+    public static int blockId(byte[] b1, byte[] b2Low, byte[] b2High, byte[] b3, int index) {
+        int id = b1[index] & 0xFF;
+        if (b2Low != null) id |= nibble(b2Low, index) << 8;
+        if (b2High != null) id |= nibble(b2High, index) << 12;
+        if (b3 != null) id |= (b3[index] & 0xFF) << 16;
+        return id;
+    }
+
+    public static int nibble(byte[] data, int index) {
+        return data[index >> 1] >> ((index & 1) << 2) & 0xF;
+    }
+
     public static void sodium$populateBiomes(Chunk chunk) {
         if (!(chunk instanceof ChunkBiomeHook hook))
             return;
