@@ -7,6 +7,7 @@ import com.gtnewhorizons.angelica.client.font.GlyphLayout;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.GuiTextField;
+import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.resources.I18n;
 
 import java.util.LinkedHashSet;
@@ -37,14 +38,14 @@ public class FontEffectsScreen extends GuiScreen {
         updateEntries();
         page = Math.min(page, pages() - 1);
         buttonList.clear();
-        buttonList.add(new GuiButton(10, 12, 4, 22, 20, "<"));
-        buttonList.add(new GuiButton(11, width - 34, 4, 22, 20, ">"));
-        buttonList.add(new GuiButton(0, width / 2 - 100, height - 26, 96, 20, paletteLabel()));
-        buttonList.add(new GuiButton(1, width / 2 + 4, height - 26, 96, 20, I18n.format("angelica.font.effects.clear")));
+        buttonList.add(new PreviewButton(10, 12, 4, 22, 20, "<"));
+        buttonList.add(new PreviewButton(11, width - 34, 4, 22, 20, ">"));
+        buttonList.add(new PreviewButton(0, width / 2 - 100, height - 26, 96, 20, paletteLabel()));
+        buttonList.add(new PreviewButton(1, width / 2 + 4, height - 26, 96, 20, I18n.format("angelica.font.effects.clear")));
         final int step = (height - 91) / rows;
         rowButtons = new GuiButton[rows];
         for (int i = 0; i < rows; i++) {
-            rowButtons[i] = new GuiButton(ROW_BUTTON + i, 9, 53 + i * step + (step - 18) / 2, 18, 18, "+");
+            rowButtons[i] = new PreviewButton(ROW_BUTTON + i, 9, 53 + i * step + (step - 18) / 2, 18, 18, "+");
             buttonList.add(rowButtons[i]);
         }
     }
@@ -148,5 +149,45 @@ public class FontEffectsScreen extends GuiScreen {
     @Override
     public boolean doesGuiPauseGame() {
         return false;
+    }
+
+    private static class PreviewButton extends GuiButton {
+        private static final int BORDER = 4;
+        private static final int[] U = { 0, BORDER, 200 - BORDER, 200 };
+        private static final int[] V = { 0, BORDER, 20 - BORDER, 20 };
+        private final int[] xCuts;
+        private final int[] yCuts;
+
+        private PreviewButton(int id, int x, int y, int width, int height, String label) {
+            super(id, x, y, width, height, label);
+            xCuts = new int[] { 0, BORDER, width - BORDER, width };
+            yCuts = new int[] { 0, BORDER, height - BORDER, height };
+        }
+
+        @Override
+        public void drawTexturedModalRect(int x, int y, int u, int v, int w, int h) {
+            // GuiButton draws two horizontal halves. Emit the entire nine-slice on the first call
+            // so short buttons keep the bottom of the 200 by 20 sprite selected by vanilla.
+            if (u != 0) return;
+            final Tessellator tessellator = Tessellator.instance;
+            tessellator.startDrawingQuads();
+            for (int row = 0; row < 3; row++) {
+                final int top = y + yCuts[row];
+                final int bottom = y + yCuts[row + 1];
+                final float v0 = (v + V[row]) / 256f;
+                final float v1 = (v + V[row + 1]) / 256f;
+                for (int col = 0; col < 3; col++) {
+                    final int left = x + xCuts[col];
+                    final int right = x + xCuts[col + 1];
+                    final float u0 = U[col] / 256f;
+                    final float u1 = U[col + 1] / 256f;
+                    tessellator.addVertexWithUV(left, bottom, zLevel, u0, v1);
+                    tessellator.addVertexWithUV(right, bottom, zLevel, u1, v1);
+                    tessellator.addVertexWithUV(right, top, zLevel, u1, v0);
+                    tessellator.addVertexWithUV(left, top, zLevel, u0, v0);
+                }
+            }
+            tessellator.draw();
+        }
     }
 }
