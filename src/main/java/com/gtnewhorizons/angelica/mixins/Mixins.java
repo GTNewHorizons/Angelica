@@ -878,6 +878,11 @@ public enum Mixins implements IMixins {
         .addRequiredMod(TargetedMod.BIOMES_O_PLENTY)
         .addClientMixins("client.biomesoplenty.MixinFogHandlerBiomeCache")
     ),
+    GALAXYSPACE_FOG_FIX(new MixinBuilder()
+        .setPhase(Phase.LATE)
+        .addRequiredMod(TargetedMod.GALAXY_SPACE)
+        .addClientMixins("client.galaxyspace.MixinGSPlanetFogHandler")
+    ),
 
     NOTFINE_BOP_FOG(new MixinBuilder()
         .setPhase(Phase.LATE)
