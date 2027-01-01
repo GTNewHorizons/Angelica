@@ -2009,6 +2009,16 @@ public class BatchingFontRenderer {
         return glyphAdvance(FontStrategist.getFontProvider(this, chr, FontConfig.enableCustomFont, unicodeFlag), chr, bold, glyphScaleX);
     }
 
+    protected float layoutAdvance(String glyph, boolean bold, boolean unicodeFlag) {
+        primeMcProvider();
+        final float scale = getGlyphScaleX();
+        float width = 0;
+        for (int i = 0; i < glyph.length(); i++) {
+            width = glyphPen(width, glyphStep(glyph.charAt(i), bold, unicodeFlag, scale));
+        }
+        return width;
+    }
+
     public float advance(char chr, boolean bold, boolean unicodeFlag) {
         primeMcProvider();
         return glyphStep(chr, bold, unicodeFlag, getGlyphScaleX());

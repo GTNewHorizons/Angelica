@@ -1,7 +1,6 @@
 package com.gtnewhorizons.angelica.client.font;
 
 import com.gtnewhorizon.gtnhlib.util.font.FontRendering;
-import com.gtnewhorizons.angelica.config.AngelicaConfig;
 
 import static com.gtnewhorizons.angelica.client.font.ColorCodeUtils.GRADIENT_PAYLOAD;
 import static com.gtnewhorizons.angelica.client.font.ColorCodeUtils.SECTION_X_LENGTH;
@@ -42,16 +41,8 @@ public final class FormatCodes {
     /** Whether the code is drawn right now. */
     public static boolean isEnabled(char code) {
         final char lower = Character.toLowerCase(code);
-        if (isVanilla(lower)) return true;
-        return switch (lower) {
-            case 'q' -> AngelicaConfig.enableRainbow;
-            case 'z' -> AngelicaConfig.enableWaveText;
-            case 'v' -> AngelicaConfig.enableDinnerboneText;
-            case 'x' -> AngelicaConfig.enableRGBColors;
-            case 'u' -> AngelicaConfig.enableDropShadow;
-            case 'g' -> AngelicaConfig.enableGradients;
-            default -> FontEffectRegistry.isRegistered(lower);
-        };
+        return lower >= '0' && lower <= '9' || lower >= 'a' && lower <= 'f' || lower == 'r'
+            || FontEffectRegistry.enabled(lower);
     }
 
     public static long parse(CharSequence s, int codeIndex, int end) {
@@ -60,15 +51,8 @@ public final class FormatCodes {
         return switch (code) {
             case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9' -> pack(COLOR, 0, code - '0');
             case 'a', 'b', 'c', 'd', 'e', 'f' -> pack(COLOR, 0, code - 'a' + 10);
-            case 'k' -> OBFUSCATED;
-            case 'l' -> BOLD;
-            case 'm' -> STRIKETHROUGH;
-            case 'n' -> UNDERLINE;
-            case 'o' -> ITALIC;
             case 'r' -> RESET;
-            case 'q' -> RAINBOW;
-            case 'z' -> WAVE;
-            case 'v' -> DINNERBONE;
+            case 'k', 'l', 'm', 'n', 'o', 'q', 'z', 'v' -> FontEffectRegistry.kind(code);
             case 'x' -> {
                 if (codeIndex + SECTION_X_PAYLOAD >= end) yield NONE;
                 final int rgb = ColorCodeUtils.parseHexPairs(s, codeIndex + 1, 6);

@@ -1,5 +1,7 @@
 package com.gtnewhorizons.angelica.client.font;
 
+import com.gtnewhorizons.angelica.api.font.GlyphEffect;
+
 /**
  * A per-glyph text effect another mod can attach to an unused {@code §} format code through
  * {@link FontEffectRegistry}. While the code is active the batched font renderer invokes the
@@ -9,7 +11,17 @@ package com.gtnewhorizons.angelica.client.font;
  * {@code §g}, {@code §q}) or {@code §r} clears it, as with the renderer's own colour-bound
  * effects. Wave and dinnerbone are positional and leave it alone.
  */
-public interface CustomGlyphEffect {
+public interface CustomGlyphEffect extends GlyphEffect {
+
+    @Override
+    default void apply(char character, int index, Glyph glyph) {
+        glyph.color = transformColor(glyph.color, false, index);
+        glyph.shadowColor = transformColor(glyph.shadowColor, true, index);
+        glyph.offsetX += offsetX(index);
+        glyph.offsetY += offsetY(index);
+        final int background = backgroundColor(index);
+        if (background != 0) glyph.background = background;
+    }
 
     /**
      * Transforms the colour a glyph is about to be drawn with. Called once for the main pass and

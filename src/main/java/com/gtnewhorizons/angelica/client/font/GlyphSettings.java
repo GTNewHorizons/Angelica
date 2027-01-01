@@ -26,7 +26,7 @@ public record GlyphSettings(int generation, int fontAAMode, int fontAAStrength, 
 
     public static GlyphSettings current() {
         final boolean cacheOverride = HUDCaching.renderingCacheOverride;
-        final int generation = FontProviderCache.generation();
+        final int generation = FontProviderCache.generation() + FontEffectSetting.generation();
         final int fontAAMode = FontConfig.fontAAMode;
         final int fontAAStrength = FontConfig.fontAAStrength;
         final int shadowCopies = FontConfig.shadowCopies;
