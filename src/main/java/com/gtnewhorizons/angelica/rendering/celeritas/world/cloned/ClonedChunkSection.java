@@ -85,10 +85,11 @@ public class ClonedChunkSection {
         }
 
         this.pos = pos;
+        final boolean hasSky = !this.absent && !world.provider.hasNoSky;
         if (this.data == null) {
-            this.data = new ExtendedBlockStorageExt(chunk, section);
+            this.data = new ExtendedBlockStorageExt(chunk, section, hasSky);
         } else {
-            this.data.copyFrom(chunk, section);
+            this.data.copyFrom(chunk, section, hasSky);
         }
 
         if (ModStatus.isLiquidLoggedLoaded) {
