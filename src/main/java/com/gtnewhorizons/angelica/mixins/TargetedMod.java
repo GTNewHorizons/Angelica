@@ -23,6 +23,7 @@ public enum TargetedMod implements ITargetMod {
     ET_FUTURUM_REQUIEM("ganymedes01.etfuturum.mixinplugin.EtFuturumEarlyMixins", "etfuturum"),
     EXTRAUTILS(null, "ExtraUtilities"),
     FARSEEK("farseek.core.FarseekCoreMod", "farseek"),
+    NOT_ENOUGH_ITEMS(null, "NotEnoughItems"),
     HODGEPODGE("com.mitchej123.hodgepodge.core.HodgepodgeCore", "hodgepodge"),
     FALSETWEAKS("com.falsepattern.falsetweaks.asm.CoreLoadingPlugin", "falsetweaks"),
     LUMI("com.falsepattern.lumi.internal.asm.ASMLoadingPlugin", "lumi"),
