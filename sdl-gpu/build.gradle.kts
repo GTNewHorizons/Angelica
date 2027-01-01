@@ -66,6 +66,7 @@ dependencies {
 
     // GL enum constants (compileOnly -- no runtime GL dependency)
     compileOnly(libs.lwjgl3.opengl)
+    compileOnly(libs.lwjgl3.vulkan)
 
     // LWJGL3 core + SDL3 GPU + SPIRV-Cross + shaderc
     implementation(libs.bundles.lwjgl3.sdlgpu)
@@ -202,6 +203,45 @@ val unpackLwjgl3Natives = registerLwjgl3NativesUnpack()
 if (!providers.environmentVariable("CI").isPresent) {
     tasks.check { dependsOn(deviceTests) }
 }
+
+val vkrtAllPlatforms = providers.gradleProperty("vkrtAllPlatforms").map { it.toBoolean() }
+    .orElse(providers.environmentVariable("CI").map { true }).getOrElse(false)
+val vkrtWindows = System.getProperty("os.name").startsWith("Windows")
+val vkrtShimOut = layout.buildDirectory.dir("generated/vkrt")
+val vkrtShimCompiler = providers.environmentVariable("CC").orElse(if (vkrtWindows) "gcc" else "cc")
+val buildVkrtShim by tasks.registering(Exec::class) {
+    description = "Builds the native Vulkan shim used by ray tracing (Linux and Windows x86_64)."
+    val source = file("src/main/native/vkrt/vkrt_shim.c")
+    val target = vkrtShimOut.get().file(if (vkrtWindows) "natives/vkrt/windows-x64/angelica_vkrt.dll" else "natives/vkrt/linux-x64/libangelica_vkrt.so").asFile
+    val cc = vkrtShimCompiler.get()
+    inputs.file(source)
+    inputs.property("cc", cc)
+    outputs.dir(vkrtShimOut)
+    outputs.upToDateWhen { target.isFile }
+    onlyIf("Linux and Windows x86_64 only") {
+        System.getProperty("os.name").let { it == "Linux" || it.startsWith("Windows") } && System.getProperty("os.arch") in listOf("amd64", "x86_64")
+    }
+    isIgnoreExitValue = true
+    doFirst {
+        target.delete()
+        target.parentFile.mkdirs()
+    }
+    // through a shell, so a missing compiler doesn't fail the build
+    if (vkrtWindows) {
+        commandLine("cmd", "/c", cc, "-shared", "-O2", "-Wall", "-Wextra", "-static-libgcc",
+            "-Wl,--no-insert-timestamp", "-s", "-o", target.path, source.path)
+    } else {
+        commandLine("sh", "-c", "exec \"$@\"", "sh", cc, "-shared", "-fPIC", "-O2", "-Wall", "-Wextra", "-fvisibility=hidden",
+            "-Wl,--build-id=none", "-s", "-o", target.path, source.path, "-lpthread")
+    }
+    doLast {
+        if (executionResult.get().exitValue != 0) {
+            logger.warn("Could not build the Vulkan shim with '$cc': ray tracing will be unavailable in this jar.")
+        }
+    }
+}
+val buildVkrtShims = registerVkrtShims(file("src/main/native/vkrt/vkrt_shim.c"))
+sourceSets.main { resources.srcDir(if (vkrtAllPlatforms) buildVkrtShims else files(vkrtShimOut).builtBy(buildVkrtShim)) }
 
 tasks.named<JavaCompile>("compileJava") {
     val classesDir = destinationDirectory
