@@ -1,6 +1,7 @@
 package com.gtnewhorizons.angelica.rendering.celeritas;
 
 import com.gtnewhorizons.angelica.AngelicaMod;
+import com.gtnewhorizons.angelica.api.shaders.BuiltinShader;
 import com.gtnewhorizons.angelica.client.rendering.AngelicaFogService;
 import com.gtnewhorizons.angelica.glsm.GLSMDraws;
 import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
@@ -294,7 +295,9 @@ class AngelicaChunkRenderer extends DefaultChunkRenderer {
             if (!this.enableLegacyGLPatches) {
                 builder.bindFragmentData("fragColor", ChunkShaderBindingPoints.FRAG_COLOR);
             }
-            return builder.link((shader) -> new TerrainShaderInterface(shader, options, this.environment));
+            final GlProgram<ChunkShaderInterface> program = builder.link(shader -> new TerrainShaderInterface(shader, options, this.environment));
+            ((TerrainShaderInterface) program.getInterface()).extensionUniforms = BuiltinShader.TERRAIN.uniforms(program.handle());
+            return program;
         } finally {
             loadedShaders.forEach(GlShader::delete);
         }

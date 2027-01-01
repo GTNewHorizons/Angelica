@@ -5,6 +5,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 
+import com.gtnewhorizons.angelica.api.shaders.BuiltinShader;
 import com.gtnewhorizons.angelica.glsm.GLSMQueries;
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
 import net.minecraft.client.Minecraft;
@@ -66,6 +67,7 @@ final class CloudRenderResources {
             frag.delete();
         }
 
+        built.getInterface().extensionUniforms = BuiltinShader.CLOUD.uniforms(built.handle());
         built.bind();
         if (!untextured) built.getInterface().textureUnit.setInt(0);
         built.unbind();

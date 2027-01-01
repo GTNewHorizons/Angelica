@@ -362,6 +362,7 @@ final class CloudLayerRenderer {
         if (!shadersActive) {
             program.bind();
             final CloudUniforms uniforms = program.getInterface();
+            if (uniforms.extensionUniforms != null) uniforms.extensionUniforms.run();
             final Matrix4fStack modelView = GLSMMatrices.getModelViewMatrix();
             modelView.pushMatrix();
             modelView.scale(cellWidthBlocks, 1.0f, cellWidthBlocks);
