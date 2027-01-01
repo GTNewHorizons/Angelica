@@ -189,6 +189,23 @@ public enum Mixins implements IMixins {
         )
     ),
 
+    ANGELICA_FONT_INPUT(new MixinBuilder()
+        .setPhase(Phase.EARLY)
+        .setApplyIf(() -> AngelicaConfig.enableFontRenderer)
+        .addClientMixins(
+            "angelica.fontrenderer.MixinEnumChatFormattingFontEffects",
+            "angelica.fontrenderer.MixinGuiNewChatFontEffects",
+            "angelica.fontrenderer.MixinGuiTextFieldFontEffects"
+        )
+    ),
+
+    ANGELICA_NEI_FONT_INPUT(new MixinBuilder()
+        .setPhase(Phase.LATE)
+        .setApplyIf(() -> AngelicaConfig.enableFontRenderer)
+        .addRequiredMod(TargetedMod.NOT_ENOUGH_ITEMS)
+        .addClientMixins("angelica.fontrenderer.MixinNEIFormattedTextField")
+    ),
+
     ANGELICA_TESR_SIGN_CACHE(new MixinBuilder()
         .setPhase(Phase.EARLY)
         .setApplyIf(() -> AngelicaConfig.enableFontRenderer && AngelicaConfig.enableTESRSignCache)
