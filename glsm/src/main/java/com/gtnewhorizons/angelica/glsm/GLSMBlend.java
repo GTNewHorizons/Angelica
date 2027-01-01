@@ -356,13 +356,13 @@ public final class GLSMBlend {
     }
 
     static int emittedSrcAlpha(int dstRgb, int srcAlpha) {
-        if (GLSMConfig.layerBlending) return dstRgb == GL11.GL_ONE ? GL11.GL_ZERO : GL11.GL_ONE;
-        return GLSMConfig.hudCacheOverride ? GL11.GL_ONE : srcAlpha;
+        if (GLSMConfig.layerBlending || GLSMConfig.hudCacheOverride) return dstRgb == GL11.GL_ONE ? GL11.GL_ZERO : GL11.GL_ONE;
+        return srcAlpha;
     }
 
     static int emittedDstAlpha(int dstRgb, int dstAlpha) {
-        if (GLSMConfig.layerBlending) return dstRgb == GL11.GL_ONE ? GL11.GL_ONE : GL11.GL_ONE_MINUS_SRC_ALPHA;
-        return GLSMConfig.hudCacheOverride ? GL11.GL_ONE_MINUS_SRC_ALPHA : dstAlpha;
+        if (GLSMConfig.layerBlending || GLSMConfig.hudCacheOverride) return dstRgb == GL11.GL_ONE ? GL11.GL_ONE : GL11.GL_ONE_MINUS_SRC_ALPHA;
+        return dstAlpha;
     }
 
     static void issueBufferBlendFunc(GLContextState glCtx, int buf) {
