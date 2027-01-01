@@ -16,6 +16,8 @@ import com.cardinalstar.cubicchunks.api.compat.CubicChunksVideoSettings;
 import com.google.common.collect.ImmutableList;
 import com.gtnewhorizons.angelica.client.gui.AtlasPackScreen;
 import com.gtnewhorizons.angelica.compat.ModStatus;
+import com.gtnewhorizons.angelica.client.font.FontEffectRegistry;
+import com.gtnewhorizons.angelica.client.gui.FontEffectLabels;
 import com.gtnewhorizons.angelica.config.AngelicaConfig;
 import com.gtnewhorizons.angelica.rendering.FpsReducer;
 import com.gtnewhorizons.angelica.rendering.celeritas.MultiDrawModeResolver;
@@ -935,55 +937,25 @@ public class SodiumGameOptionPages {
     public static OptionPage text() {
         final List<OptionGroup> groups = new ArrayList<>();
 
+        final OptionGroup.Builder effects = OptionGroup.createBuilder();
+        for (final var entry : FontEffectRegistry.entries()) {
+            effects.add(OptionImpl.createBuilder(boolean.class, angelicaOpts)
+                .setName(FontEffectLabels.name(entry))
+                .setTooltip(FontEffectLabels.tooltip(entry))
+                .setControl(TickBoxControl::new)
+                .setBinding((opts, value) -> entry.setEnabled(value), opts -> entry.enabled())
+                .build());
+            if (entry.code() == 'z') {
+                effects.add(OptionImpl.createBuilder(int.class, angelicaOpts)
+                    .setName(I18n.format("options.angelica.texteffects.wave_amplitude"))
+                    .setTooltip(I18n.format("options.angelica.texteffects.wave_amplitude.tooltip"))
+                    .setControl(option -> new SliderControl(option, 10, 80, 5, v -> (v / 10) + "." + (v % 10)))
+                    .setBinding((opts, value) -> AngelicaConfig.waveAmplitude = value / 10f, opts -> Math.round(AngelicaConfig.waveAmplitude * 10f))
+                    .build());
+            }
+        }
+        groups.add(effects.build());
         groups.add(OptionGroup.createBuilder()
-                .add(OptionImpl.createBuilder(boolean.class, angelicaOpts)
-                        .setName(I18n.format("options.angelica.texteffects.rgb_colors"))
-                        .setTooltip(I18n.format("options.angelica.texteffects.rgb_colors.tooltip", "\\&#RRGGBB"))
-                        .setControl(TickBoxControl::new)
-                        .setBinding((opts, value) -> AngelicaConfig.enableRGBColors = value,
-                                    opts -> AngelicaConfig.enableRGBColors)
-                        .build())
-                .add(OptionImpl.createBuilder(boolean.class, angelicaOpts)
-                        .setName(I18n.format("options.angelica.texteffects.gradients"))
-                        .setTooltip(I18n.format("options.angelica.texteffects.gradients.tooltip") + " \\&g\\&#start\\&#end")
-                        .setControl(TickBoxControl::new)
-                        .setBinding((opts, value) -> AngelicaConfig.enableGradients = value,
-                                    opts -> AngelicaConfig.enableGradients)
-                        .build())
-                .add(OptionImpl.createBuilder(boolean.class, angelicaOpts)
-                        .setName(I18n.format("options.angelica.texteffects.rainbow"))
-                        .setTooltip(I18n.format("options.angelica.texteffects.rainbow.tooltip") + " \\&q")
-                        .setControl(TickBoxControl::new)
-                        .setBinding((opts, value) -> AngelicaConfig.enableRainbow = value,
-                                    opts -> AngelicaConfig.enableRainbow)
-                        .build())
-                .add(OptionImpl.createBuilder(boolean.class, angelicaOpts)
-                        .setName(I18n.format("options.angelica.texteffects.wave_text"))
-                        .setTooltip(I18n.format("options.angelica.texteffects.wave_text.tooltip") + " \\&z")
-                        .setControl(TickBoxControl::new)
-                        .setBinding((opts, value) -> AngelicaConfig.enableWaveText = value,
-                                    opts -> AngelicaConfig.enableWaveText)
-                        .build())
-                .add(OptionImpl.createBuilder(int.class, angelicaOpts)
-                        .setName(I18n.format("options.angelica.texteffects.wave_amplitude"))
-                        .setTooltip(I18n.format("options.angelica.texteffects.wave_amplitude.tooltip"))
-                        .setControl(option -> new SliderControl(option, 10, 80, 5, v -> (v / 10) + "." + (v % 10)))
-                        .setBinding((opts, value) -> AngelicaConfig.waveAmplitude = value / 10f, opts -> Math.round(AngelicaConfig.waveAmplitude * 10f))
-                        .build())
-                .add(OptionImpl.createBuilder(boolean.class, angelicaOpts)
-                        .setName(I18n.format("options.angelica.texteffects.dinnerbone_text"))
-                        .setTooltip(I18n.format("options.angelica.texteffects.dinnerbone_text.tooltip") + " \\&v")
-                        .setControl(TickBoxControl::new)
-                        .setBinding((opts, value) -> AngelicaConfig.enableDinnerboneText = value,
-                                    opts -> AngelicaConfig.enableDinnerboneText)
-                        .build())
-                .add(OptionImpl.createBuilder(boolean.class, angelicaOpts)
-                        .setName(I18n.format("options.angelica.texteffects.drop_shadow"))
-                        .setTooltip(I18n.format("options.angelica.texteffects.drop_shadow.tooltip", "\\&u") + " \\&u\\&#RRGGBB")
-                        .setControl(TickBoxControl::new)
-                        .setBinding((opts, value) -> AngelicaConfig.enableDropShadow = value,
-                                    opts -> AngelicaConfig.enableDropShadow)
-                        .build())
                 .add(OptionImpl.createBuilder(boolean.class, angelicaOpts)
                         .setName(I18n.format("options.angelica.texteffects.ampersand_conversion"))
                         .setTooltip(I18n.format("options.angelica.texteffects.ampersand_conversion.tooltip", "\\&"))
