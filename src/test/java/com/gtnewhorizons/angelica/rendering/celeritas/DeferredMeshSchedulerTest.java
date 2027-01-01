@@ -57,7 +57,7 @@ class DeferredMeshSchedulerTest {
             public ChunkJobResult<ChunkBuildOutput> capture() {
                 probe.captureOrder.add(priority);
                 probe.blocksOnCapture.add(capture.blockCount());
-                capture.add(0, new int[8 * 4], 4, new int[4], new int[4], 1);
+                capture.add(0, new int[8 * 4], 4, new int[4], new int[4], 1, 0);
                 return captureFails ? new ChunkJobResult.Failure<>(new RuntimeException("capture")) : null;
             }
 

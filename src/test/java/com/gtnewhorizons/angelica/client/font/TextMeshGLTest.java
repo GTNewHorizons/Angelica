@@ -12,6 +12,7 @@ import com.gtnewhorizons.angelica.glsm.GLSMTextures;
 import com.gtnewhorizons.angelica.glsm.backend.RenderBackend;
 import com.gtnewhorizons.angelica.glsm.ffp.FFPVertexLighting;
 import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
+import net.minecraft.client.renderer.Tessellator;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -144,6 +145,26 @@ class TextMeshGLTest {
         final byte[] out = new byte[pixels.capacity()];
         pixels.get(out);
         return out;
+    }
+
+    @Test
+    void slantedGlyphGoesThroughThePipelineWithoutItsMargin() {
+        assertArrayEquals(pipelineCorners(0), pipelineCorners(2), 1e-4f);
+    }
+
+    private static float[] pipelineCorners(int aaMode) {
+        FontConfig.fontAAMode = aaMode;
+        batcher.beginBatch();
+        draw("\u00a7oA", 2.0f);
+        final Tessellator tessellator = Tessellator.instance;
+        tessellator.startDrawingQuads();
+        for (Object cmd : Reflect.<List<?>>get(batcher, "batchCommands")) Reflect.invoke(batcher, "emitCommand", new Class<?>[] { Tessellator.class, cmd.getClass() }, tessellator, cmd);
+        final float[] corners = new float[16];
+        for (int i = 0; i < 16; i++) corners[i] = Float.intBitsToFloat(tessellator.rawBuffer[i / 4 * 8 + new int[] { 0, 1, 3, 4 }[i % 4]]);
+        tessellator.reset();
+        tessellator.isDrawing = false;
+        batcher.resetAfterCrash();
+        return corners;
     }
 
     private static List<Object> contents(TextMesh mesh) {

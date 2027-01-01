@@ -2,11 +2,13 @@ package net.coderbot.iris.rendertarget;
 
 import com.google.common.collect.ImmutableSet;
 import com.gtnewhorizons.angelica.glsm.GLCoreTest;
+import com.gtnewhorizons.angelica.glsm.GLSMDepthStencilAlpha;
 import com.gtnewhorizons.angelica.glsm.GLSMFramebuffer;
 import com.gtnewhorizons.angelica.glsm.GLSMPrograms;
 import com.gtnewhorizons.angelica.glsm.GLSMRasterizer;
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
 import com.gtnewhorizons.angelica.glsm.GlTestSupport;
+import com.gtnewhorizons.angelica.glsm.RenderSystem;
 import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
 import com.gtnewhorizons.angelica.glsm.texture.DepthBufferFormat;
 import net.coderbot.iris.gl.framebuffer.GlFramebuffer;
@@ -17,6 +19,8 @@ import net.coderbot.iris.samplers.IrisSamplers;
 import net.coderbot.iris.shaderpack.PackDirectives;
 import net.coderbot.iris.shaderpack.PackRenderTargetDirectives;
 import net.coderbot.iris.shaderpack.PackRenderTargetDirectives.RenderTargetSettings;
+import net.minecraft.client.Minecraft;
+import net.minecraft.profiler.Profiler;
 import org.joml.Vector2i;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.BufferUtils;
@@ -24,6 +28,7 @@ import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
 
+import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 import java.util.HashMap;
 import java.util.List;
@@ -93,6 +98,37 @@ class RenderTargetCreationGLTest {
             GLSMPrograms.glDeleteProgram(program);
             targets.destroy();
             depth.destroy();
+        }
+    }
+
+    @Test
+    void effectsGetTheDepthBeforeTranslucentsInFullPrecision() {
+        final Minecraft previous = Minecraft.getMinecraft(), minecraft = Reflect.allocate(Minecraft.class);
+        Reflect.set(minecraft, "mcProfiler", new Profiler());
+        Reflect.setStatic(Minecraft.class, "theMinecraft", minecraft);
+        final PackDirectives packDirectives = mock(PackDirectives.class, call -> new Vector2i(8, 4));
+        final int depth = new DepthTexture(8, 4, DepthBufferFormat.DEPTH).getTextureId(), color = GLSMTextures.glGenTextures();
+        RenderSystem.texImage2D(depth, GL11.GL_TEXTURE_2D, 0, GL11.GL_DEPTH_COMPONENT, 8, 4, 0, GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, null);
+        RenderSystem.texImage2D(color, GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, 8, 4, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, null);
+        final RenderTargets targets = new RenderTargets(8, 4, depth, 0, DepthBufferFormat.DEPTH, Map.of(0, new RenderTargetSettings()), packDirectives);
+        final FloatBuffer read = BufferUtils.createFloatBuffer(1);
+        try {
+            for (int frame = 0; frame < 4; frame++) {
+                if (frame == 2) targets.resizeIfNeeded(0, depth, 4, 4, DepthBufferFormat.DEPTH, packDirectives);
+                final float value = 0.300005f + frame * 0.1f;
+                targets.createFramebufferWritingToMain(new int[] {0}).bind();
+                GLSMDepthStencilAlpha.glClearDepth(value);
+                GLSMFramebuffer.glClear(GL11.GL_DEPTH_BUFFER_BIT);
+                targets.copyPreTranslucentDepth();
+                targets.prepareEffectFramebuffer(color).bind();
+                GL11.glReadPixels(0, 0, 1, 1, GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, read);
+                assertEquals(value, read.get(0), 1.0e-6f, "frame " + frame);
+            }
+        } finally {
+            Reflect.setStatic(Minecraft.class, "theMinecraft", previous);
+            targets.destroy();
+            GLSMTextures.glDeleteTextures(depth);
+            GLSMTextures.glDeleteTextures(color);
         }
     }
 

@@ -593,7 +593,7 @@ class PresentGpuTest {
         }, "destroying");
         synchronized (Reflect.<Object>get(rig.recorders().submitter(), "lock")) {
             presentSource();
-            while (presenting.getState() != Thread.State.BLOCKED) {
+            while (presenting.getState() != Thread.State.BLOCKED || !Reflect.<Boolean>get(presenter, "sourceRead")) {
                 Thread.onSpinWait();
             }
             destroying.start();

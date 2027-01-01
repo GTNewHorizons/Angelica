@@ -61,6 +61,9 @@ public class RenderTargets {
 	private boolean handDepthDirty;
 
 	private int cachedDepthBufferVersion;
+	@Nullable private DepthTexture effectDepth;
+	@Nullable private GlFramebuffer effectFramebuffer;
+	private boolean effectDepthDirty = true;
 
 	public RenderTargets(int width, int height,  int depthTexture, int depthBufferVersion, DepthBufferFormat depthFormat, Map<Integer, PackRenderTargetDirectives.RenderTargetSettings> renderTargets, PackDirectives packDirectives) {
         targets = new RenderTarget[renderTargets.size()];
@@ -118,6 +121,21 @@ public class RenderTargets {
 
 		noTranslucents.destroy();
 		noHand.destroy();
+		if (effectDepth != null) effectDepth.destroy();
+	}
+
+	public GlFramebuffer prepareEffectFramebuffer(int colorTexture) {
+		if (effectDepth == null) {
+			effectDepth = new DepthTexture(cachedWidth, cachedHeight, copyDepthFormat());
+			ownedFramebuffers.add(effectFramebuffer = new GlFramebuffer());
+			effectFramebuffer.addDepthAttachment(effectDepth.getTextureId());
+			effectFramebuffer.markRedrawnEachFrame();
+		}
+		effectFramebuffer.addColorAttachment(0, colorTexture);
+		copyDepth(effectDepthDirty, noTranslucentsDestFb, noTranslucents.getTextureId(), effectFramebuffer, effectDepth);
+		effectDepthDirty = false;
+		GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, 0);
+		return effectFramebuffer;
 	}
 
 	public int getRenderTargetCount() {
@@ -234,7 +252,7 @@ public class RenderTargets {
             // based on what I've seen of the spec, though - it seems like deleting a texture
             // automatically detaches it from its framebuffers.
             for (GlFramebuffer framebuffer : ownedFramebuffers) {
-                if (framebuffer == noHandDestFb || framebuffer == noTranslucentsDestFb) {
+                if (framebuffer == noHandDestFb || framebuffer == noTranslucentsDestFb || framebuffer == effectFramebuffer) {
                     // NB: Do not change the depth attachment of these framebuffers
                     // as it is intentionally different
                     continue;
@@ -250,8 +268,10 @@ public class RenderTargets {
             // Reallocate depth buffers
             noTranslucents.resize(newWidth, newHeight, copyDepthFormat());
             noHand.resize(newWidth, newHeight, copyDepthFormat());
+            if (effectDepth != null) effectDepth.resize(newWidth, newHeight, copyDepthFormat());
             this.translucentDepthDirty = true;
             this.handDepthDirty = true;
+            this.effectDepthDirty = true;
         }
 
         if (sizeChanged) {
@@ -271,30 +291,25 @@ public class RenderTargets {
     }
 
 	public void copyPreTranslucentDepth() {
-		if (translucentDepthDirty && !RenderSystem.isGLES()) {
-			translucentDepthDirty = false;
-			final Profiler profiler = Minecraft.getMinecraft().mcProfiler;
-			profiler.startSection("iris_depth_realloc");
-			GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, noTranslucents.getTextureId());
-			depthSourceFb.bindAsReadBuffer();
-			RenderSystem.copyTexImage2D(GL11.GL_TEXTURE_2D, 0, copyDepthFormat().getGlInternalFormat(), 0, 0, cachedWidth, cachedHeight, 0);
-			profiler.endSection();
-		} else {
-			copyStrategy.copy(depthSourceFb, getDepthTexture(), noTranslucentsDestFb, noTranslucents.getTextureId(), getCurrentWidth(), getCurrentHeight());
-		}
+		copyDepth(translucentDepthDirty, depthSourceFb, getDepthTexture(), noTranslucentsDestFb, noTranslucents);
+		translucentDepthDirty = false;
 	}
 
 	public void copyPreHandDepth() {
-		if (handDepthDirty && !RenderSystem.isGLES()) {
-			handDepthDirty = false;
+		copyDepth(handDepthDirty, depthSourceFb, getDepthTexture(), noHandDestFb, noHand);
+		handDepthDirty = false;
+	}
+
+	private void copyDepth(boolean dirty, GlFramebuffer sourceFb, int sourceTexture, GlFramebuffer destFb, DepthTexture dest) {
+		if (dirty && !RenderSystem.isGLES()) {
 			final Profiler profiler = Minecraft.getMinecraft().mcProfiler;
 			profiler.startSection("iris_depth_realloc");
-			GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, noHand.getTextureId());
-			depthSourceFb.bindAsReadBuffer();
+			GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, dest.getTextureId());
+			sourceFb.bindAsReadBuffer();
 			RenderSystem.copyTexImage2D(GL11.GL_TEXTURE_2D, 0, copyDepthFormat().getGlInternalFormat(), 0, 0, cachedWidth, cachedHeight, 0);
 			profiler.endSection();
 		} else {
-			copyStrategy.copy(depthSourceFb, getDepthTexture(), noHandDestFb, noHand.getTextureId(), getCurrentWidth(), getCurrentHeight());
+			copyStrategy.copy(sourceFb, sourceTexture, destFb, dest.getTextureId(), getCurrentWidth(), getCurrentHeight());
 		}
 	}
 

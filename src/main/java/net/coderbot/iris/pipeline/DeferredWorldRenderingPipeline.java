@@ -38,6 +38,7 @@ import com.gtnewhorizons.angelica.proxy.ClientProxy;
 import com.gtnewhorizons.angelica.rendering.RenderingState;
 import com.gtnewhorizons.angelica.rendering.celeritas.TerrainVertexFormats;
 import com.gtnewhorizons.angelica.rendering.tesr.BatchEligibility;
+import com.gtnewhorizons.angelica.rendering.tesr.EntityShadowReplay;
 import com.gtnewhorizons.angelica.rendering.tesr.TesrInstancingPipeline;
 import it.unimi.dsi.fastutil.ints.Int2ObjectArrayMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
@@ -278,6 +279,9 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 	private PackDirectives packDirectives;
 	private final Set<FeatureFlags> activeFeatures;
 	private final ProgramFallbackResolver resolver;
+	private final EffectsOverPack effectsOverPack = new EffectsOverPack();
+	private boolean hadEffectsOverPack;
+	private boolean hasDepthBeforeTranslucents;
 
 	private int packSamplerUsage;
 	private final Profiler profiler = Minecraft.getMinecraft().mcProfiler;
@@ -614,7 +618,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 							// still need the custom framebuffer, viewport, and blend mode behavior
 							GlFramebuffer shadowFb = shadowTargetsSupplier.get().createShadowFramebuffer(shadowRenderTargets.snapshot(), new int[] {0});
 							return new Pass(null, shadowFb, shadowFb, null,
-								BlendModeOverride.OFF, Collections.emptyList(), true);
+								BlendModeOverride.OFF, Collections.emptyList(), true, false);
 						}
 					}
 
@@ -1170,11 +1174,15 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 			return;
 		}
 		final Program program = pass.select(Instancing.NONE, GLSMRasterizer.clipEmulationActive());
-		final GlFramebuffer expected = isBeforeTranslucent ? pass.framebufferBeforeTranslucents : pass.framebufferAfterTranslucents;
-		if (GLSMPrograms.getActiveProgram() == (program != null ? program.getProgramId() : 0) && GLSMFramebuffer.getDrawFramebuffer() == expected.getId()) {
+		if (GLSMPrograms.getActiveProgram() == (program != null ? program.getProgramId() : 0) && GLSMFramebuffer.getDrawFramebuffer() == pass.framebuffer().getId()) {
 			return;
 		}
 		pass.use();
+	}
+
+	public boolean boundPassWritesOtherBufferFirst() {
+		final Pass pass = current;
+		return pass != null && pass.otherBufferFirst && GLSMFramebuffer.getDrawFramebuffer() == pass.framebuffer().getId();
 	}
 
 	private Pass createDefaultPass() {
@@ -1183,7 +1191,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
 
 		return new Pass(null, framebufferBeforeTranslucents, framebufferAfterTranslucents, null,
-			null, Collections.emptyList(), false);
+			null, Collections.emptyList(), false, false);
 	}
 
 	// [(textured=false,lightmap=false), (textured=true,lightmap=false), (textured=true,lightmap=true)]
@@ -1424,7 +1432,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 		});
 
         return new Pass(program, framebufferBeforeTranslucents, framebufferAfterTranslucents, alphaTestOverride,
-            programDirectives.getBlendModeOverride().orElse(id.getBlendModeOverride()), bufferOverrides, shadow);
+            programDirectives.getBlendModeOverride().orElse(id.getBlendModeOverride()), bufferOverrides, shadow, !shadow && Ints.indexOf(programDirectives.getDrawBuffers(), 0) != 0);
 	}
 
 	public void addGbufferOrShadowSamplers(SamplerHolder samplers, ImageHolder images, Supplier<ImmutableSet<Integer>> flipped,
@@ -1550,6 +1558,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 		@Nullable
 		private final List<BufferBlendOverride> bufferBlendOverrides;
 		private final boolean shadowViewport;
+		private final boolean otherBufferFirst;
 
 		private ProgramSource variantSource;
 		private ProgramId variantId;
@@ -1565,7 +1574,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 		private final boolean[] wideLineProgramAttempted = new boolean[2];
 
 		private Pass(@Nullable Program program, GlFramebuffer framebufferBeforeTranslucents, GlFramebuffer framebufferAfterTranslucents,
-					 @Nullable AlphaTestOverride alphaTestOverride, @Nullable BlendModeOverride blendModeOverride, @Nullable List<BufferBlendOverride> bufferBlendOverrides, boolean shadowViewport) {
+					 @Nullable AlphaTestOverride alphaTestOverride, @Nullable BlendModeOverride blendModeOverride, @Nullable List<BufferBlendOverride> bufferBlendOverrides, boolean shadowViewport, boolean otherBufferFirst) {
 			this.program = program;
 			this.variants[Instancing.NONE.ordinal()][0] = program;
 			this.variantAttempted[Instancing.NONE.ordinal()][0] = true;
@@ -1575,6 +1584,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 			this.blendModeOverride = blendModeOverride;
 			this.bufferBlendOverrides = bufferBlendOverrides;
 			this.shadowViewport = shadowViewport;
+			this.otherBufferFirst = otherBufferFirst;
 		}
 
 		public void use() {
@@ -1611,14 +1621,14 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 			}
 		}
 
+		private GlFramebuffer framebuffer() {
+			return isBeforeTranslucent ? framebufferBeforeTranslucents : framebufferAfterTranslucents;
+		}
+
 		private void applyState() {
 			DepthColorStorage.unlockDepthColor();
 
-			if (isBeforeTranslucent) {
-				framebufferBeforeTranslucents.bind();
-			} else {
-				framebufferAfterTranslucents.bind();
-			}
+			framebuffer().bind();
 
 			if (shadowViewport) {
 				GLSMRasterizer.glViewport(0, 0, shadowMapResolution, shadowMapResolution);
@@ -2421,7 +2431,8 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
 		// We need to copy the current depth texture so that depthtex1 can contain the depth values for
 		// all non-translucent content, as required.
-		if (usesSampler(IrisSamplers.USAGE_DEPTHTEX1)) {
+		hasDepthBeforeTranslucents = usesSampler(IrisSamplers.USAGE_DEPTHTEX1) || hadEffectsOverPack || !effectsOverPack.isEmpty();
+		if (hasDepthBeforeTranslucents) {
 			profiler.startSection("iris_translucent_depth_copy");
 			renderTargets.copyPreTranslucentDepth();
 			profiler.endSection();
@@ -2528,6 +2539,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
 	@Override
 	public void beginLevelRendering() {
+		effectsOverPack.clear();
 		final Framebuffer mainFb = Minecraft.getMinecraft().getFramebuffer();
 		if (mainFb == null || mainFb.framebufferWidth < 16 || mainFb.framebufferHeight < 16) {
 			return;
@@ -2538,6 +2550,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 		isRenderingFullScreenPass = false;
 		isRenderingWorld = true;
 		isBeforeTranslucent = true;
+		hasDepthBeforeTranslucents = false;
 		isMainBound = true;
 		isPostChain = false;
 		phase = WorldRenderingPhase.NONE;
@@ -2657,6 +2670,26 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 			GLDebug.popGroup();
 			worldGroupActive = false;
 		}
+
+		hadEffectsOverPack = !effectsOverPack.isEmpty();
+		if (hadEffectsOverPack) {
+			profiler.startSection("iris_effects_over_pack");
+			final Framebuffer main = Minecraft.getMinecraft().getFramebuffer();
+			final int target = hasDepthBeforeTranslucents ? renderTargets.prepareEffectFramebuffer(main.framebufferTexture).getId() : main.framebufferObject;
+			effectsOverPack.draw(target, main.framebufferObject);
+			profiler.endSection();
+		}
+	}
+
+	public boolean takeEffectOverPack(Runnable effect) {
+		if (DisplayListManager.isRecording()) return false;
+		if (isRenderingShadow) {
+			EntityShadowReplay.rejectShadowOnly();
+			return true;
+		}
+		if (!shouldOverrideShaders()) return false;
+		effectsOverPack.add(effect);
+		return true;
 	}
 
 	@Override

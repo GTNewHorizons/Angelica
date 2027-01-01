@@ -867,10 +867,6 @@ public final class FrameManager {
         f.renderPass = 0;
         f.currentColorTarget = 0;
         f.currentDepthTarget = 0;
-
-        if (f.frameActive) {
-            f.clearedThisFrame = false;
-        }
     }
 
     public void releaseThreadState() {

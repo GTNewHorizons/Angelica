@@ -64,12 +64,14 @@ public class DeferredSectionMesh {
         public final IntArrayList blockStart = new IntArrayList();
         public final IntArrayList blockVertexCount = new IntArrayList();
         public final IntArrayList teBlockIds = new IntArrayList();
+        public final IntArrayList lightValues = new IntArrayList();
 
-        public void add(int blockIdx, int[] rawBuffer, int vertexCount, int[] states, int[] shaderIds, int teBlockId) {
+        public void add(int blockIdx, int[] rawBuffer, int vertexCount, int[] states, int[] shaderIds, int teBlockId, int lightValue) {
             blockIndex.add(blockIdx);
             blockStart.add(vertexStates.size());
             blockVertexCount.add(vertexCount);
             teBlockIds.add(teBlockId);
+            lightValues.add(lightValue);
             raw.addElements(raw.size(), rawBuffer, 0, vertexCount * AngelicaChunkBuildContext.INTS_PER_VERTEX);
             vertexStates.addElements(vertexStates.size(), states, 0, vertexCount);
             shaderBlockIds.addElements(shaderBlockIds.size(), shaderIds, 0, vertexCount);
@@ -91,6 +93,7 @@ public class DeferredSectionMesh {
             reset(blockStart, VERTEX_TRIM);
             reset(blockVertexCount, VERTEX_TRIM);
             reset(teBlockIds, VERTEX_TRIM);
+            reset(lightValues, VERTEX_TRIM);
         }
 
         private static void reset(IntArrayList list, int cap) {

@@ -892,10 +892,6 @@ public class BatchingFontRenderer {
     }
 
     private boolean shouldDrawThroughPipeline() {
-        if (FontConfig.fontAAMode != 0) {
-            return false;
-        }
-
         if (!GLStateManager.isMainThread()) {
             return false;
         }
@@ -907,7 +903,8 @@ public class BatchingFontRenderer {
 
         return !Tessellator.instance.isDrawing
             && pipelines.getPipelineNullable() instanceof DeferredWorldRenderingPipeline drp
-            && drp.shouldOverrideShaders();
+            && drp.shouldOverrideShaders()
+            && (FontConfig.fontAAMode == 0 || drp.boundPassWritesOtherBufferFirst());
     }
 
     private void flushBatchInner() {
@@ -1238,22 +1235,31 @@ public class BatchingFontRenderer {
         if (source == 0L) return;
 
         for (int q = 0; q < quadCount; q++) {
-            final long base = source + (long) (firstVertex + q * 4) * VERTEX_SIZE;
-            emitVertex(tessellator, base);
-            emitVertex(tessellator, base + VERTEX_SIZE);
-            emitVertex(tessellator, base + 3L * VERTEX_SIZE);
-            emitVertex(tessellator, base + 2L * VERTEX_SIZE);
+            emitQuad(tessellator, source + (long) (firstVertex + q * 4) * VERTEX_SIZE);
         }
     }
 
-    private void emitVertex(Tessellator tessellator, long ptr) {
-        tessellator.setColorRGBA(
-            memGetByte(ptr + 16) & 0xFF,
-            memGetByte(ptr + 17) & 0xFF,
-            memGetByte(ptr + 18) & 0xFF,
-            memGetByte(ptr + 19) & 0xFF);
-        tessellator.addVertexWithUV(memGetFloat(ptr), memGetFloat(ptr + 4), 0.0D,
-            memGetFloat(ptr + 8), memGetFloat(ptr + 12));
+    private static void emitQuad(Tessellator tessellator, long quad) {
+        tessellator.setColorRGBA(memGetByte(quad + 16) & 0xFF, memGetByte(quad + 17) & 0xFF, memGetByte(quad + 18) & 0xFF, memGetByte(quad + 19) & 0xFF);
+        final float marginU = margin(memGetFloat(quad + 24) - memGetFloat(quad + 20), memGetFloat(quad + 2L * VERTEX_SIZE + 8) - memGetFloat(quad + 8));
+        final float marginV = margin(memGetFloat(quad + 32) - memGetFloat(quad + 28), memGetFloat(quad + VERTEX_SIZE + 12) - memGetFloat(quad + 12));
+        emitCorner(tessellator, quad, marginU, marginV);
+        emitCorner(tessellator, quad, marginU, 1 - marginV);
+        emitCorner(tessellator, quad, 1 - marginU, 1 - marginV);
+        emitCorner(tessellator, quad, 1 - marginU, marginV);
+    }
+
+    private static float margin(float glyph, float quad) {
+        return quad == 0 ? 0 : (1 - Math.abs(glyph / quad)) / 2;
+    }
+
+    private static void emitCorner(Tessellator tessellator, long quad, float s, float t) {
+        tessellator.addVertexWithUV(interpolate(quad, s, t), interpolate(quad + 4, s, t), 0.0D, interpolate(quad + 8, s, t), interpolate(quad + 12, s, t));
+    }
+
+    private static float interpolate(long attribute, float s, float t) {
+        final float origin = memGetFloat(attribute);
+        return origin + s * (memGetFloat(attribute + 2L * VERTEX_SIZE) - origin) + t * (memGetFloat(attribute + VERTEX_SIZE) - origin);
     }
 
     private void truncateBatchToWatermark() {

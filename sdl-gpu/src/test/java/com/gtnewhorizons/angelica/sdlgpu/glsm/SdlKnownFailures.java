@@ -45,9 +45,6 @@ final class SdlKnownFailures {
             "FramebufferSuite.anOutputGoesToTheAttachmentOfItsDrawBuffer");
         failures.bug("a texture that was just uploaded is empty when it is drawn into or partly cleared",
             "FramebufferSuite.aTextureDefinedAnewIsTheOneThatIsCleared");
-        failures.bug("after a read inside of a frame the next draw clears the window",
-            "ClearSuite.aDisabledMaskKeepsItsBuffer[framebuffer 0: true]",
-            "LogicOpSuite.aTargetOfAnyKindIsRead[WINDOW]");
         failures.bug("after glViewport the clip stays at the first viewport of the pass",
             "StateSuite.aViewportChangedBetweenDrawsHolds");
         failures.bug("framebuffer 0 has no draw buffer state, and its color is written with GL_NONE",
