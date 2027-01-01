@@ -22,7 +22,7 @@ public final class RenderOptions {
         return AngelicaConfig.dynamicItemRenderDistance;
     }
 
-    /** Not saved to the options file. */
+    /** Changes the live option. Restore the returned value before options are saved. */
     public static boolean setEntityCulling(boolean enabled) {
         final var options = ClientProxy.options().performance;
         final boolean previous = options.useEntityCulling;
