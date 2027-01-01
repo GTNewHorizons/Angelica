@@ -907,6 +907,23 @@ public abstract class ProgramSuite extends GlSuite {
     }
 
     @Test
+    void aBlockAndAUniformChangeOneAtATime() {
+        final int program = programs.link(COVER_VS, shows("layout(std140) uniform Tint { vec4 tint; };\nuniform float scale;", "tint * scale"));
+        GLSMPrograms.glUniformBlockBinding(program, GLSMPrograms.glGetUniformBlockIndex(program, "Tint"), 2);
+        final int[] tints = {uniformBuffer(Tex.texels(4, 1, (x, y) -> Float.floatToRawIntBits(x + 1))), uniformBuffer(Tex.texels(4, 1, (x, y) -> Float.floatToRawIntBits(x + 5)))};
+        tex.fbo(GL30.GL_FRAMEBUFFER, Tex.C0, tex.target(GL30.GL_RGBA32F, 3, 1));
+        GLSMRasterizer.glViewport(0, 0, 3, 1);
+        GLSMPrograms.glUseProgram(program);
+        for (int i = 0; i < 3; i++) {
+            if (i != 1) GLSMBuffers.glBindBufferBase(GL31.GL_UNIFORM_BUFFER, 2, tints[i / 2]);
+            if (i != 2) GLSMPrograms.glUniform1f(location(program, "scale"), i + 1);
+            Tex.scissor(i, 0, 1, 1);
+            draw.cover(program);
+        }
+        assertArrayEquals(new float[] {1, 2, 3, 4, 2, 4, 6, 8, 10, 12, 14, 16}, Tex.readFloats(0, 0, 3, 1));
+    }
+
+    @Test
     void aRelinkWithALargerBlockReadsAllOfIt() {
         final int program = programs.link(COVER_VS, shows("layout(std140) uniform Tint { vec4 tint; };", "tint"));
         GLSMBuffers.glBindBufferBase(GL31.GL_UNIFORM_BUFFER, 2, uniformBuffer(Tex.texels(8, 1, (x, y) -> Float.floatToRawIntBits(x + 1))));

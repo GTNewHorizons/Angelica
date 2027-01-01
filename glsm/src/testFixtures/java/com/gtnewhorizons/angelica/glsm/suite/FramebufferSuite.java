@@ -708,6 +708,19 @@ public abstract class FramebufferSuite extends GlSuite {
     }
 
     @Test
+    void drawsFollowTheDrawBuffer() {
+        final int[] colors = {tex.black(RGBA8, TEXTURE_SIZE, TEXTURE_SIZE), tex.black(RGBA8, TEXTURE_SIZE, TEXTURE_SIZE)};
+        tex.fbo(FBO);
+        Tex.attachAll(colors);
+        GLSMRasterizer.glViewport(0, 0, TEXTURE_SIZE, TEXTURE_SIZE);
+        for (int i = 1; i >= 0; i--) {
+            GLSMFramebuffer.glDrawBuffer(C0 + i);
+            draw.cover(programs.link(Draw.COVER_VS, "out vec4 color;\nvoid main() { color = vec4(" + i + ".0, 0.0, " + (1 - i) + ".0, 1.0); }\n"));
+        }
+        for (int i = 0; i < 2; i++) Tex.assertAll(i == 0 ? BLUE : RED, Tex.rgbaOf(colors[i], 0, TEXTURE_SIZE, TEXTURE_SIZE), "attachment " + i);
+    }
+
+    @Test
     void depthAndStencilOfALayerAreWritten() {
         final int texture = image(ARRAY, D24S8, 4, 4, 2);
         final int[] fbos = {tex.fbo(FBO), tex.fbo(FBO)};

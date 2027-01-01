@@ -712,6 +712,8 @@ public final class PipelineApplier {
         boolean pushed = false;
         for (ShaderType type : ShaderManager.GRAPHICS_STAGES) {
             final int i = type.ordinal();
+            final int size = prog.stages[i].uboSize;
+            if (size <= 0) continue;
             final boolean current = cb == st.lastPushedCb[i] && program == st.lastPushedProgram[i];
             st.lastPushedCb[i] = cb;
             st.lastPushedProgram[i] = program;
@@ -720,8 +722,6 @@ public final class PipelineApplier {
                 externalNeeded |= pushExternalUboBlock(cb, st, prog.externalUboBinding, type, bindings, current);
                 if (bindings.externalUboSlot() == ShaderManager.DEFAULT_UBO_BINDING) continue;
             }
-            final int size = prog.stages[i].uboSize;
-            if (size <= 0) continue;
             final UniformStaging us = st.uniformStaging(prog);
             if (current && !us.uniformDirty[i]) continue;
             final ByteBuffer buf = us.uniformBuf[i];
