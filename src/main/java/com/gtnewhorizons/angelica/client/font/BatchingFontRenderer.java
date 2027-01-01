@@ -4,6 +4,7 @@ import com.google.common.collect.ImmutableSet;
 import com.gtnewhorizon.gtnhlib.bytebuf.Pointer;
 import com.gtnewhorizon.gtnhlib.client.renderer.vao.IndexBuffer;
 import com.gtnewhorizon.gtnhlib.util.font.FontRendering;
+import com.gtnewhorizons.angelica.api.font.GlyphEffect;
 import com.gtnewhorizons.angelica.config.AngelicaConfig;
 import com.gtnewhorizons.angelica.config.FontConfig;
 import com.gtnewhorizons.angelica.glsm.GLContextState;
@@ -471,6 +472,35 @@ public class BatchingFontRenderer {
         pushQuadIdx();
     }
 
+    // The ordinary UVs and positions also let Iris replay these quads as textured geometry.
+    // On the effect path the four AA bounds instead carry the signed atlas and screen extents.
+    private void pushGlyph(GlyphSpan span, boolean shadow, boolean punctuation, float x, float y, float w, float h,
+                           float italic, int color, float u, float v, float du, float dv, boolean flip) {
+        if (span != null && span.shift() != 0) {
+            final float shift = span.shift();
+            final float cut = Math.abs(shift);
+            y += Math.max(0, shift) * h;
+            v += Math.max(0, flip ? shift : -shift) * dv;
+            h *= 1 - cut;
+            dv *= 1 - cut;
+        }
+        if (span == null || span.run().shaders().isEmpty()) {
+            pushTexRect(x, y, w, h, italic, color, u, v, du, dv, flip);
+            return;
+        }
+        if (flip) {
+            v += dv;
+            dv = -dv;
+        }
+        final float width = shadow ? -w : w;
+        final float height = punctuation ? -h : h;
+        pushVtx(x + italic, y, color, u, v, du, dv, width, height);
+        pushVtx(x - italic, y + h, color, u, v + dv, du, dv, width, height);
+        pushVtx(x + italic + w, y, color, u + du, v, du, dv, width, height);
+        pushVtx(x - italic + w, y + h, color, u + du, v + dv, du, dv, width, height);
+        pushQuadIdx();
+    }
+
     private void pushQuadIdx() {
         idxWriterIndex += 6;
     }
@@ -488,13 +518,18 @@ public class BatchingFontRenderer {
     }
 
     private void pushDrawCmd(int startIdx, int idxCount, int texture, boolean isUnicode, int layer, TextMesh mesh, int buffer, int baseVertex) {
+        pushDrawCmd(startIdx, idxCount, texture, isUnicode, layer, mesh, buffer, baseVertex, null);
+    }
+
+    private void pushDrawCmd(int startIdx, int idxCount, int texture, boolean isUnicode, int layer, TextMesh mesh, int buffer,
+                             int baseVertex, GlyphSpan span) {
         arenaOwner = this;
         // Never coalesce across the sealed watermark or the capture start: both are command boundaries.
         final int size = batchCommands.size();
         if (size > batchSealedEnd && (capturing == null || size > captureCmdStart)) {
             final FontDrawCmd lastCmd = batchCommands.get(size - 1);
             final int prevEndVtx = lastCmd.startVtx + lastCmd.idxCount;
-            if (prevEndVtx == startIdx && lastCmd.texture == texture && lastCmd.layer == layer && lastCmd.mesh == mesh && lastCmd.buffer == buffer && lastCmd.baseVertex == baseVertex) {
+            if (prevEndVtx == startIdx && lastCmd.texture == texture && lastCmd.layer == layer && lastCmd.mesh == mesh && lastCmd.buffer == buffer && lastCmd.baseVertex == baseVertex && lastCmd.span == span) {
                 // Coalesce into one
                 lastCmd.idxCount += idxCount;
                 return;
@@ -507,6 +542,7 @@ public class BatchingFontRenderer {
         }
         final FontDrawCmd cmd = batchCommandPool.pop();
         cmd.reset(startIdx, idxCount, texture, isUnicode, layer, mesh, buffer, baseVertex);
+        cmd.span = span;
         cmd.seq = pushSequence++;
         batchCommands.add(cmd);
     }
@@ -527,6 +563,7 @@ public class BatchingFontRenderer {
         public int layer;
         public long seq;
         public TextMesh mesh;
+        private GlyphSpan span;
         public int buffer;
         public int baseVertex;
 
@@ -734,7 +771,7 @@ public class BatchingFontRenderer {
 
         DEFERRED_DRAW_DEFAULTS.apply();
         try {
-            if (deferredSegments.getFirst().owner.shouldDrawThroughPipeline()) {
+            if (deferredSegments.getFirst().owner.shouldDrawThroughPipeline() && !hasDeferredShaders()) {
                 flushDeferredThroughPipeline();
                 return;
             }
@@ -753,6 +790,23 @@ public class BatchingFontRenderer {
         } finally {
             DEFERRED_DRAW_DEFAULTS.restore();
         }
+    }
+
+    // Tessellator replay only carries positions, colors and UVs. Use the same direct draw as
+    // font AA when any command needs the extra attributes for a glyph program.
+    private static boolean hasDeferredShaders() {
+        for (int i = 0; i < deferredSegments.size(); i++) {
+            final TextSegment segment = deferredSegments.get(i);
+            if (segment.owner.hasShaders(segment.cmdStart, segment.cmdEnd)) return true;
+        }
+        return false;
+    }
+
+    private boolean hasShaders(int from, int to) {
+        for (int i = from; i < to; i++) {
+            if (batchCommands.get(i).span != null) return true;
+        }
+        return false;
     }
 
     private static void flushDeferredThroughPipeline() {
@@ -852,10 +906,15 @@ public class BatchingFontRenderer {
         arenaEpoch++;
     }
 
+    private void recycleCommand(FontDrawCmd cmd) {
+        cmd.span = null;
+        batchCommandPool.add(cmd);
+    }
+
     private void clearDeferredCommands() {
         if (deferredCmdWatermark == 0) return;
         for (int i = 0; i < deferredCmdWatermark; i++) {
-            batchCommandPool.add(batchCommands.get(i));
+            recycleCommand(batchCommands.get(i));
         }
         batchCommands.removeElements(0, deferredCmdWatermark);
         for (int i = 0, n = batchSegments.size(); i < n; i++) {
@@ -876,7 +935,7 @@ public class BatchingFontRenderer {
     private void flushBatch() {
         final boolean locked = GLStateManager.acquireDrawLock();
         try {
-            if (shouldDrawThroughPipeline()) {
+            if (shouldDrawThroughPipeline() && !hasShaders(deferredCmdWatermark, batchCommands.size())) {
                 flushBatchThroughPipeline();
             } else {
                 GLStateManager.beginForeignDraw();
@@ -1095,6 +1154,7 @@ public class BatchingFontRenderer {
             }
             if (cmd.mesh == null) {
                 bindVertexSource(pendingBuffer, pendingBase);
+                if (cmd.span != null && owner.drawEffect(cmd)) continue;
                 GLSMDraws.glDrawElements(GL11.GL_TRIANGLES, cmd.idxCount, GL11.GL_UNSIGNED_SHORT, (long) cmd.startVtx * 2L);
                 continue;
             }
@@ -1122,6 +1182,42 @@ public class BatchingFontRenderer {
                     multiDrawIndicesAddress, runLength, multiDrawBaseVerticesAddress);
             }
             i = end - 1;
+        }
+    }
+
+    private boolean drawEffect(FontDrawCmd cmd) {
+        final GlyphSpan span = cmd.span;
+        final int texture2 = GLSMTextures.getTextures().getTextureUnitBindings(2).getBinding();
+        final int texture3 = GLSMTextures.getTextures().getTextureUnitBindings(3).getBinding();
+        int layers = 0;
+        try {
+            for (var shader : span.run().shaders()) {
+                if (shader.bind(span, FLUSH_MVP, flushLastLightmapU, flushLastLightmapV, flushLastLightmapActive, 1f / (layers + 1))) {
+                    GLSMDraws.glDrawElements(GL11.GL_TRIANGLES, cmd.idxCount, GL11.GL_UNSIGNED_SHORT, (long) cmd.startVtx * 2L);
+                    layers++;
+                }
+            }
+        } finally {
+            restoreEffectTexture(2, texture2);
+            restoreEffectTexture(3, texture3);
+            GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
+            GLSMPrograms.glUseProgram(fontShaderId);
+            GLSMBlend.tryBlendFuncSeparate(blendSrcRGB, blendDstRGB, GL11.GL_ONE, GL11.GL_ZERO);
+        }
+        if (layers == 0 && fontAAModeLast != 0) {
+            // The effect vertices have no AA bounds. Still draw the original glyph if linking failed.
+            GLSMPrograms.glUniform1i(AAMode, 0);
+            GLSMDraws.glDrawElements(GL11.GL_TRIANGLES, cmd.idxCount, GL11.GL_UNSIGNED_SHORT, (long) cmd.startVtx * 2L);
+            GLSMPrograms.glUniform1i(AAMode, fontAAModeLast);
+            return true;
+        }
+        return layers != 0;
+    }
+
+    private static void restoreEffectTexture(int unit, int texture) {
+        if (GLSMTextures.getTextures().getTextureUnitBindings(unit).getBinding() != texture) {
+            GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0 + unit);
+            GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, texture);
         }
     }
 
@@ -1265,7 +1361,7 @@ public class BatchingFontRenderer {
     private void truncateBatchToWatermark() {
         recycleBatchSegments();
         for (int i = batchCommands.size() - 1; i >= deferredCmdWatermark; i--) {
-            batchCommandPool.add(batchCommands.get(i));
+            recycleCommand(batchCommands.get(i));
         }
         batchCommands.size(deferredCmdWatermark);
         batchSealedEnd = deferredCmdWatermark;
@@ -1395,6 +1491,24 @@ public class BatchingFontRenderer {
         if (string == null || string.length() == 0) {
             return anchorX + (enableShadow ? 1.0f : 0.0f);
         }
+        final int start = MathHelper.clamp_int(stringOffset, 0, string.length());
+        final int end = start + MathHelper.clamp_int(stringLength, 0, string.length() - start);
+        final String marked = GlyphLayout.marked(string, start, end);
+        if (marked != null) {
+            return drawFormatted(marked, anchorX, anchorY, inputColor, enableShadow, unicodeFlag);
+        }
+        return drawGlyphs(anchorX, anchorY, inputColor, enableShadow, unicodeFlag, string, start, end - start, null);
+    }
+
+    public float drawFormatted(String text, float x, float y, int color, boolean shadow, boolean unicode) {
+        EntityShadowReplay.rejectForeignDraw();
+        markAnimated();
+        if ((color & 0xfc000000) == 0) color |= 0xff000000;
+        return GlyphAnimation.draw(this, text, x, y, color, shadow, unicode);
+    }
+
+    protected float drawGlyphs(float anchorX, float anchorY, int inputColor, boolean enableShadow, boolean unicodeFlag,
+                               CharSequence string, int stringOffset, int stringLength, GlyphSpan span) {
         EntityShadowReplay.rejectForeignDraw();
         final int color = buttonSectionActive
             ? DarkModeUtils.recolorButtonText(inputColor, buttonEnabledColor, buttonHoveredColor, buttonDisabledColor)
@@ -1412,9 +1526,6 @@ public class BatchingFontRenderer {
         }
         float curX = anchorX;
         try {
-            final int totalStringLength = string.length();
-            stringOffset = MathHelper.clamp_int(stringOffset, 0, totalStringLength);
-            stringLength = MathHelper.clamp_int(stringLength, 0, totalStringLength - stringOffset);
             if (stringLength <= 0) {
                 return 0;
             }
@@ -1442,7 +1553,10 @@ public class BatchingFontRenderer {
             int gradientCharIndex = 0, gradientTotalChars = 0;
             float gradientStep = 0f;
             int rainbowCharIndex = 0;
-            int visibleCharIndex = 0;
+            int visibleCharIndex = span == null ? 0 : span.firstGlyph();
+            final GlyphEffect.Glyph glyph = span != null && !span.run().callbacks().isEmpty()
+                ? new GlyphEffect.Glyph(span.style(), span.seconds()) : null;
+            final boolean shaded = span != null && !span.run().shaders().isEmpty();
 
             float glyphScaleY = getGlyphScaleY();
             float glyphScaleX = getGlyphScaleX();
@@ -1659,9 +1773,36 @@ public class BatchingFontRenderer {
                 }
 
                 float renderX = curX;
+                float renderGlyphW = glyphW;
                 int glyphColor = curColor;
                 int glyphShadowColor = curShadowColor;
                 int glyphBackground = 0;
+                if (span != null && span.style() != null) {
+                    final var shake = span.style().shake();
+                    if (shake.pixels() > 0) {
+                        renderX += TextShake.offset(shake, visibleCharIndex - 1, 0, span.seconds());
+                        renderY += TextShake.offset(shake, visibleCharIndex - 1, 1, span.seconds());
+                    }
+                    if (span.scale() != 1) {
+                        renderX += (1 - span.scale()) * (renderGlyphW - 1) * 0.5f;
+                        renderY += (1 - span.scale()) * heightSouth * 0.5f;
+                        renderGlyphW = 1 + (renderGlyphW - 1) * span.scale();
+                        heightSouth *= span.scale();
+                    }
+                    if (glyph != null) {
+                        glyph.reset(glyphColor, glyphShadowColor);
+                        final var callbacks = span.run().callbacks();
+                        for (int i = 0; i < callbacks.size(); i++) {
+                            callbacks.get(i).apply(chr, visibleCharIndex, glyph);
+                        }
+                        glyphColor = glyph.color;
+                        glyphShadowColor = glyph.shadowColor;
+                        renderX += glyph.offsetX;
+                        renderY += glyph.offsetY;
+                        glyphBackground = glyph.background;
+                        ensureCapacity(glyphReserve);
+                    }
+                }
                 if (curCustomEffects != 0L) {
                     long fx = curCustomEffects;
                     while (fx != 0L) {
@@ -1682,13 +1823,14 @@ public class BatchingFontRenderer {
                 // Untextured, with its own draw command, like the underline below.
                 if (glyphBackground != 0) {
                     final int bgIdx = idxWriterIndex;
-                    pushUntexRect(renderX, renderY, glyphW, heightSouth, glyphBackground);
+                    pushUntexRect(renderX, renderY, renderGlyphW, heightSouth, glyphBackground);
                     pushDrawCmd(bgIdx, 6, 0, false, LAYER_BACKGROUND);
                 }
 
                 // After the background, so this command covers only what is counted below.
                 final int idxId = idxWriterIndex;
 
+                final boolean punctuation = shaded && !Character.isLetterOrDigit(chr);
                 final boolean drawShadow = enableShadow || curShadow || (darkModeRecolorEnabled && DarkModeUtils.shadowsGlobal());
                 if (drawShadow) {
                     final int effectiveShadowColor = curShadowCustomColor
@@ -1696,20 +1838,20 @@ public class BatchingFontRenderer {
                         : glyphShadowColor;
                     for (int n = 1; n <= shadowCopies; n++) {
                         final float shadowOffsetPart = shadowOffset * ((float) n / shadowCopies);
-                        pushTexRect(renderX + shadowOffsetPart, renderY + shadowOffsetPart, glyphW - 1.0f, heightSouth, itOff, effectiveShadowColor, uStart, vStart, uSz, vSz, curDinnerbone);
+                        pushGlyph(span, true, punctuation, renderX + shadowOffsetPart, renderY + shadowOffsetPart, renderGlyphW - 1.0f, heightSouth, itOff, effectiveShadowColor, uStart, vStart, uSz, vSz, curDinnerbone);
 
                         if (curBold) {
-                            pushTexRect(renderX + 2.0f * shadowOffsetPart, renderY + shadowOffsetPart, glyphW - 1.0f, heightSouth, itOff, effectiveShadowColor, uStart, vStart, uSz, vSz, curDinnerbone);
+                            pushGlyph(span, true, punctuation, renderX + 2.0f * shadowOffsetPart, renderY + shadowOffsetPart, renderGlyphW - 1.0f, heightSouth, itOff, effectiveShadowColor, uStart, vStart, uSz, vSz, curDinnerbone);
                         }
                     }
                 }
 
-                pushTexRect(renderX, renderY, glyphW - 1.0f, heightSouth, itOff, glyphColor, uStart, vStart, uSz, vSz, curDinnerbone);
+                pushGlyph(span, false, punctuation, renderX, renderY, renderGlyphW - 1.0f, heightSouth, itOff, glyphColor, uStart, vStart, uSz, vSz, curDinnerbone);
 
                 if (curBold) {
                     for (int n = 1; n <= boldCopies; n++) {
                         final float shadowOffsetPart = shadowOffset * ((float) n / boldCopies);
-                        pushTexRect(renderX + shadowOffsetPart, renderY, glyphW - 1.0f, heightSouth, itOff, glyphColor, uStart, vStart, uSz, vSz, curDinnerbone);
+                        pushGlyph(span, false, punctuation, renderX + shadowOffsetPart, renderY, renderGlyphW - 1.0f, heightSouth, itOff, glyphColor, uStart, vStart, uSz, vSz, curDinnerbone);
                     }
                 }
 
@@ -1724,7 +1866,7 @@ public class BatchingFontRenderer {
                 if (drawShadow) { charCount += shadowCopies * (curBold ? 2 : 1); }
                 if (curBold) { charCount += boldCopies; }
                 final int vtxCount = 4 * charCount;
-                pushDrawCmd(idxId, vtxCount / 2 * 3, texture, chr > 255);
+                pushDrawCmd(idxId, vtxCount / 2 * 3, texture, chr > 255, LAYER_DEFAULT, null, 0, 0, shaded ? span : null);
 
                 curX = glyphPen(curX, glyphAdvance(fontProvider, chr, curBold, glyphScaleX));
                 underlineEndX = curX;
@@ -1732,7 +1874,7 @@ public class BatchingFontRenderer {
 
                 // Flushed per glyph while the colour moves, so the line under the text is the
                 // colour of the glyph above it rather than one flat run.
-                final boolean perGlyphColor = curRainbow || curGradient || curCustomEffects != 0L;
+                final boolean perGlyphColor = curRainbow || curGradient || curCustomEffects != 0L || span != null;
                 if (perGlyphColor && curUnderline && underlineStartX != underlineEndX) {
                     final int ulIdx = idxWriterIndex;
                     pushUntexRect(underlineStartX, underlineY, underlineEndX - underlineStartX, glyphScaleY, glyphColor);
@@ -1868,7 +2010,7 @@ public class BatchingFontRenderer {
             batchSegments.size(captureSegmentCount);
             batchSealedEnd = captureSealedEnd;
             for (int i = batchCommands.size() - 1; i >= captureCmdStart; i--) {
-                batchCommandPool.add(batchCommands.get(i));
+                recycleCommand(batchCommands.get(i));
             }
             batchCommands.size(captureCmdStart);
             vertexDataPos = captureVertexPos;
@@ -2025,6 +2167,8 @@ public class BatchingFontRenderer {
     }
 
     public float measure(CharSequence text, int start, int end, boolean unicodeFlag) {
+        final String marked = GlyphLayout.marked(text, start, end);
+        if (marked != null) return GlyphLayout.get(underlying, marked, unicodeFlag).width();
         primeMcProvider();
         final float glyphScaleX = getGlyphScaleX();
         float curX = 0.0f;

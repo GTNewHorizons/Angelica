@@ -149,6 +149,7 @@ public final class FontEffectRegistry {
 
     public static void reload() {
         GlyphLayout.clear();
+        TypewriterTimeline.INSTANCE.clear();
         for (Entry entry : entries) {
             if (entry.shader != null) entry.shader.close();
         }

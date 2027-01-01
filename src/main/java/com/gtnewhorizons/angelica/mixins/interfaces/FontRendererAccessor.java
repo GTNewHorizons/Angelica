@@ -10,4 +10,8 @@ public interface FontRendererAccessor {
     BatchingFontRenderer angelica$getBatcher();
 
     void angelica$bindTexture(ResourceLocation location);
+
+    default String angelica$visualOrder(String text) {
+        return text;
+    }
 }
