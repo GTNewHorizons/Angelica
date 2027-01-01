@@ -38,6 +38,7 @@ import com.gtnewhorizons.angelica.proxy.ClientProxy;
 import com.gtnewhorizons.angelica.rendering.RenderingState;
 import com.gtnewhorizons.angelica.rendering.celeritas.TerrainVertexFormats;
 import com.gtnewhorizons.angelica.rendering.tesr.BatchEligibility;
+import com.gtnewhorizons.angelica.rendering.tesr.EntityShadowReplay;
 import com.gtnewhorizons.angelica.rendering.tesr.TesrInstancingPipeline;
 import it.unimi.dsi.fastutil.ints.Int2ObjectArrayMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
@@ -278,6 +279,9 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 	private PackDirectives packDirectives;
 	private final Set<FeatureFlags> activeFeatures;
 	private final ProgramFallbackResolver resolver;
+	private final EffectsOverPack effectsOverPack = new EffectsOverPack();
+	private boolean hadEffectsOverPack;
+	private boolean hasDepthBeforeTranslucents;
 
 	private int packSamplerUsage;
 	private final Profiler profiler = Minecraft.getMinecraft().mcProfiler;
@@ -2427,7 +2431,8 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
 		// We need to copy the current depth texture so that depthtex1 can contain the depth values for
 		// all non-translucent content, as required.
-		if (usesSampler(IrisSamplers.USAGE_DEPTHTEX1)) {
+		hasDepthBeforeTranslucents = usesSampler(IrisSamplers.USAGE_DEPTHTEX1) || hadEffectsOverPack || !effectsOverPack.isEmpty();
+		if (hasDepthBeforeTranslucents) {
 			profiler.startSection("iris_translucent_depth_copy");
 			renderTargets.copyPreTranslucentDepth();
 			profiler.endSection();
@@ -2534,6 +2539,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
 	@Override
 	public void beginLevelRendering() {
+		effectsOverPack.clear();
 		final Framebuffer mainFb = Minecraft.getMinecraft().getFramebuffer();
 		if (mainFb == null || mainFb.framebufferWidth < 16 || mainFb.framebufferHeight < 16) {
 			return;
@@ -2544,6 +2550,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 		isRenderingFullScreenPass = false;
 		isRenderingWorld = true;
 		isBeforeTranslucent = true;
+		hasDepthBeforeTranslucents = false;
 		isMainBound = true;
 		isPostChain = false;
 		phase = WorldRenderingPhase.NONE;
@@ -2663,6 +2670,26 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 			GLDebug.popGroup();
 			worldGroupActive = false;
 		}
+
+		hadEffectsOverPack = !effectsOverPack.isEmpty();
+		if (hadEffectsOverPack) {
+			profiler.startSection("iris_effects_over_pack");
+			final Framebuffer main = Minecraft.getMinecraft().getFramebuffer();
+			final int target = hasDepthBeforeTranslucents ? renderTargets.prepareEffectFramebuffer(main.framebufferTexture).getId() : main.framebufferObject;
+			effectsOverPack.draw(target, main.framebufferObject);
+			profiler.endSection();
+		}
+	}
+
+	public boolean takeEffectOverPack(Runnable effect) {
+		if (DisplayListManager.isRecording()) return false;
+		if (isRenderingShadow) {
+			EntityShadowReplay.rejectShadowOnly();
+			return true;
+		}
+		if (!shouldOverrideShaders()) return false;
+		effectsOverPack.add(effect);
+		return true;
 	}
 
 	@Override

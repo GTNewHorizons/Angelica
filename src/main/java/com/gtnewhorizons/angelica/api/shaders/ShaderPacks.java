@@ -1,7 +1,10 @@
 package com.gtnewhorizons.angelica.api.shaders;
 
 import com.gtnewhorizons.angelica.config.AngelicaConfig;
+import com.gtnewhorizons.angelica.glsm.GLStateManager;
+import net.coderbot.iris.Iris;
 import net.coderbot.iris.block_rendering.BlockMaterialMapping;
+import net.coderbot.iris.pipeline.DeferredWorldRenderingPipeline;
 import net.coderbot.iris.uniforms.CapturedRenderingState;
 import net.coderbot.iris.uniforms.SystemTimeUniforms;
 import net.irisshaders.iris.api.v0.IrisApi;
@@ -28,6 +31,17 @@ public final class ShaderPacks {
     public static void endBlockEntity() {
         if (!AngelicaConfig.enableIris) return;
         CapturedRenderingState.INSTANCE.popCurrentBlockEntity();
+    }
+
+    /**
+     * Draws an effect that uses its own shader program. While a shader pack renders the world, the effect is drawn over the finished
+     * picture instead, with the matrices of this call, blending off and no textures bound. It is skipped in the shadow pass.
+     * An effect that binds another framebuffer has to bind the previous one again.
+     */
+    public static void drawOverPack(Runnable effect) {
+        if (AngelicaConfig.enableIris && GLStateManager.isMainThread()
+            && Iris.getPipelineManager().getPipelineNullable() instanceof DeferredWorldRenderingPipeline pipeline && pipeline.takeEffectOverPack(effect)) return;
+        effect.run();
     }
 
     /**
