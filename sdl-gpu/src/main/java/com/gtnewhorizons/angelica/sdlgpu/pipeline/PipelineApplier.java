@@ -219,7 +219,7 @@ public final class PipelineApplier {
             layoutHash = Hashing.fmix64(layoutHash, level);
             if (pendingClear || firstUse) {
                 final float[] c = pendingClear ? st.pendingColorValues.get(tex) : null;
-                layoutHash = foldClearColor(layoutHash, c != null ? c[0] : st.clearR, c != null ? c[1] : st.clearG, c != null ? c[2] : st.clearB, c != null ? c[3] : st.clearA);
+                layoutHash = foldClearColor(layoutHash, c != null ? c[0] : st.clearR, c != null ? c[1] : st.clearG, c != null ? c[2] : st.clearB, c != null ? c[3] : fbo.padsAlpha(db) ? 1f : st.clearA);
             }
         }
         final boolean proposedDepthClear;
@@ -288,7 +288,7 @@ public final class PipelineApplier {
                             MemoryAccess.putFloat(ccAddr + SDL_FColor.R, st.clearR);
                             MemoryAccess.putFloat(ccAddr + SDL_FColor.G, st.clearG);
                             MemoryAccess.putFloat(ccAddr + SDL_FColor.B, st.clearB);
-                            MemoryAccess.putFloat(ccAddr + SDL_FColor.A, st.clearA);
+                            MemoryAccess.putFloat(ccAddr + SDL_FColor.A, fbo.padsAlpha(db) ? 1f : st.clearA);
                         }
                     }
                 }

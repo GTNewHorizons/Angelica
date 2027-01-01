@@ -5,6 +5,7 @@ import com.gtnewhorizons.angelica.glsm.texture.TextureInfo;
 import com.gtnewhorizons.angelica.sdlgpu.device.Device;
 import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
 import com.gtnewhorizons.angelica.sdlgpu.frame.FrameManager;
+import com.gtnewhorizons.angelica.sdlgpu.pipeline.AttachmentClear;
 import com.gtnewhorizons.angelica.sdlgpu.resource.ResourceManager;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -30,14 +31,16 @@ public final class TextureOps {
     private final FrameManager frameManager;
     private final ResourceManager resourceManager;
     private final FBOClearTracker fboClearTracker;
+    private final AttachmentClear attachmentClear;
     private ByteBuffer readbackStaging;
     private long readbackStagingAddress;
 
-    public TextureOps(Device device, FrameManager frameManager, ResourceManager resourceManager, FBOClearTracker fboClearTracker) {
+    public TextureOps(Device device, FrameManager frameManager, ResourceManager resourceManager, FBOClearTracker fboClearTracker, AttachmentClear attachmentClear) {
         this.device = device;
         this.frameManager = frameManager;
         this.resourceManager = resourceManager;
         this.fboClearTracker = fboClearTracker;
+        this.attachmentClear = attachmentClear;
     }
 
     public void releaseTextureForRealloc(ContextState st, int glId) {
@@ -53,7 +56,7 @@ public final class TextureOps {
         final long cp = defer ? 0L : frameManager.ensureCopyPass();
         if (!defer && cp == 0) return false;
         final ByteBuffer unpacked = PixelOps.applyUnpackPixelStore(src, w, h, srcFormat, srcType, st.pixelStore);
-        final ByteBuffer prepped = PixelOps.prepareUploadBuffer(srcFormat, srcType, meta.sdlFormat(), unpacked, w, h);
+        final ByteBuffer prepped = PixelOps.prepareUploadBuffer(srcFormat, srcType, meta, unpacked, w, h);
         try {
             final boolean handled = defer && resourceManager.enqueueDeferredTextureUpload(st, prepped, texHandle, x, y, w, h, level);
             if (!handled) {
@@ -157,6 +160,7 @@ public final class TextureOps {
         } else {
             blitTexture(srcTex, srcLevel, sx, sy, w, h, destTex, level, dx, dy, w, h, GL11.GL_NEAREST);
         }
+        fillPaddedAlpha(st, srcMeta, destTex, destMeta, level, dx, dy, w, h);
     }
 
     public static int levelWidth(ResourceManager.TextureMeta meta, int level) {
@@ -192,6 +196,13 @@ public final class TextureOps {
         fboClearTracker.resolveDestinationForWrite(st, destTex, destMeta, level, dx, dy, 0, w, h, true);
 
         blitTexture(srcTex, 0, sx, srcFullH - sy - h, w, h, destTex, level, dx, dy, w, h, GL11.GL_NEAREST, SDL_FLIP_VERTICAL);
+        fillPaddedAlpha(st, null, destTex, destMeta, level, dx, dy, w, h);
+    }
+
+    /** A copy brings the alpha of its source along. */
+    public void fillPaddedAlpha(ContextState st, ResourceManager.TextureMeta srcMeta, long dstTex, ResourceManager.TextureMeta dstMeta, int level, int x, int y, int w, int h) {
+        if (dstMeta == null || !dstMeta.padsAlpha() || srcMeta != null && srcMeta.padsAlpha() || frameManager.getCommandBuffer() == 0) return;
+        attachmentClear.fillAlpha(st, dstTex, dstMeta.sdlFormat(), level, levelWidth(dstMeta, level), levelHeight(dstMeta, level), x, y, w, h);
     }
 
     public static boolean canCopyInsteadOfBlit(ResourceManager.TextureMeta src, ResourceManager.TextureMeta dst, int srcW, int srcH, int dstW, int dstH) {

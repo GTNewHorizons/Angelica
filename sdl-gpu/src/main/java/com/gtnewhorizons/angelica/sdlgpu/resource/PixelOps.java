@@ -2,6 +2,7 @@ package com.gtnewhorizons.angelica.sdlgpu.resource;
 
 import com.gtnewhorizons.angelica.glsm.GLTypes;
 import com.gtnewhorizons.angelica.gpu.shader.LogicOpKey;
+import com.gtnewhorizons.angelica.gpu.texture.PackState;
 import com.gtnewhorizons.angelica.gpu.texture.PixelCodec;
 import com.gtnewhorizons.angelica.gpu.texture.TexelLayout;
 import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
@@ -97,6 +98,17 @@ public final class PixelOps {
         final ByteBuffer converted = PixelPack.convertForUpload(GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, dstSdlFormat, expanded, width, height);
         if (converted != expanded) MemoryUtil.memFree(expanded);
         return converted;
+    }
+
+    public static ByteBuffer prepareUploadBuffer(int format, int type, ResourceManager.TextureMeta dst, ByteBuffer src, int width, int height) {
+        final int storage = dst.sdlFormat();
+        final ByteBuffer prepped = prepareUploadBuffer(format, type, storage, src, width, height);
+        if (src == null || format == GL11.GL_RGB || !dst.padsAlpha() || !takesColor(storage, format)) return prepped;
+        final TexelLayout layout = PixelPack.layout(storage);
+        final ByteBuffer opaque = MemoryUtil.memAlloc(width * height * layout.texelBytes());
+        PixelPack.packColor(MemoryUtil.memAddress(prepped), storage, GL11.GL_RGB, width * layout.texelBytes(), width, height, false, false, layout.glFormat(), layout.glType(), PackState.TIGHT, MemoryUtil.memAddress(opaque));
+        if (prepped != src) MemoryUtil.memFree(prepped);
+        return opaque;
     }
 
     public static boolean isZeroTexel(ByteBuffer data, int bytes) {
