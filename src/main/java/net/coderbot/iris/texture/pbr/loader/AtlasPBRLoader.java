@@ -105,7 +105,18 @@ public class AtlasPBRLoader implements PBRTextureLoader<TextureMap> {
             for (int f = 0; f < base.getFrameCount(); f++) last = Math.max(last, base.getFrameIndex(f));
             if (last < frames) return withFrameSize(base, -1, -1);
         }
-        return new AnimationMetadataSection(new ArrayList<>(), -1, -1, 1);
+        return new AnimationMetadataSection(new ArrayList<>(), -1, -1, base != null ? base.getFrameTime() : 1);
+    }
+
+    // Read the base texture's .mcmeta again, its sprite has already thrown out the frames it doesn't use and renumbered the rest
+    static @Nullable AnimationMetadataSection baseAnimation(IResourceManager resourceManager, ResourceLocation image) throws IOException {
+        try {
+            final IResource resource = resourceManager.getResource(image);
+            resource.getInputStream().close();
+            return (AnimationMetadataSection) resource.getMetadata("animation");
+        } catch (FileNotFoundException e) {
+            return null;
+        }
     }
 
     private static AnimationMetadataSection withFrameSize(AnimationMetadataSection src, int frameWidth, int frameHeight) {
@@ -141,7 +152,8 @@ public class AtlasPBRLoader implements PBRTextureLoader<TextureMap> {
             NativeImage nativeImage = NativeImage.read(resource.getInputStream());
             AnimationMetadataSection animationMetadata = (AnimationMetadataSection) resource.getMetadata("animation");
             if (animationMetadata == null) {
-                animationMetadata = defaultAnimation(sprite.animationMetadata, nativeImage.getHeight() / nativeImage.getWidth());
+                final int frames = nativeImage.getHeight() / nativeImage.getWidth();
+                animationMetadata = defaultAnimation(frames > 1 ? baseAnimation(resourceManager, imageLocation) : null, frames);
             }
 
             final Pair<Integer, Integer> frameSize = this.getFrameSize(nativeImage.getWidth(), nativeImage.getHeight(), animationMetadata);
