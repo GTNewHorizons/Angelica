@@ -27,6 +27,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import com.falsepattern.endlessids.mixin.helpers.SubChunkBlockHook;
 import com.gtnewhorizon.gtnhlib.hash.Fnv1a64;
 import com.gtnewhorizons.angelica.compat.ModStatus;
+import com.gtnewhorizons.angelica.compat.endlessids.EndlessIDsCompat;
 import com.gtnewhorizons.angelica.event.ChunkBiomeDataChangedEvent;
 import com.gtnewhorizons.angelica.mixins.interfaces.IChunkTileEntityMapHolder;
 import com.gtnewhorizons.angelica.rendering.RenderThreadContext;
@@ -156,18 +157,16 @@ public abstract class MixinChunk implements IChunkTileEntityMapHolder {
     private void angelica$scanExtendedSection(ExtendedBlockStorage section, int baseY, boolean hasExistingTEs) {
         final SubChunkBlockHook hook = (SubChunkBlockHook) (Object) section;
         final byte[] b1 = hook.eid$getB1();
-        final NibbleArray b2Low = hook.eid$getB2Low();
-        final NibbleArray b2High = b2Low != null ? hook.eid$getB2High() : null;
-        final byte[] b3 = b2High != null ? hook.eid$getB3() : null;
+        final NibbleArray low = hook.eid$getB2Low();
+        final NibbleArray high = low != null ? hook.eid$getB2High() : null;
+        final byte[] b2Low = low != null ? low.data : null;
+        final byte[] b2High = high != null ? high.data : null;
+        final byte[] b3 = high != null ? hook.eid$getB3() : null;
         final byte[] metaLow = hook.eid$getM1Low().data;
         final boolean extendedMeta = hook.eid$getM1High() != null;
 
         for (int idx = 0; idx < 4096; idx++) {
-            final int shift = (idx & 1) << 2;
-            int id = b1[idx] & 0xFF;
-            if (b2Low != null) id |= (b2Low.data[idx >> 1] >> shift & 0xF) << 8;
-            if (b2High != null) id |= (b2High.data[idx >> 1] >> shift & 0xF) << 12;
-            if (b3 != null) id |= (b3[idx] & 0xFF) << 16;
+            final int id = EndlessIDsCompat.blockId(b1, b2Low, b2High, b3, idx);
             if (id == 0) continue;
 
             int mask = id < angelica$teMasks.length ? angelica$teMasks[id] : -1;
@@ -182,7 +181,7 @@ public abstract class MixinChunk implements IChunkTileEntityMapHolder {
             final int x = idx & 15;
             final int y = idx >> 8;
             final int z = idx >> 4 & 15;
-            final int meta = extendedMeta ? section.getExtBlockMetadata(x, y, z) : metaLow[idx >> 1] >> shift & 0xF;
+            final int meta = extendedMeta ? section.getExtBlockMetadata(x, y, z) : EndlessIDsCompat.nibble(metaLow, idx);
             if (mask != -1 && meta < 16 ? (mask & 1 << meta) != 0 : block.hasTileEntity(meta)) {
                 angelica$createTileEntity(block, meta, x, baseY + y, z, hasExistingTEs);
             }
@@ -208,7 +207,7 @@ public abstract class MixinChunk implements IChunkTileEntityMapHolder {
                 if (section == null || section.isEmpty()) continue;
 
                 final int baseY = sectionY << 4;
-                // EndlessIDs only adds the hook with extendBlockItem=true (and eid$ getters require 1.7.x)
+                // EndlessIDs only adds the hook with extendBlockItem=true (and eid$ getters require 1.6+)
                 if (ModStatus.isEIDLoaded && angelica$eidScanSupported && (Object) section instanceof SubChunkBlockHook) {
                     try {
                         angelica$scanExtendedSection(section, baseY, hasExistingTEs);
