@@ -5,6 +5,7 @@ import com.gtnewhorizon.gtnhlib.client.renderer.vertex.DefaultVertexFormat;
 import com.gtnewhorizons.angelica.AngelicaMod;
 import com.gtnewhorizons.angelica.api.BlockLightProvider;
 import com.gtnewhorizons.angelica.api.TintRegistry;
+import com.gtnewhorizons.angelica.api.tesr.ItemGlintStyle;
 import com.gtnewhorizons.angelica.api.tesr.ModelPartMeshBuilder;
 import com.gtnewhorizons.angelica.api.tesr.TesrMaterial;
 import com.gtnewhorizons.angelica.client.font.BatchingFontRenderer;
@@ -73,6 +74,7 @@ import org.lwjgl.opengl.GL13;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Predicate;
 import java.util.function.ToLongFunction;
 
 public final class ModelPartBatcher {
@@ -142,6 +144,9 @@ public final class ModelPartBatcher {
     private static final int VANILLA_GLINT_COLOR = AngelicaBufferSource.packAbgr(0.5F * 0.76F, 0.25F * 0.76F, 0.8F * 0.76F, 1.0F);
 
     private static final int WHITE_TINT = -1;
+
+    private static ItemGlintStyle glintStyle;
+    private static Predicate<ModelRenderer> immediateFilter;
     private int entityTint = WHITE_TINT;
     private final float[] tintScratch = new float[3];
 
@@ -568,19 +573,34 @@ public final class ModelPartBatcher {
         return true;
     }
 
+    public static Predicate<ModelRenderer> setImmediateFilter(Predicate<ModelRenderer> filter) {
+        final Predicate<ModelRenderer> previous = immediateFilter;
+        immediateFilter = filter;
+        return previous;
+    }
+
+    public static ItemGlintStyle setGlintStyle(ItemGlintStyle style) {
+        final ItemGlintStyle previous = glintStyle;
+        glintStyle = style;
+        return previous;
+    }
+
     public boolean queueSkippedItemGlint(TemplateBuffer template, TesrMaterial material) {
         if (cannotQueueOrRecordGlint() || GLSMTextures.getActiveTextureUnit() != 0 || !activeGroups.canCopyInstances(material) || !MatrixHelper.isIdentity(GLSMTextures.getTextures().getTextureUnitMatrix(0))) return false;
-        final EntityRenderCommands.DrawInputs inputs = glintInputs(ItemGlint.texture(), material, ShaderGlint.NO_TINT, false);
+        final ItemGlintStyle style = glintStyle;
+        final ResourceLocation texture = style == null ? ItemGlint.texture() : style.texture(ItemGlint.texture());
+        final int color = style == null ? VANILLA_GLINT_COLOR : style.colorABGR(VANILLA_GLINT_COLOR);
+        final EntityRenderCommands.DrawInputs inputs = glintInputs(texture, material, ShaderGlint.NO_TINT, false);
         if (shadow) {
             if (material == EntityMaterials.ITEM_GLINT && !ItemGlint.canResetStencil()) return false;
             final EntityRenderCommands.ItemGlint entry = EntityShadowReplay.recordItemGlint(currentModelView(), inputs);
             if (entry == null) return false;
             GLStateManager.requireExitDrawState(false);
-            entry.instance.set(template, GLSMConfig.packedLastBrightness(), VANILLA_GLINT_COLOR, currentOverlay(), currentEntityInfo(0));
+            entry.instance.set(template, GLSMConfig.packedLastBrightness(), color, currentOverlay(), currentEntityInfo(0));
             return true;
         }
-        final RenderLayer layer = layerFor(ItemGlint.texture(), inputs);
-        activeGroups.queueGlintLayers(template, layer, material, currentModelView(), GLSMConfig.packedLastBrightness(), VANILLA_GLINT_COLOR, currentOverlay(), currentEntityInfo(0),
+        final RenderLayer layer = layerFor(texture, inputs);
+        activeGroups.queueGlintLayers(template, layer, material, currentModelView(), GLSMConfig.packedLastBrightness(), color, currentOverlay(), currentEntityInfo(0),
             ItemGlint.firstMatrix(), ItemGlint.secondMatrix());
         parts++;
         glintPassReuses++;
@@ -733,7 +753,7 @@ public final class ModelPartBatcher {
             r.bail(BailReason.RECORDING);
             return false;
         }
-        if (!r.queuePart(part, scale, builder)) {
+        if ((immediateFilter != null && immediateFilter.test(part)) || !r.queuePart(part, scale, builder)) {
             r.liveFallbacks++;
             return false;
         }
