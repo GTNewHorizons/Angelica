@@ -182,6 +182,7 @@ public final class PipelineApplier {
         }
 
         if (fbo.targetsDirty) fbo.recomputeTargets();
+        if (fbo.cachedFormatsDirty) fboClearTracker.updatePipelineCacheColorFormats(st, fbo);
         if (!fbo.hasAnyColor && fbo.depthTexture == 0) return;
 
         final long primaryTarget = fbo.primaryTarget;

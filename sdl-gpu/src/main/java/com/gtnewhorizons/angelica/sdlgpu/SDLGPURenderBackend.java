@@ -2124,11 +2124,11 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
             cs.pipeline.setColorTargetFormats(cachedSwapchainFormatArray);
             cs.pipeline.setDrawBuffers(null);
             cs.pipeline.setDepthTargetFormat(resourceManager.getSwapchainDepthStencilFormat());
+            cs.pipeline.markOutputDirty();
         } else if (drawing != null) {
             fboClearTracker.updatePipelineCacheColorFormats(cs, drawing);
             cs.pipeline.setDepthTargetFormat(drawing.depthTexture != 0 ? drawing.depthFormat : 0);
         }
-        cs.pipeline.markOutputDirty();
     }
 
     private void makeColorTargets(FboState fbo) {
@@ -2154,10 +2154,7 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
         if (colorIdx >= 0 && colorIdx < ContextState.MAX_COLOR_ATTACHMENTS) {
             if (texture == 0) {
                 fbo.detachColor(colorIdx);
-                if (drawTarget) {
-                    fboClearTracker.updatePipelineCacheColorFormats(cs, fbo);
-                    cs.pipeline.markOutputDirty();
-                }
+                if (drawTarget) fboClearTracker.updatePipelineCacheColorFormats(cs, fbo);
                 return;
             }
             final long handle = resourceManager.ensureTextureUsage(texture, drawTarget ? SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET : SDL_GPU_TEXTUREUSAGE_SAMPLER);
@@ -2180,10 +2177,7 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
             }
             fbo.colorAttachmentCount = Math.max(fbo.colorAttachmentCount, colorIdx + 1);
             fbo.cachedFormatsDirty = true;
-            if (drawTarget) {
-                fboClearTracker.updatePipelineCacheColorFormats(cs, fbo);
-                cs.pipeline.markOutputDirty();
-            }
+            if (drawTarget) fboClearTracker.updatePipelineCacheColorFormats(cs, fbo);
         } else if (attachment == GL30.GL_DEPTH_ATTACHMENT || attachment == GL30.GL_DEPTH_STENCIL_ATTACHMENT || attachment == GL30.GL_STENCIL_ATTACHMENT) {
             final boolean stencilOnly = attachment == GL30.GL_STENCIL_ATTACHMENT;
             if (texture == 0) {
@@ -2306,10 +2300,7 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
         final ContextState cs = s();
         fbo.targetsDirty = true;
         fbo.cachedFormatsDirty = true;
-        if (isBound) {
-            fboClearTracker.updatePipelineCacheColorFormats(cs, fbo);
-            cs.pipeline.markOutputDirty();
-        }
+        if (isBound) fboClearTracker.updatePipelineCacheColorFormats(cs, fbo);
     }
     @Override public void readBuffer(int mode) {
         final ContextState cs = s();
@@ -4221,10 +4212,7 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
         cs.boundFboId = savedFbo;
         if (savedFbo != 0 && savedFbo != framebuffer) {
             final FboState currentFbo = resourceManager.getFbo(savedFbo);
-            if (currentFbo != null) {
-                fboClearTracker.updatePipelineCacheColorFormats(cs, currentFbo);
-                cs.pipeline.markOutputDirty();
-            }
+            if (currentFbo != null) fboClearTracker.updatePipelineCacheColorFormats(cs, currentFbo);
         }
     }
     @Override public void namedFramebufferReadBuffer(int framebuffer, int mode) {
@@ -4761,6 +4749,10 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
                     return;
                 }
                 texel = PixelOps.prepareUploadBuffer(format, type, meta, data, 1, 1);
+            }
+        } else if (meta.padsAlpha()) {
+            try (var stack = MemoryStack.stackPush()) {
+                texel = PixelOps.prepareUploadBuffer(GL11.GL_RGB, GL11.GL_UNSIGNED_BYTE, meta, stack.calloc(3), 1, 1);
             }
         }
         try {
