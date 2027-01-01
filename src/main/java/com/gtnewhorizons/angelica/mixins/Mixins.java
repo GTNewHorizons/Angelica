@@ -637,6 +637,24 @@ public enum Mixins implements IMixins {
         )
     ),
 
+    DRAGONAPI_ENTITY_BATCH(new MixinBuilder("Entity batching through DragonAPI's entity render event")
+        .setPhase(Phase.EARLY)
+        .addRequiredMod(TargetedMod.DRAGON_API)
+        .setApplyIf(() -> AngelicaConfig.enableEntityBatching)
+        .addClientMixins(
+            "dragonapi.MixinEntityRenderEvent"
+        )
+    ),
+
+    DRAGONAPI_TESR_BATCH(new MixinBuilder("Tile entity batching through DragonAPI's tile entity render event")
+        .setPhase(Phase.EARLY)
+        .addRequiredMod(TargetedMod.DRAGON_API)
+        .setApplyIf(() -> AngelicaConfig.enableTESRProviderDispatch || AngelicaConfig.enableEntityBatching)
+        .addClientMixins(
+            "dragonapi.MixinTileEntityRenderEvent"
+        )
+    ),
+
     IRIS_RENDERING_NOBACKHAND(new MixinBuilder("Iris Hand Shaders")
         .setPhase(Phase.EARLY)
         .setApplyIf(() -> AngelicaConfig.enableIris)
