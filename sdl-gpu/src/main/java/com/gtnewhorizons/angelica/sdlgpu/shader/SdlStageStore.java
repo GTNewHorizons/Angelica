@@ -18,7 +18,7 @@ import static com.gtnewhorizons.angelica.glsm.shader.ShaderCacheIO.writeInts;
 
 final class SdlStageStore extends StageStore<GraphicsBindingMap> {
 
-    private static final int FORMAT_VERSION = 3;
+    private static final int FORMAT_VERSION = 4;
 
     private final Supplier<Device> device;
 
@@ -50,10 +50,12 @@ final class SdlStageStore extends StageStore<GraphicsBindingMap> {
         writeInts(out, bindingMap.roStorageTextureGlSlots());
         writeInts(out, bindingMap.rwStorageTextureGlSlots());
         writeInts(out, bindingMap.roSsboGlSlots());
+        out.writeInt(bindingMap.externalUboSlot());
+        out.writeInt(bindingMap.externalUboSize());
     }
 
     @Override
     protected GraphicsBindingMap readBindings(ByteBuffer in) {
-        return new GraphicsBindingMap(readInts(in), readInts(in), readInts(in));
+        return new GraphicsBindingMap(readInts(in), readInts(in), readInts(in), in.getInt(), in.getInt());
     }
 }

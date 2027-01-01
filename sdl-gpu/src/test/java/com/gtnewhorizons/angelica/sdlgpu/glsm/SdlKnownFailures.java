@@ -465,7 +465,7 @@ final class SdlKnownFailures {
             "VertexInputSuite.aVertexFormatReachesTheShader[packed, signed]",
             "VertexInputSuite.aVertexFormatReachesTheShader[packed]",
             "VertexInputSuite.everyDrawReadsItsDoubles");
-        failures.missing("more than one uniform block in a program, loose uniforms included",
+        failures.missing("more than one named uniform block in a program",
             "ComputeSuite.eachDispatchSeesTheChangeBeforeIt[UNIFORM]",
             "ProgramSuite.blocksFollowTheirBindingsAndRanges");
         failures.missing("images of buffers",

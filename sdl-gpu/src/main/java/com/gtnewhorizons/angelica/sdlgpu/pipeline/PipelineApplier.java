@@ -707,50 +707,55 @@ public final class PipelineApplier {
             return;
         }
         final int program = st.boundProgram;
-        if (prog.externalUboBinding >= 0) {
-            pushExternalUboBlock(cb, st, prog, program);
-            return;
-        }
-        final UniformStaging us = st.uniformStaging(prog);
+        final boolean external = prog.externalUboBinding >= 0;
+        boolean externalNeeded = false;
         boolean pushed = false;
         for (ShaderType type : ShaderManager.GRAPHICS_STAGES) {
             final int i = type.ordinal();
-            final ByteBuffer buf = us.uniformBuf[i];
-            if (buf == null || !us.uniformDirty[i] && cb == st.lastPushedCb[i] && program == st.lastPushedProgram[i]) continue;
-            final int size = prog.stages[i].uboSize;
-            buf.position(0).limit(size);
-            if (type == ShaderType.VERTEX) SDL_PushGPUVertexUniformData(cb, 0, buf);
-            else SDL_PushGPUFragmentUniformData(cb, 0, buf);
-            us.uniformDirty[i] = false;
+            final boolean current = cb == st.lastPushedCb[i] && program == st.lastPushedProgram[i];
             st.lastPushedCb[i] = cb;
             st.lastPushedProgram[i] = program;
+            if (external) {
+                final ShaderManager.GraphicsBindingMap bindings = prog.sdl(type).bindingMap;
+                externalNeeded |= pushExternalUboBlock(cb, st, prog.externalUboBinding, type, bindings, current);
+                if (bindings.externalUboSlot() == ShaderManager.DEFAULT_UBO_BINDING) continue;
+            }
+            final int size = prog.stages[i].uboSize;
+            if (size <= 0) continue;
+            final UniformStaging us = st.uniformStaging(prog);
+            if (current && !us.uniformDirty[i]) continue;
+            final ByteBuffer buf = us.uniformBuf[i];
+            buf.position(0).limit(size);
+            if (type == ShaderType.VERTEX) SDL_PushGPUVertexUniformData(cb, ShaderManager.DEFAULT_UBO_BINDING, buf);
+            else SDL_PushGPUFragmentUniformData(cb, ShaderManager.DEFAULT_UBO_BINDING, buf);
+            us.uniformDirty[i] = false;
             pushed = true;
             if (Tracy.ENABLED) frameManager.noteUniformPushBytes(size);
         }
-        if (!pushed && Tracy.ENABLED) frameManager.noteUniformPushSkipped();
+        if (Tracy.ENABLED) {
+            if (external && !externalNeeded) frameManager.noteExternalUboPushSkipped();
+            else if (!external && !pushed) frameManager.noteUniformPushSkipped();
+        }
     }
 
-    private void pushExternalUboBlock(long cb, ContextState st, ShaderManager.ProgramObject prog, int program) {
-        final int binding = prog.externalUboBinding;
-        if (binding < 0 || binding >= ContextState.MAX_INDEXED_BUFFERS) return;
+    private boolean pushExternalUboBlock(long cb, ContextState st, int binding, ShaderType type, ShaderManager.GraphicsBindingMap bindings, boolean current) {
+        final int slot = bindings.externalUboSlot();
+        if (slot < 0 || binding >= ContextState.MAX_INDEXED_BUFFERS) return false;
+        final int i = type.ordinal();
         final int gen = st.uboRangeGen;
-        boolean needed = false;
-        for (ShaderType type : ShaderManager.GRAPHICS_STAGES) {
-            final int i = type.ordinal();
-            final int size = prog.stages[i].uboSize;
-            if (size <= 0 || gen == st.lastPushedUboGen[i] && cb == st.lastPushedCb[i] && program == st.lastPushedProgram[i]) continue;
-            needed = true;
-            final long addr = uboRangeAddress(st, binding, size);
-            if (addr == 0L) continue;
-            if (Tracy.ENABLED) frameManager.noteExternalUboPush();
-            if (type == ShaderType.VERTEX) nSDL_PushGPUVertexUniformData(cb, 0, addr, size);
-            else nSDL_PushGPUFragmentUniformData(cb, 0, addr, size);
-            st.lastPushedCb[i] = cb;
-            st.lastPushedProgram[i] = program;
-            st.lastPushedUboGen[i] = gen;
-            if (Tracy.ENABLED) frameManager.noteUniformPushBytes(size);
+        if (current && gen == st.lastPushedUboGen[i]) return false;
+        final int size = bindings.externalUboSize();
+        final long addr = uboRangeAddress(st, binding, size);
+        if (addr == 0L) {
+            st.lastPushedUboGen[i] = -1;
+            return true;
         }
-        if (!needed && Tracy.ENABLED) frameManager.noteExternalUboPushSkipped();
+        if (Tracy.ENABLED) frameManager.noteExternalUboPush();
+        if (type == ShaderType.VERTEX) nSDL_PushGPUVertexUniformData(cb, slot, addr, size);
+        else nSDL_PushGPUFragmentUniformData(cb, slot, addr, size);
+        st.lastPushedUboGen[i] = gen;
+        if (Tracy.ENABLED) frameManager.noteUniformPushBytes(size);
+        return true;
     }
 
     private long uboRangeAddress(ContextState st, int binding, int size) {

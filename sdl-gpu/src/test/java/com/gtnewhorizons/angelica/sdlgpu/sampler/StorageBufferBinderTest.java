@@ -36,7 +36,7 @@ class StorageBufferBinderTest {
         final int[] tooMany = new int[ContextState.MAX_STORAGE_BUFFERS_PER_STAGE + 1];
         final ShaderManager.ProgramObject prog = new ShaderManager.ProgramObject();
         prog.linked = true;
-        prog.sdl(ShaderType.FRAGMENT).bindingMap = new ShaderManager.GraphicsBindingMap(new int[0], new int[0], tooMany);
+        prog.sdl(ShaderType.FRAGMENT).bindingMap = new ShaderManager.GraphicsBindingMap(new int[0], new int[0], tooMany, -1, 0);
 
         final ContextState st = new ContextState();
         st.boundProgram = 1;
