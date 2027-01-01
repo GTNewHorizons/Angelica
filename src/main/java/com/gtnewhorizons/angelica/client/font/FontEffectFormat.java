@@ -67,6 +67,36 @@ public class FontEffectFormat {
     private static final Pattern ROLL_SECONDS = Pattern.compile(SECONDS);
     private static final Map<String, String> ALIASES = new ConcurrentHashMap<>(
         Map.ofEntries(
+            Map.entry("ir", "infernum_red_rarity"),
+            Map.entry("gc", "genesis_component_rarity_shader"),
+            Map.entry("pc", "pulse_circle"),
+            Map.entry("nb", "nameless_boss_bar_shader"),
+            Map.entry("pu", "pulse_upwards"),
+            Map.entry("cr", "calamity_red"),
+            Map.entry("er", "exotic_rainbow"),
+            Map.entry("sb", "superboss_rarity"),
+            Map.entry("is", "infernum_spark_rarity"),
+            Map.entry("kcs", "infernum_cyan_spark"),
+            Map.entry("ba", "burnished_auric"),
+            Map.entry("ec", "evercold_cyan"),
+            Map.entry("ss", "starsilver_rarity"),
+            Map.entry("nr", "nebula_rift"),
+            Map.entry("ps", "prismatic_scan"),
+            Map.entry("qg", "quantum_glitch"),
+            Map.entry("mc", "molten_core"),
+            Map.entry("px", "pixel_reassembly"),
+            Map.entry("rp", "refracted_prism"),
+            Map.entry("re", "rune_etching"),
+            Map.entry("ca", "circuit_awakening"),
+            Map.entry("ge", "ghost_echo"),
+            Map.entry("pf", "paper_fold"),
+            Map.entry("fc", "frost_crystal"),
+            Map.entry("nf", NEON_FLICKER),
+            Map.entry("ac", ARCANE_CIPHER),
+            Map.entry("gl", GRAVITY_LENS),
+            Map.entry("mt", MELTING),
+            Map.entry("cn", CONSTELLATION),
+            Map.entry("tc", CORRUPTION),
             Map.entry("tw", TYPEWRITER)));
     private static final int[] VANILLA_COLORS = {
         0, 0x0000AA, 0x00AA00, 0x00AAAA, 0xAA0000, 0xAA00AA, 0xFFAA00, 0xAAAAAA,
@@ -74,6 +104,18 @@ public class FontEffectFormat {
     };
     private static final Map<String, Map<String, FontEffectOption>> OPTIONS = new ConcurrentHashMap<>();
     private static final Set<String> RESERVED_PARAMETERS = Set.of("colors", "color", "c", "speed", "s", "type", "t", "reveal", "r", ROLL, SHAKE, BLUR_PARAMETER);
+
+    static {
+        registerOptions(NEON_FLICKER, new FontEffectOption(FAULT, 0, 100, true));
+        registerOptions(
+            ARCANE_CIPHER,
+            new FontEffectOption(HOLD, 0, 30, false),
+            new FontEffectOption(HIDE, 0.5f, 30, false),
+            new FontEffectOption(SWEEP, 0.2f, 10, false),
+            new FontEffectOption(FLIP, 0, 30, false),
+            new FontEffectOption(SHARDS, 0, 8, true),
+            new FontEffectOption(FLICK, 0, 100, true));
+    }
 
     /**
      * Declares the named numbers an effect accepts, written as {@code name=value} in its declaration. Names the

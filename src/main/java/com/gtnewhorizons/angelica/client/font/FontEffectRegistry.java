@@ -4,6 +4,7 @@ import com.gtnewhorizons.angelica.api.font.FontEffectStyle;
 import com.gtnewhorizons.angelica.api.font.FontEffects;
 import com.gtnewhorizons.angelica.api.font.FontFormatting;
 import com.gtnewhorizons.angelica.api.font.GlyphEffect;
+import com.gtnewhorizons.angelica.client.font.effect.BuiltinFontEffects;
 import com.gtnewhorizons.angelica.client.font.effect.GlyphShader;
 import com.gtnewhorizons.angelica.config.AngelicaConfig;
 import it.unimi.dsi.fastutil.ints.IntList;
@@ -76,6 +77,7 @@ public final class FontEffectRegistry {
         for (String id : List.of("typewriter", "roll", "shake")) {
             add(new Entry("angelica:" + id, '\0', FormatCodes.NONE, "§{" + id + "}", null, null));
         }
+        BuiltinFontEffects.register();
         entries = List.copyOf(ENTRIES.values());
         entryMap = Map.copyOf(ENTRIES);
     }
