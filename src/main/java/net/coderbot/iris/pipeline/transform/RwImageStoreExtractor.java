@@ -130,7 +130,8 @@ public final class RwImageStoreExtractor {
         classifyImageCalls(exprs, declared, writtenImages, nonWriteonlyImages);
         if (writtenImages.isEmpty()) return null;
 
-        final boolean pulled = stage == PatchShaderType.VERTEX && collectSamplerNames(decls).contains(VertexFetchGenerator.VERTEX_DATA_SAMPLER);
+        final boolean storage = containsAsToken(source, "_vf_words");
+        final boolean pulled = stage == PatchShaderType.VERTEX && (storage || collectSamplerNames(decls).contains(VertexFetchGenerator.VERTEX_DATA_SAMPLER));
         final Map<String, String> chunkAttrAstTypes = (stage == PatchShaderType.VERTEX && !pulled) ? collectChunkAttrAstTypes(decls) : Map.of();
         final Set<String> chunkAttrsUsed = (stage == PatchShaderType.VERTEX && !pulled) ? collectChunkAttrsUsed(decls, root, source) : Set.of();
 
@@ -148,6 +149,10 @@ public final class RwImageStoreExtractor {
         final Transformer tc = new Transformer(computeRoot);
         applyComputeMutations(tc, writtenImages, declared, mode == RwExtractMode.COMPOSITE_VSH ? quadInputs : chunkAttrsUsed, mode, nonWriteonlyImages);
         if (pulled) tc.removeVariable(VertexFetchGenerator.VERTEX_DATA_SAMPLER);
+        if (storage) {
+            tc.mutateTree(tree -> removeBlock(tree, "_VertexData"));
+            tc.rename("_vf_words", "_vg_vbuf.data");
+        }
         final String built = buildComputeOutput(computeRoot, mode, writtenImages, nonWriteonlyImages, declared, attrs, quadInputs, definesFtransform, null);
         final String compute = pulled ? GlslVulkanPreprocess.rewriteBufferTextureReads(built, VertexFetchGenerator.VERTEX_DATA_SAMPLER, "_vg_vbuf.data") : built;
 
@@ -693,11 +698,15 @@ public final class RwImageStoreExtractor {
         return false;
     }
 
+    private static void removeBlock(GLSLParser.Translation_unitContext tree, String name) {
+        tree.children.removeIf(child -> child instanceof GLSLParser.External_declarationContext ed
+            && ed.declaration() != null && ed.declaration().LEFT_BRACE() != null && name.equals(ed.declaration().IDENTIFIER(0).getText()));
+    }
+
     private static void convertInterfaceBlocks(Transformer t) {
         t.mutateTree(tree -> {
             if (tree.children == null) return;
-            tree.children.removeIf(child -> child instanceof GLSLParser.External_declarationContext ed
-                && isInterfaceBlock(ed.declaration()) && "gl_PerVertex".equals(ed.declaration().IDENTIFIER(0).getText()));
+            removeBlock(tree, "gl_PerVertex");
             for (var child : tree.children) {
                 if (!(child instanceof GLSLParser.External_declarationContext ed) || !isInterfaceBlock(ed.declaration())) continue;
                 final GLSLParser.DeclarationContext decl = ed.declaration();

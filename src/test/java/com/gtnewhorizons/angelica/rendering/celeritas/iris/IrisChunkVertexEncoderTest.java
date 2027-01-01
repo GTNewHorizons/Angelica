@@ -1,6 +1,10 @@
 package com.gtnewhorizons.angelica.rendering.celeritas.iris;
 
 import com.gtnewhorizon.gtnhlib.bytebuf.MemoryUtilities;
+import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
+import com.gtnewhorizons.angelica.rendering.celeritas.AngelicaChunkBuilderMeshingTask;
+import net.minecraft.block.Block;
+import net.minecraft.world.IBlockAccess;
 import net.coderbot.iris.vertices.ExtendedDataHelper;
 import net.coderbot.iris.vertices.NormI8;
 import net.coderbot.iris.vertices.NormalHelper;
@@ -24,6 +28,8 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class IrisChunkVertexEncoderTest {
 
@@ -105,6 +111,22 @@ class IrisChunkVertexEncoderTest {
             final int midBlock = ExtendedDataHelper.packMidBlock(2.5f - POSITIONS[i][0], 4.5f - POSITIONS[i][1], 0.5f - POSITIONS[i][2]);
             assertEquals(midBlock | (7 << 24), MemoryUtilities.memGetInt(vertex + offset("at_midBlock")), "midBlock " + i);
         }
+    }
+
+    @ParameterizedTest(name = "world={0} cellHoldsBlock={1} -> {2}")
+    @CsvSource({"12, true, 12", "40, true, 15", "-3, true, 0", "12, false, 3", ", true, 3"})
+    void packLightValueDependsOnThePosition(Integer world, boolean cellHoldsBlock, int expected) {
+        final IBlockAccess access = mock(IBlockAccess.class);
+        final Block block = new Block(net.minecraft.block.material.Material.rock) {
+            @Override
+            public int getLightValue(IBlockAccess at, int x, int y, int z) {
+                return world;
+            }
+        }.setLightLevel(0.2f);
+        when(access.getBlock(0, 0, 0)).thenReturn(cellHoldsBlock ? block : null);
+
+        final Class<?>[] signature = {Block.class, IBlockAccess.class, int.class, int.class, int.class};
+        assertEquals((byte) expected, Reflect.<Byte>invokeStatic(AngelicaChunkBuilderMeshingTask.class, "resolveLightValue", signature, block, access, 0, 0, 0));
     }
 
     @Test

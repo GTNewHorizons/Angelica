@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.stream.Stream;
 
 import static net.coderbot.iris.pipeline.transform.TransformTestSupport.norm;
+import static net.coderbot.iris.pipeline.transform.TransformTestSupport.squash;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -227,7 +228,8 @@ class RwImageStoreExtractorTest {
     static Stream<Arguments> transformedTerrain() {
         return Stream.of(
             Arguments.of(new IrisExtendedChunkVertexType(), VertexFetchMode.ATTRIBUTES, List.of("a_PosId", "a_Color", "a_TexCoord", "a_LightCoord")),
-            Arguments.of(new IrisQuadRelativeChunkVertexType(), VertexFetchMode.PULLED, List.of("a_QuadData", "a_Position", "a_Color", "a_TexCoord", "a_LightCoord")));
+            Arguments.of(new IrisQuadRelativeChunkVertexType(), VertexFetchMode.PULLED, List.of("a_QuadData", "a_Position", "a_Color", "a_TexCoord", "a_LightCoord")),
+            Arguments.of(new IrisQuadRelativeChunkVertexType(), VertexFetchMode.PULLED_STORAGE, List.of("a_QuadData", "a_Position", "a_Color", "a_TexCoord", "a_LightCoord")));
     }
 
     @ParameterizedTest(name = "{1}")
@@ -249,12 +251,12 @@ class RwImageStoreExtractorTest {
             assertEquals(1, declared, global + " must be declared exactly once\n\n" + compute);
         }
         assertEquals(RwImageStoreExtractor.RwExtractMode.CHUNK, RwImageStoreExtractor.parseSentinel(compute));
-        if (mode == VertexFetchMode.PULLED) {
-            assertFalse(compute.contains("u_VertexData"), compute);
-            assertTrue(compute.contains("_vg_vbuf.data["), "pulled reads come from the vertex buffer SSBO\n\n" + compute);
-            assertFalse(compute.contains("_vg_unpack"), "no attribute-table unpack\n\n" + compute);
+        if (mode != VertexFetchMode.ATTRIBUTES) {
             final String raster = result.strippedSource();
-            assertTrue(raster.contains("uniform usamplerBuffer u_VertexData;"), "raster keeps the buffer texture\n\n" + raster);
+            assertFalse(compute.contains("_VertexData") || compute.contains("_vf_words"), compute);
+            assertTrue(squash(compute).contains("_vg_vbuf.data["), "pulled reads come from the vertex buffer SSBO\n\n" + compute);
+            assertFalse(compute.contains("_vg_unpack"), "no attribute-table unpack\n\n" + compute);
+            assertTrue(raster.contains(mode == VertexFetchMode.PULLED ? "uniform usamplerBuffer u_VertexData;" : "_VertexData"), "raster keeps its vertex data\n\n" + raster);
             assertFalse(raster.contains("imageStore("), "raster still strips imageStore\n\n" + raster);
         }
     }

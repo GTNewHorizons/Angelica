@@ -41,6 +41,7 @@ import net.minecraft.crash.CrashReportCategory;
 import net.minecraft.init.Blocks;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.AxisAlignedBB;
+import net.minecraft.util.MathHelper;
 import net.minecraft.util.ReportedException;
 import net.minecraft.world.IBlockAccess;
 import net.minecraftforge.fluids.Fluid;
@@ -398,9 +399,10 @@ public abstract class AngelicaChunkBuilderMeshingTask extends ChunkBuilderTask<C
                         if (!block.canRenderInPass(pass)) continue;
                     }
                     final int teBlockId = resolveTeBlockId(teMap, slice, block, deferred.meta(), x, y, z, m.buffers, pass, deferred.materialOverride(), m.currentTick);
+                    final byte lightValue = contextEncoder(m.buffers, resolvePassMaterial(block, pass, m.buffers, deferred.materialOverride())) == null ? 0 : resolveLightValue(block, slice, x, y, z);
                     drawBlock(block, x, y, z, pass, tessellator, renderBlocks);
                     if (tessellator.vertexCount > 0) {
-                        capture.add(i * AngelicaChunkBuildContext.NUM_PASSES + pass, tessellator.rawBuffer, tessellator.vertexCount, stateTessellator.angelica$getVertexStates(), stateTessellator.angelica$getShaderOverrideBlockIds(), teBlockId);
+                        capture.add(i * AngelicaChunkBuildContext.NUM_PASSES + pass, tessellator.rawBuffer, tessellator.vertexCount, stateTessellator.angelica$getVertexStates(), stateTessellator.angelica$getShaderOverrideBlockIds(), teBlockId, lightValue);
                     }
                     tessellator.reset();
                     tessellator.isDrawing = false;
@@ -453,7 +455,7 @@ public abstract class AngelicaChunkBuilderMeshingTask extends ChunkBuilderTask<C
                 blockPos.set(x, y, z);
                 slice.setRenderingBlock(block);
                 final Material passMaterial = resolvePassMaterial(block, entry % AngelicaChunkBuildContext.NUM_PASSES, buffers, deferred.materialOverride());
-                final ContextAwareChunkVertexEncoder contextEncoder = prepareEncode(block, deferred.meta(), x, y, z, slice, buffers, blockRenderContext, passMaterial, capture.teBlockIds.getInt(i));
+                final ContextAwareChunkVertexEncoder contextEncoder = prepareEncode(block, deferred.meta(), x, y, z, slice, buffers, blockRenderContext, passMaterial, capture.teBlockIds.getInt(i), (byte) capture.lightValues.getInt(i));
                 encodeTessellated(raw, capture.blockStart.getInt(i), capture.blockVertexCount.getInt(i), vertexStates, shaderBlockIds, block, buffers, ctx, passMaterial, deferred.isShaderPackOverride(), contextEncoder);
             }
 
@@ -532,7 +534,8 @@ public abstract class AngelicaChunkBuilderMeshingTask extends ChunkBuilderTask<C
     protected void renderBlock(Block block, int metadata, int x, int y, int z, int pass, Tessellator tessellator, RenderBlocks renderBlocks, ChunkBuildBuffers buffers, AngelicaChunkBuildContext buildContext, BlockRenderContext blockRenderContext, int originX, int originY, int originZ, Material materialOverride, boolean isShaderPackOverride, NbtConditionalIdMap<Block> teMap, long currentTick) {
         final Material passMaterial = resolvePassMaterial(block, pass, buffers, materialOverride);
         final int teBlockId = resolveTeBlockId(teMap, renderBlocks.blockAccess, block, metadata, x, y, z, buffers, pass, materialOverride, currentTick);
-        final ContextAwareChunkVertexEncoder contextEncoder = prepareEncode(block, metadata, x, y, z, renderBlocks.blockAccess, buffers, blockRenderContext, passMaterial, teBlockId);
+        final byte lightValue = contextEncoder(buffers, passMaterial) == null ? 0 : resolveLightValue(block, renderBlocks.blockAccess, x, y, z);
+        final ContextAwareChunkVertexEncoder contextEncoder = prepareEncode(block, metadata, x, y, z, renderBlocks.blockAccess, buffers, blockRenderContext, passMaterial, teBlockId, lightValue);
         drawBlock(block, x, y, z, pass, tessellator, renderBlocks);
         encodeTessellated(tessellator.rawBuffer, 0, tessellator.vertexCount, ((StateAwareTessellator) tessellator).angelica$getVertexStates(),
             ((StateAwareTessellator) tessellator).angelica$getShaderOverrideBlockIds(), block, buffers, buildContext, passMaterial, isShaderPackOverride, contextEncoder);
@@ -557,16 +560,14 @@ public abstract class AngelicaChunkBuilderMeshingTask extends ChunkBuilderTask<C
         return blockMaterial == net.minecraft.block.material.Material.water || blockMaterial == net.minecraft.block.material.Material.lava;
     }
 
-    private static ContextAwareChunkVertexEncoder prepareEncode(Block block, int metadata, int x, int y, int z, IBlockAccess blockAccess, ChunkBuildBuffers buffers, BlockRenderContext blockRenderContext, Material passMaterial, int teBlockId) {
-        final var encoder = buffers.get(passMaterial).getEncoder();
-        final ContextAwareChunkVertexEncoder contextEncoder = (encoder instanceof ContextAwareChunkVertexEncoder) ? (ContextAwareChunkVertexEncoder) encoder : null;
+    private static ContextAwareChunkVertexEncoder prepareEncode(Block block, int metadata, int x, int y, int z, IBlockAccess blockAccess, ChunkBuildBuffers buffers, BlockRenderContext blockRenderContext, Material passMaterial, int teBlockId, byte lightValue) {
+        final ContextAwareChunkVertexEncoder contextEncoder = contextEncoder(buffers, passMaterial);
 
         blockRenderContext.localPosX = x & 15;
         blockRenderContext.localPosY = y & 15;
         blockRenderContext.localPosZ = z & 15;
 
         if (contextEncoder != null) {
-            final byte lightValue = (byte) block.getLightValue();
             if (isFluid(block)) {
                 contextEncoder.prepareToRenderFluid(blockRenderContext, block, metadata, lightValue);
             } else {
@@ -588,10 +589,23 @@ public abstract class AngelicaChunkBuilderMeshingTask extends ChunkBuilderTask<C
         return contextEncoder;
     }
 
+    private static byte resolveLightValue(Block block, IBlockAccess blockAccess, int x, int y, int z) {
+        if (blockAccess.getBlock(x, y, z) == block) {
+            try {
+                return (byte) MathHelper.clamp_int(block.getLightValue(blockAccess, x, y, z), 0, 15);
+            } catch (RuntimeException ignored) {}
+        }
+        return (byte) block.getLightValue();
+    }
+
+    private static ContextAwareChunkVertexEncoder contextEncoder(ChunkBuildBuffers buffers, Material material) {
+        return buffers.get(material).getEncoder() instanceof ContextAwareChunkVertexEncoder encoder ? encoder : null;
+    }
+
     private static int resolveTeBlockId(NbtConditionalIdMap<Block> teMap, IBlockAccess blockAccess, Block block, int metadata, int x, int y, int z, ChunkBuildBuffers buffers, int pass, Material materialOverride, long currentTick) {
         // Check for TileEntity NBT-conditional shader block ID override
         if (teMap == null || !teMap.hasConditions(block) || isFluid(block)) return -1;
-        if (!(buffers.get(resolvePassMaterial(block, pass, buffers, materialOverride)).getEncoder() instanceof ContextAwareChunkVertexEncoder)) return -1;
+        if (contextEncoder(buffers, resolvePassMaterial(block, pass, buffers, materialOverride)) == null) return -1;
         final long packedPos = BlockRenderingSettings.packBlockPos(x, y, z);
         int teBlockId = BlockRenderingSettings.getCachedTeNbtId(packedPos, currentTick);
 
