@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.rendering.celeritas;
 
+import com.gtnewhorizons.angelica.api.terrain.TerrainRendering;
 import com.gtnewhorizons.angelica.glsm.GLCoreTest;
 import com.gtnewhorizons.angelica.glsm.GLSMAttribStack;
 import com.gtnewhorizons.angelica.glsm.GLSMFog;
@@ -44,6 +45,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.doReturn;
@@ -147,6 +149,18 @@ class ChunkPassCleanupTest {
             GLSMAttribStack.popStateTo(depth);
             IrisShaderProviderHolder.setProvider(previous);
             optionsField.set(null, previousOptions);
+        }
+    }
+
+    @Test
+    void hiddenRegionsSkipBatchLookup() {
+        final AngelicaChunkRenderer renderer = Reflect.allocate(AngelicaChunkRenderer.class);
+        final RenderRegion region = RenderRegionKeys.create(0, 0, 0, 0);
+        final var previous = TerrainRendering.setRegionFilter((x, y, z) -> y < 0);
+        try {
+            assertNull(renderer.getRegionBatch(null, region, null, null, null, null, false, null));
+        } finally {
+            TerrainRendering.setRegionFilter(previous);
         }
     }
 

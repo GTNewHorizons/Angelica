@@ -2,6 +2,7 @@ package com.gtnewhorizons.angelica.rendering.celeritas;
 
 import com.gtnewhorizon.gtnhlib.blockpos.BlockPos;
 import com.gtnewhorizon.gtnhlib.client.renderer.TessellatorManager;
+import com.gtnewhorizons.angelica.api.terrain.BlockMeshHook;
 import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
 import com.gtnewhorizons.angelica.rendering.RenderThreadContext;
 import com.gtnewhorizons.angelica.rendering.StateAwareTessellator;
@@ -62,12 +63,15 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 public abstract class AngelicaChunkBuilderMeshingTask extends ChunkBuilderTask<ChunkBuildOutput> {
     private static final Tracy.ZoneId Z_MESH_SECTION = Tracy.zoneId("meshSection");
     private static final Tracy.ZoneId Z_MESH_PRESCAN = Tracy.zoneId("meshPrescan");
     private static final Tracy.ZoneId Z_MESH_DEFERRED_MAIN = Tracy.zoneId("meshDeferredMain");
     private static final Tracy.ZoneId Z_MESH_FINALIZE = Tracy.zoneId("meshFinalize");
+
+    private static BlockMeshHook meshHook;
 
     protected final RenderSection render;
     protected final int buildTime;
@@ -396,7 +400,7 @@ public abstract class AngelicaChunkBuilderMeshingTask extends ChunkBuilderTask<C
                     if ((deferred.passMask() & (1 << pass)) == 0) continue;
                     if (!deferred.isShaderPackOverride()) {
                         setRenderPass(pass);
-                        if (!block.canRenderInPass(pass)) continue;
+                        if (!canRender(renderBlocks, block, x, y, z, pass)) continue;
                     }
                     final int teBlockId = resolveTeBlockId(teMap, slice, block, deferred.meta(), x, y, z, m.buffers, pass, deferred.materialOverride(), m.currentTick);
                     final byte lightValue = contextEncoder(m.buffers, resolvePassMaterial(block, pass, m.buffers, deferred.materialOverride())) == null ? 0 : resolveLightValue(block, slice, x, y, z);
@@ -512,7 +516,7 @@ public abstract class AngelicaChunkBuilderMeshingTask extends ChunkBuilderTask<C
                 }
             } else {
                 // Normal block rendering
-                canRender = !canRenderOffThread || block.canRenderInPass(pass);
+                canRender = !canRenderOffThread || canRender(renderBlocks, block, x, y, z, pass);
             }
 
             if (canRender) {
@@ -529,6 +533,16 @@ public abstract class AngelicaChunkBuilderMeshingTask extends ChunkBuilderTask<C
         if (deferredPasses != 0) {
             deferredBlocks.add(new DeferredBlock(x, y, z, block, meta, deferredPasses, deferredOverride));
         }
+    }
+
+    public static void registerMeshHook(BlockMeshHook hook) {
+        if (meshHook != null) throw new IllegalStateException("Block mesh hook already registered");
+        meshHook = Objects.requireNonNull(hook);
+    }
+
+    private static boolean canRender(RenderBlocks renderer, Block block, int x, int y, int z, int pass) {
+        return block.canRenderInPass(pass)
+            || meshHook != null && meshHook.extraPass(renderer.blockAccess, block, x, y, z, pass);
     }
 
     protected void renderBlock(Block block, int metadata, int x, int y, int z, int pass, Tessellator tessellator, RenderBlocks renderBlocks, ChunkBuildBuffers buffers, AngelicaChunkBuildContext buildContext, BlockRenderContext blockRenderContext, int originX, int originY, int originZ, Material materialOverride, boolean isShaderPackOverride, NbtConditionalIdMap<Block> teMap, long currentTick) {
@@ -637,7 +651,12 @@ public abstract class AngelicaChunkBuilderMeshingTask extends ChunkBuilderTask<C
         final boolean storedFluid = ModStatus.isLiquidLoggedLoaded && renderBlocks.blockAccess.getBlock(x, y, z) != block;
         if (storedFluid) LiquidLoggedRenderAPI.beginStoredFluid();
         try {
-            renderBlocks.renderBlockByRenderType(block, x, y, z);
+            final boolean entered = meshHook != null && meshHook.begin(renderBlocks, block, x, y, z, pass);
+            try {
+                renderBlocks.renderBlockByRenderType(block, x, y, z);
+            } finally {
+                if (entered) meshHook.end();
+            }
         } finally {
             if (storedFluid) LiquidLoggedRenderAPI.endStoredFluid();
         }

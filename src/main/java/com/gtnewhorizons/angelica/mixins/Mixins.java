@@ -525,6 +525,8 @@ public enum Mixins implements IMixins {
             , "celeritas.terrain.MixinChunkRenderList"
             , "celeritas.terrain.MixinVisibleChunkCollector"
             , "celeritas.terrain.MixinRenderListManager"
+            , "celeritas.terrain.MixinViewport"
+            , "celeritas.terrain.MixinOcclusionCuller"
             , "celeritas.terrain.MixinSectionRenderDataStorage"
             , "celeritas.terrain.MixinSharedQuadIndexBuffer"
             , "celeritas.terrain.MixinRenderRegionManager"

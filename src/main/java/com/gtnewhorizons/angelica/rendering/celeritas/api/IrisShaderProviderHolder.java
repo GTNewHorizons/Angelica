@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.rendering.celeritas.api;
 
+import com.gtnewhorizons.angelica.api.terrain.TerrainView;
 import org.jetbrains.annotations.Nullable;
 
 public final class IrisShaderProviderHolder {
@@ -26,6 +27,6 @@ public final class IrisShaderProviderHolder {
     }
 
     public static boolean shouldUseFaceCulling() {
-        return provider == null || provider.shouldUseFaceCulling();
+        return (isShadowPass() || !TerrainView.current().disableCulling()) && (provider == null || provider.shouldUseFaceCulling());
     }
 }
