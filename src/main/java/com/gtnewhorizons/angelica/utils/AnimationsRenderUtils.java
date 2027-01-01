@@ -9,6 +9,7 @@ import com.gtnewhorizons.angelica.mixins.interfaces.ITexturesCache;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.resources.data.AnimationMetadataSection;
 import net.minecraft.util.IIcon;
 import net.minecraft.world.IBlockAccess;
 
@@ -67,6 +68,19 @@ public class AnimationsRenderUtils {
         public void execute() {
             sprite.angelica$markNeedsAnimationUpdate();
         }
+    }
+
+    public static void skipAnimationTicks(TextureAtlasSprite sprite, int ticks) {
+        final AnimationMetadataSection animation = sprite.animationMetadata;
+        if (animation == null) return;
+        final int frames = animation.getFrameCount();
+        int cycle = 0;
+        for (int i = 0; i < frames; i++) cycle += Math.max(1, animation.getFrameTimeSingle(i));
+        int frame = sprite.frameCounter;
+        int tick = (sprite.tickCounter + ticks) % cycle;
+        for (int time; tick >= (time = Math.max(1, animation.getFrameTimeSingle(frame))); tick -= time) frame = (frame + 1) % frames;
+        sprite.frameCounter = frame;
+        sprite.tickCounter = tick;
     }
 
     public static void markBlockTextureForUpdate(IIcon icon) {

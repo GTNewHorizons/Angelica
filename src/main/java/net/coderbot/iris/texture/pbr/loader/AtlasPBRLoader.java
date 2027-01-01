@@ -215,7 +215,7 @@ public class AtlasPBRLoader implements PBRTextureLoader<TextureMap> {
 			return;
 		}
 
-        if ((Object) source instanceof IPatchedTextureAtlasSprite patched) {
+        if (source instanceof IPatchedTextureAtlasSprite patched) {
             patched.angelica$flushDryRunTicks();
         }
 
