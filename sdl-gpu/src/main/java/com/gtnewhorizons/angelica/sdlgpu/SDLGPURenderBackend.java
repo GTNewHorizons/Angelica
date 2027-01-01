@@ -1495,7 +1495,7 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
         }
     }
 
-    @Override public void drawBuffer(int mode) { /* render target config */ }
+    @Override public void drawBuffer(int mode) { drawBuffers(mode); }
 
     @Override public void dispatchCompute(int numGroupsX, int numGroupsY, int numGroupsZ) {
         final ContextState st = s();
