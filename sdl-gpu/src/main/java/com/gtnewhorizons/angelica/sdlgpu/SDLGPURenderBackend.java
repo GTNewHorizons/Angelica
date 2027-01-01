@@ -223,6 +223,11 @@ public class SDLGPURenderBackend extends GpuRenderBackend {
 
     private static final ThreadRegistry<ContextState> registeredStates = new ThreadRegistry<>(new ContextState[0]);
 
+    // For mods that draw with SDL GPU themselves
+    public FrameManager frameManager() { return frameManager; }
+    public ResourceManager resourceManager() { return resourceManager; }
+    public ContextState contextState() { return s(); }
+
     private static ContextState s() {
         final ContextState st = registeredStates.current();
         return st != null ? st : registerState();
