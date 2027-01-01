@@ -2,6 +2,7 @@ package com.gtnewhorizons.angelica.commands;
 
 // Debug commands adapted from Beddium by Ven and FalsePattern
 
+import com.gtnewhorizons.angelica.client.gui.FontEffectsScreen;
 import com.gtnewhorizons.angelica.config.AngelicaConfig;
 import com.gtnewhorizons.angelica.config.SystemProperties;
 import com.gtnewhorizons.angelica.api.debug.DebugScreenEntryStatus;
@@ -20,12 +21,16 @@ import com.gtnewhorizons.angelica.glsm.profiling.TracyBackend;
 import com.gtnewhorizons.angelica.rendering.IsbrhTestRenderer;
 import com.gtnewhorizons.angelica.rendering.RenderRecovery;
 import com.gtnewhorizons.angelica.rendering.celeritas.CeleritasWorldRenderer;
+import cpw.mods.fml.common.FMLCommonHandler;
+import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import cpw.mods.fml.common.gameevent.TickEvent;
 import net.minecraft.client.Minecraft;
 import net.minecraft.command.CommandBase;
 import net.minecraft.command.ICommand;
 import net.minecraft.command.ICommandSender;
 import net.minecraft.server.integrated.IntegratedServer;
 import net.minecraft.util.ChatComponentText;
+import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.util.EnumChatFormatting;
 
 import java.util.ArrayList;
@@ -40,8 +45,11 @@ public class AngelicaCommand extends CommandBase {
     private static final String[] SUBCOMMANDS = buildSubcommands();
     private static final String USAGE = "/angelica <" + String.join("|", SUBCOMMANDS) + ">";
 
+    private boolean fontPreviewPending;
+
     private static Map<String, String> buildHelp() {
         final Map<String, String> help = new LinkedHashMap<>();
+        help.put("texteffects", helpLine("texteffects", "Preview registered font effects"));
         help.put("shaders", helpLine("shaders <set|get|reset|profile|import|pack|debug|cache|screenshots|reload>", "Change shader pack settings"));
         if (SystemProperties.debugTooling()) {
             help.put("wireframe", helpLine("wireframe", "Toggle wireframe rendering"));
@@ -157,8 +165,28 @@ public class AngelicaCommand extends CommandBase {
             case "profile"   -> handleProfile(sender, args);
             case "tracy"     -> handleTracy(sender, args);
             case "crashtest" -> handleCrashTest(sender, args);
+            case "texteffects" -> handleTextEffects(sender);
             case "shaders"   -> ShaderSettingsCommand.process(sender, Arrays.copyOfRange(args, 1, args.length));
         }
+    }
+
+    private void handleTextEffects(ICommandSender sender) {
+        if (!AngelicaConfig.enableFontRenderer) {
+            sender.addChatMessage(new ChatComponentTranslation("angelica.font.effects.disabled"));
+            return;
+        }
+        if (fontPreviewPending) return;
+        // GuiChat closes after dispatch, so open the preview at the end of the tick.
+        fontPreviewPending = true;
+        FMLCommonHandler.instance().bus().register(this);
+    }
+
+    @SubscribeEvent
+    public void openFontPreview(TickEvent.ClientTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
+        FMLCommonHandler.instance().bus().unregister(this);
+        fontPreviewPending = false;
+        Minecraft.getMinecraft().displayGuiScreen(new FontEffectsScreen());
     }
 
     private void handleWireframe(ICommandSender sender) {

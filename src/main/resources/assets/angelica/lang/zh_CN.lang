@@ -235,6 +235,12 @@ sodium.options.upload_method.map_buffer=内存映射 (MapBufferRange)
 sodium.options.enable_deferred_batching.name=延迟粒子渲染
 sodium.options.enable_deferred_batching.tooltip=按层合并粒子绘制调用，减少绘制次数。如果粒子渲染不正确请禁用此项
 
+angelica.font.effects.title=字体效果  %s / %s
+angelica.font.effects.sample=浮动文字 12345
+angelica.font.effects.palette=配色
+angelica.font.effects.off=已关闭
+angelica.font.effects.disabled=请启用 Angelica 字体渲染器以预览效果。
+
 sodium.options.pages.text=文字效果
 options.angelica.texteffects.rgb_colors=RGB 颜色
 options.angelica.texteffects.rgb_colors.tooltip=使用 %s 格式指定十六进制颜色
@@ -252,6 +258,7 @@ options.angelica.texteffects.drop_shadow=阴影
 options.angelica.texteffects.drop_shadow.tooltip=使用 %s 切换阴影，使用以下格式指定阴影颜色
 options.angelica.texteffects.ampersand_conversion=转换 & 格式码
 options.angelica.texteffects.ampersand_conversion.tooltip=绘制时将以 %s 开头的代码转换为格式码
+angelica.font.effects.clear=清除叠加
 options.angelica.texteffects.effect.tooltip=启用 %s 效果。输入格式为 %s
 options.angelica.texteffects.angelica.obfuscated=乱码
 options.angelica.texteffects.angelica.bold=粗体
