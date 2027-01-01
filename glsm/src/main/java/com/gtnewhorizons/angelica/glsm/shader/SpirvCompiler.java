@@ -1,15 +1,19 @@
 package com.gtnewhorizons.angelica.glsm.shader;
 
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
 import me.eigenraven.lwjgl3ify.api.Lwjgl3Aware;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.util.shaderc.Shaderc;
+import org.lwjgl.util.spvc.Spv;
 import org.lwjgl.system.MemoryUtil;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.IntBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -29,6 +33,7 @@ public final class SpirvCompiler {
         return c;
     });
 
+    private static final int SPIRV_HEADER_WORDS = 5;
     private static final Path FAILURE_DIR = Paths.get("shaderc_failures");
     private static final AtomicInteger FAILURE_COUNTER = new AtomicInteger();
 
@@ -136,6 +141,10 @@ public final class SpirvCompiler {
                 if (spirv == null || spirv.remaining() == 0) {
                     return new Result(null, "shaderc returned empty SPIR-V", null);
                 }
+                if (cleanSrc.contains("rayQuery") && losesAccelerationStructure(spirv)) {
+                    return new Result(null, "a ray query has no acceleration structure: nothing can bind one here, and the compiler drops one made from an address "
+                        + "unless the argument of rayQueryInitializeEXT itself reads a sampler: accelerationStructureEXT(address + uint64_t(textureSize(aSampler, 0).x & 0))", null);
+                }
 
                 final ByteBuffer copy = MemoryUtil.memAlloc(spirv.remaining());
                 copy.put(spirv);
@@ -150,6 +159,33 @@ public final class SpirvCompiler {
         } finally {
             Shaderc.shaderc_compile_options_release(optionsHandle);
         }
+    }
+
+    static boolean losesAccelerationStructure(ByteBuffer spirv) {
+        final IntBuffer words = spirv.slice().order(ByteOrder.nativeOrder()).asIntBuffer();
+        final IntOpenHashSet pointers = new IntOpenHashSet();
+        final IntOpenHashSet structures = new IntOpenHashSet();
+        int type = 0;
+        for (int at = SPIRV_HEADER_WORDS, count; at < words.limit(); at += count) {
+            count = words.get(at) >>> 16;
+            switch (words.get(at) & 0xFFFF) {
+                case Spv.SpvOpTypeAccelerationStructureKHR -> type = words.get(at + 1);
+                case Spv.SpvOpTypePointer -> {
+                    if (type != 0 && words.get(at + 3) == type) pointers.add(words.get(at + 1));
+                }
+                case Spv.SpvOpVariable -> {
+                    if (pointers.contains(words.get(at + 1))) return true;
+                }
+                case Spv.SpvOpConvertUToAccelerationStructureKHR -> structures.add(words.get(at + 2));
+                case Spv.SpvOpFunctionCall -> {
+                    if (words.get(at + 1) == type) structures.add(words.get(at + 2));
+                }
+                case Spv.SpvOpRayQueryInitializeKHR -> {
+                    if (!structures.contains(words.get(at + 2))) return true;
+                }
+            }
+        }
+        return false;
     }
 
     public static String preprocess(String source, int shaderKind, String debugName, Options opts) {

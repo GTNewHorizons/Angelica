@@ -76,7 +76,7 @@ jobs:
       - name: Run Vulkan tests
         env:
           SDL_VIDEO_DRIVER: offscreen
-        run: ./gradlew --build-cache --stacktrace --continue :vulkan:test :vulkan:vulkanRigTest :vulkan:vulkanGlRigTest :vulkan:vulkanGlRigTestFallbacks :lwjgl-vulkan:distJar -Dangelica.vulkan.allowCpuDevice=true
+        run: ./gradlew --build-cache --stacktrace --continue :vulkan:test :vulkan:vulkanRigTest :vulkan:vulkanGlRigTest :vulkan:vulkanGlRigTestFallbacks :vulkan:vulkanGlRigTestAccess :lwjgl-vulkan:distJar -Dangelica.vulkan.allowCpuDevice=true
       - name: Check LWJGL did not extract natives to the shared temp dir
         run: test ! -e "/tmp/lwjgl_$USER"
       - name: Attach Vulkan test results

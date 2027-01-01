@@ -3,6 +3,8 @@ package com.gtnewhorizons.angelica.vulkan.shader;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.spirv.transform.SamplerOverflow;
 import com.gtnewhorizons.angelica.vulkan.device.DeviceFeature;
+import it.unimi.dsi.fastutil.ints.IntList;
+import it.unimi.dsi.fastutil.ints.IntLists;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
@@ -18,7 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-public record StageLayout(@Nullable ShaderType stage, List<Resource> resources, List<Varying> inputs, List<Varying> outputs, Map<String, Integer> uniformLocations, List<Attribute> attributes, Set<String> readUniforms, Set<DeviceFeature> features, int unknownCapability, int traits, long executionModes) {
+public record StageLayout(@Nullable ShaderType stage, List<Resource> resources, List<Varying> inputs, List<Varying> outputs, Map<String, Integer> uniformLocations, List<Attribute> attributes, Set<String> readUniforms, Set<DeviceFeature> features, IntList unknownCapabilities, int traits, long executionModes) {
 
     public static final int WRITES_POINT_SIZE = 1;
     public static final int GEOMETRY_FOR_PRIMITIVE_ID = 1 << 1;
@@ -28,7 +30,7 @@ public record StageLayout(@Nullable ShaderType stage, List<Resource> resources, 
     private static final int CLIP_DISTANCES_SHIFT = 5;
 
     public static final int NO_BINDING = -1;
-    public static final int NO_CAPABILITY = -1;
+    public static final IntList NO_CAPABILITY = IntLists.emptyList();
 
     public static final StageLayout EMPTY = new StageLayout(null, List.of(), List.of(), List.of(), Map.of(), List.of(), Set.of(), Set.of(), NO_CAPABILITY, 0, 0L);
 

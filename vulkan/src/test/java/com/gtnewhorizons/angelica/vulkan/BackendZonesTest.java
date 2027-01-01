@@ -56,13 +56,13 @@ class BackendZonesTest {
     }
 
     @Test
-    void theBackendOpensOnlyCpuZones() throws IOException, URISyntaxException {
+    void theOnlyGpuZoneIsAroundTheCommandsOfMods() throws IOException, URISyntaxException {
         final List<String> calls = zones(Submitter.class, "com");
         calls.addAll(zones(MainThreadPump.class, Type.getInternalName(MainThreadPump.class).replace("/MainThreadPump", "")));
         calls.addAll(zones(WindowTakeover.class, "com"));
         for (String seen : List.of("frame/Submitter", "backend/MainThreadPump")) {
             assertTrue(calls.stream().anyMatch(c -> c.contains(seen)), "the scan does not see " + seen + ": " + calls);
         }
-        assertEquals(List.of(), calls.stream().filter(c -> !c.startsWith("beginCpuZone ")).toList());
+        assertEquals(List.of("beginZone in com/gtnewhorizons/angelica/vulkan/gl/VulkanNativeAccess.record"), calls.stream().filter(c -> !c.startsWith("beginCpuZone ")).toList());
     }
 }

@@ -1,15 +1,19 @@
 package com.gtnewhorizons.angelica.vulkan.device;
 
 import com.gtnewhorizons.angelica.config.SystemProperties;
+import com.gtnewhorizons.angelica.glsm.backend.DeviceRequest;
+import com.gtnewhorizons.angelica.glsm.backend.DeviceRequest.Feature;
 import com.gtnewhorizons.angelica.vulkan.device.DeviceCandidate.MemoryHeap;
 import com.gtnewhorizons.angelica.vulkan.device.DeviceCandidate.MemoryType;
 import com.gtnewhorizons.angelica.vulkan.device.DeviceCandidate.QueueFamily;
 import com.gtnewhorizons.angelica.vulkan.device.PhysicalDeviceSelector.Verdict;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.jetbrains.annotations.Nullable;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.sdl.SDLVulkan;
 import org.lwjgl.system.MemoryStack;
+import org.lwjgl.vulkan.EXTBufferDeviceAddress;
 import org.lwjgl.vulkan.VK10;
 import org.lwjgl.vulkan.VK11;
 import org.lwjgl.vulkan.VK13;
@@ -34,17 +38,17 @@ public final class VulkanProbe {
 
     public record Result(VulkanInstance instance, VkPhysicalDevice physicalDevice, VkCaps caps) {}
 
-    public static Result run(VulkanInstance.Loader loader) {
+    public static Result run(VulkanInstance.Loader loader, List<DeviceRequest> requests) {
         final VulkanInstance instance = VulkanInstance.create(loader);
         try {
-            return select(instance);
+            return select(instance, requests);
         } catch (Throwable t) {
             instance.destroy();
             throw t;
         }
     }
 
-    private static Result select(VulkanInstance instance) {
+    private static Result select(VulkanInstance instance, List<DeviceRequest> requests) {
         final DisabledPaths disabled = DisabledPaths.parse(SystemProperties.VULKAN_DISABLED_EXTENSIONS, LOG::warn);
         final List<VkPhysicalDevice> devices = physicalDevices(instance);
         final List<DeviceCandidate> candidates = new ArrayList<>(devices.size());
@@ -56,7 +60,43 @@ public final class VulkanProbe {
         final Verdict verdict = PhysicalDeviceSelector.select(candidates, new PhysicalDeviceSelector.Options(SystemProperties.VULKAN_DEVICE, SystemProperties.VULKAN_ALLOW_CPU_DEVICE, presentable));
         final VkCaps caps = VkCaps.build(verdict.candidate(), verdict.graphicsFamily(), disabled, presentable, instance.hasSurfaceMaintenance1());
         caps.logSummary(LOG);
-        return new Result(instance, devices.get(verdict.candidate().index()), caps);
+        final VkPhysicalDevice device = devices.get(verdict.candidate().index());
+        if (!requests.isEmpty()) answer(requests, device, caps, disabled);
+        return new Result(instance, device, caps);
+    }
+
+    private static void answer(List<DeviceRequest> requests, VkPhysicalDevice device, VkCaps caps, DisabledPaths disabled) {
+        final Set<String> listed = ExtensionNames.ofDevice(device);
+        final List<DeviceRequest> granted = new ArrayList<>(requests.size());
+        for (DeviceRequest request : requests) {
+            final String problem = problem(request, device, caps, disabled, listed);
+            request.problem = problem;
+            if (problem == null) granted.add(request);
+            LOG.info("Vulkan request of {}: {}", request.mod, problem == null ? "granted, " + String.join(" ", request.extensions) : problem);
+        }
+        caps.granted(List.copyOf(granted));
+    }
+
+    private static @Nullable String problem(DeviceRequest request, VkPhysicalDevice device, VkCaps caps, DisabledPaths disabled, Set<String> listed) {
+        if (disabled.allOptional()) return "angelica.vulkan.disableExtension=all is set";
+        for (String name : request.extensions) {
+            if (!listed.contains(name)) return "The graphics driver has no " + name;
+            if (name.equals(EXTBufferDeviceAddress.VK_EXT_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME)) return name + " excludes bufferDeviceAddress of VkPhysicalDeviceVulkan12Features, use that instead";
+            final DeviceExt ext = DeviceExt.byToken(name);
+            if (ext != null && disabled.disables(ext)) return "angelica.vulkan.disableExtension switches " + name + " off";
+        }
+        for (Feature f : request.features) {
+            final String instead = FeatureChain.replacement(f.structType());
+            if (instead != null) return "The struct with VkStructureType " + f.structType() + " cannot be used here, name the feature with " + instead;
+        }
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            final FeatureChain chain = caps.queryFor(request, stack);
+            VK11.vkGetPhysicalDeviceFeatures2(device, chain.head());
+            for (Feature f : request.features) {
+                if (!chain.has(f)) return "The graphics driver lacks the feature at offset " + f.offset() + " of the struct with VkStructureType " + f.structType();
+            }
+        }
+        return null;
     }
 
     private static List<VkPhysicalDevice> physicalDevices(VulkanInstance instance) {

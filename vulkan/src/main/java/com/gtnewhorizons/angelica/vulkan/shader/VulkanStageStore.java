@@ -9,6 +9,8 @@ import com.gtnewhorizons.angelica.vulkan.shader.StageLayout.ImageType;
 import com.gtnewhorizons.angelica.vulkan.shader.StageLayout.Kind;
 import com.gtnewhorizons.angelica.vulkan.shader.StageLayout.Resource;
 import com.gtnewhorizons.angelica.vulkan.shader.StageLayout.Varying;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.ints.IntList;
 
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -30,7 +32,7 @@ import static com.gtnewhorizons.angelica.glsm.shader.ShaderCacheIO.writeStr;
 
 public final class VulkanStageStore extends StageStore<StageLayout> {
 
-    private static final int FORMAT_VERSION = 1;
+    private static final int FORMAT_VERSION = 2;
 
     public VulkanStageStore(TransformOptions options) {
         super("vk", FORMAT_VERSION, options);
@@ -107,7 +109,10 @@ public final class VulkanStageStore extends StageStore<StageLayout> {
         for (DeviceFeature feature : layout.features()) {
             writeStr(out, feature.name());
         }
-        out.writeInt(layout.unknownCapability());
+        out.writeInt(layout.unknownCapabilities().size());
+        for (int i = 0; i < layout.unknownCapabilities().size(); i++) {
+            out.writeInt(layout.unknownCapabilities().getInt(i));
+        }
         out.writeInt(layout.traits());
         out.writeLong(layout.executionModes());
     }
@@ -144,7 +149,11 @@ public final class VulkanStageStore extends StageStore<StageLayout> {
         for (int i = readCount(in); i > 0; i--) {
             features.add(DeviceFeature.valueOf(readStr(in)));
         }
+        final IntList unknownCapabilities = new IntArrayList();
+        for (int i = readCount(in); i > 0; i--) {
+            unknownCapabilities.add(in.getInt());
+        }
         return new StageLayout(stage == null ? null : ShaderType.valueOf(stage), List.copyOf(resources), inputs, outputs, Map.copyOf(uniformLocations), List.copyOf(attributes), readUniforms,
-            Collections.unmodifiableSet(features), in.getInt(), in.getInt(), in.getLong());
+            Collections.unmodifiableSet(features), unknownCapabilities, in.getInt(), in.getLong());
     }
 }

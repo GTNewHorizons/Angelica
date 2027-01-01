@@ -133,8 +133,9 @@ public final class GlRig {
         System.out.println("vk-gl-rig switched off: " + "[" + SystemProperties.VULKAN_DISABLED_EXTENSIONS + "]");
     }
 
-    private static void close() {
+    static void close() {
         if (!booted) return;
+        booted = false;
         if (lostIn == null) {
             endFrame();
             settle();

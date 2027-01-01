@@ -3,6 +3,7 @@ package com.gtnewhorizons.angelica.vulkan.window;
 import com.gtnewhorizons.angelica.config.SystemProperties;
 import com.gtnewhorizons.angelica.glsm.backend.BackendManager;
 import com.gtnewhorizons.angelica.glsm.backend.BackendStartGuard;
+import com.gtnewhorizons.angelica.glsm.backend.DeviceRequests;
 import com.gtnewhorizons.angelica.glsm.backend.RenderBackend;
 import com.gtnewhorizons.angelica.gpu.display.DisplayBridge;
 import com.gtnewhorizons.angelica.gpu.display.WindowTakeover;
@@ -78,7 +79,7 @@ public final class VulkanStart {
 
     private void createDevice() {
         failWhenAsked(StartStage.PROBE);
-        final VulkanProbe.Result found = VulkanProbe.run(VulkanInstance.Loader.SDL);
+        final VulkanProbe.Result found = VulkanProbe.run(VulkanInstance.Loader.SDL, DeviceRequests.close());
         try {
             failWhenAsked(StartStage.DEVICE);
             device = VulkanDevice.create(found.instance(), found.physicalDevice(), found.caps());

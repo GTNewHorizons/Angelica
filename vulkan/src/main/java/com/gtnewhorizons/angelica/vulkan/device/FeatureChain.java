@@ -1,12 +1,19 @@
 package com.gtnewhorizons.angelica.vulkan.device;
 
+import com.gtnewhorizons.angelica.glsm.backend.DeviceRequest;
+import com.gtnewhorizons.angelica.glsm.backend.DeviceRequest.Feature;
 import lombok.Getter;
 import lombok.experimental.Accessors;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.system.Struct;
+import org.lwjgl.vulkan.EXTBufferDeviceAddress;
 import org.lwjgl.vulkan.VK10;
+import org.lwjgl.vulkan.VK11;
+import org.lwjgl.vulkan.VK12;
+import org.lwjgl.vulkan.VK13;
+import org.lwjgl.vulkan.VK14;
 import org.lwjgl.vulkan.VkBaseOutStructure;
 import org.lwjgl.vulkan.VkPhysicalDeviceDepthClipControlFeaturesEXT;
 import org.lwjgl.vulkan.VkPhysicalDeviceFaultFeaturesEXT;
@@ -86,6 +93,52 @@ public final class FeatureChain {
         MemoryUtil.memPutAddress(struct.address() + VkBaseOutStructure.PNEXT, MemoryUtil.memGetAddress(head.address() + VkBaseOutStructure.PNEXT));
         MemoryUtil.memPutAddress(head.address() + VkBaseOutStructure.PNEXT, struct.address());
         return struct;
+    }
+
+    static @Nullable String replacement(int structType) {
+        return switch (structType) {
+            case VK11.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROTECTED_MEMORY_FEATURES, VK11.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_16BIT_STORAGE_FEATURES, VK11.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VARIABLE_POINTERS_FEATURES,
+                VK11.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SAMPLER_YCBCR_CONVERSION_FEATURES, VK11.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MULTIVIEW_FEATURES,
+                VK11.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_DRAW_PARAMETERS_FEATURES -> "VkPhysicalDeviceVulkan11Features";
+            case VK12.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_MEMORY_MODEL_FEATURES, VK12.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_HOST_QUERY_RESET_FEATURES, VK12.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES,
+                VK12.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES, VK12.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_8BIT_STORAGE_FEATURES, VK12.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_ATOMIC_INT64_FEATURES,
+                VK12.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES, VK12.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES, VK12.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SCALAR_BLOCK_LAYOUT_FEATURES,
+                VK12.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_UNIFORM_BUFFER_STANDARD_LAYOUT_FEATURES, VK12.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_SUBGROUP_EXTENDED_TYPES_FEATURES,
+                VK12.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGELESS_FRAMEBUFFER_FEATURES, VK12.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SEPARATE_DEPTH_STENCIL_LAYOUTS_FEATURES,
+                EXTBufferDeviceAddress.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES_EXT -> "VkPhysicalDeviceVulkan12Features";
+            case VK13.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRIVATE_DATA_FEATURES, VK13.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES, VK13.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TEXTURE_COMPRESSION_ASTC_HDR_FEATURES,
+                VK13.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_4_FEATURES, VK13.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_TERMINATE_INVOCATION_FEATURES,
+                VK13.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_DEMOTE_TO_HELPER_INVOCATION_FEATURES, VK13.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_CREATION_CACHE_CONTROL_FEATURES,
+                VK13.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ZERO_INITIALIZE_WORKGROUP_MEMORY_FEATURES, VK13.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_ROBUSTNESS_FEATURES,
+                VK13.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_FEATURES, VK13.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_INLINE_UNIFORM_BLOCK_FEATURES, VK13.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_INTEGER_DOT_PRODUCT_FEATURES,
+                VK13.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES -> "VkPhysicalDeviceVulkan13Features";
+            case VK14.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_4_FEATURES -> "the struct of the extension";
+            default -> null;
+        };
+    }
+
+    void add(DeviceRequest request, MemoryStack stack) {
+        for (Feature f : request.features) {
+            if (struct(f.structType()) == MemoryUtil.NULL) link(head, VkBaseOutStructure.create(stack.ncalloc(Long.BYTES, 1, DeviceRequest.MAX_STRUCT_BYTES)).sType(f.structType()));
+        }
+    }
+
+    private long struct(int type) {
+        long struct = head.address();
+        while (struct != MemoryUtil.NULL && MemoryUtil.memGetInt(struct) != type) {
+            struct = MemoryUtil.memGetAddress(struct + VkBaseOutStructure.PNEXT);
+        }
+        return struct;
+    }
+
+    boolean has(Feature f) {
+        return MemoryUtil.memGetInt(struct(f.structType()) + f.offset()) != VK10.VK_FALSE;
+    }
+
+    void enable(DeviceRequest request) {
+        for (Feature f : request.features) {
+            MemoryUtil.memPutInt(struct(f.structType()) + f.offset(), VK10.VK_TRUE);
+        }
     }
 
     public Set<DeviceFeature> supported() {

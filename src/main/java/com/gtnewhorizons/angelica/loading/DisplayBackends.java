@@ -1,11 +1,13 @@
 package com.gtnewhorizons.angelica.loading;
 
 import com.gtnewhorizons.angelica.glsm.backend.BackendOptions;
+import com.gtnewhorizons.angelica.glsm.backend.DeviceRequests;
 import com.gtnewhorizons.angelica.sdlgpu.SDLGPUGate;
 import com.gtnewhorizons.angelica.vulkan.VulkanGate;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import java.util.Objects;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -23,7 +25,9 @@ public final class DisplayBackends {
     }
 
     public static boolean takeWindow(Supplier<Object> pixelFormat) {
+        DeviceRequests.close();
         if (vulkan() && offer(LogManager.getLogger("Angelica/Vulkan"), "Vulkan", sdlGpu() ? "SDL GPU" : "OpenGL", VulkanGate::probe, VulkanGate::createDisplay, VulkanGate::fallBack, pixelFormat)) return true;
+        if (BackendOptions.vulkanRequested()) DeviceRequests.refuseAll(Objects.requireNonNullElse(VulkanGate.problem(), "Vulkan could not start, see the log"));
         return sdlGpu() && offer(LogManager.getLogger("Angelica/SDLGPU"), "SDL GPU", "OpenGL", SDLGPUGate::isDeviceReady, format -> SDLGPUGate.createSDLGPUDisplay(format, null), SDLGPUGate::fallBackToGL, pixelFormat);
     }
 

@@ -14,6 +14,8 @@ import org.jetbrains.annotations.Nullable;
 import org.lwjgl.vulkan.VK10;
 import org.lwjgl.vulkan.VkCommandBuffer;
 
+import java.util.function.LongConsumer;
+
 @Accessors(fluent = true)
 public final class CommandRecorder implements Commands {
 
@@ -48,6 +50,7 @@ public final class CommandRecorder implements Commands {
     private @Nullable PendingClear pendingClear;
     private @Nullable Groups groups;
     @Getter private long generation;
+    private boolean foreign;
 
     CommandRecorder(CommandPools pools, RecordingEpochs epochs, RecorderCounters counters, SubmitBatch batch) {
         this.pools = pools;
@@ -63,13 +66,34 @@ public final class CommandRecorder implements Commands {
     }
 
     private void begin() {
+        rejectInsideForeign();
         epochs.begin();
         current = pools.begin();
         generation++;
         if (groups != null) groups.began(current);
     }
 
+    public void foreign(LongConsumer commands) {
+        barriers.addFull();
+        final VkCommandBuffer cmd = outsideRendering();
+        current = null;
+        foreign = true;
+        try {
+            commands.accept(cmd.address());
+        } finally {
+            foreign = false;
+            current = cmd;
+            generation++;
+            barriers.addFull();
+        }
+    }
+
+    void rejectInsideForeign() {
+        if (foreign) throw new IllegalStateException("a GL call or another record() inside of the commands a mod records");
+    }
+
     public void groups(Groups g) {
+        rejectInsideForeign();
         groups = g;
         if (current != null) g.began(current);
     }

@@ -21,6 +21,8 @@ import org.lwjgl.vulkan.VkDeviceQueueCreateInfo;
 import org.lwjgl.vulkan.VkPhysicalDevice;
 import org.lwjgl.vulkan.VkQueue;
 
+import java.util.List;
+
 @Accessors(fluent = true)
 @Getter
 public final class VulkanDevice {
@@ -40,7 +42,16 @@ public final class VulkanDevice {
     }
 
     public static VulkanDevice create(VulkanInstance instance, VkPhysicalDevice physicalDevice, VkCaps caps) {
-        final VkDevice device = createHandle(physicalDevice, caps);
+        VkDevice device;
+        try {
+            device = createHandle(physicalDevice, caps);
+        } catch (VulkanUnavailableException e) {
+            if (caps.granted().isEmpty()) throw e;
+            LOG.error("The Vulkan device is made without the requests of mods: {}", e.getMessage());
+            caps.granted().forEach(request -> request.problem = e.getMessage());
+            caps.granted(List.of());
+            device = createHandle(physicalDevice, caps);
+        }
         final VulkanDevice created;
         boolean complete = false;
         try {
