@@ -4,6 +4,7 @@ import com.gtnewhorizons.angelica.glsm.GLSMTextures;
 import com.gtnewhorizons.angelica.mixins.interfaces.TextureMetadataExtension;
 import com.gtnewhorizons.angelica.rendering.TextureAtlasType;
 import com.gtnewhorizons.angelica.rendering.celeritas.SpriteExtension;
+import com.gtnewhorizons.angelica.rendering.celeritas.SpriteGrid;
 import com.gtnewhorizons.angelica.rendering.celeritas.TextureMapExtension;
 import com.gtnewhorizons.angelica.textures.atlas.AtlasAssembler;
 import com.google.common.collect.Lists;
@@ -22,8 +23,6 @@ import net.minecraft.client.renderer.texture.TextureMap;
 import net.minecraft.client.renderer.texture.TextureUtil;
 import net.minecraft.client.resources.data.TextureMetadataSection;
 import net.minecraft.util.IIcon;
-import org.embeddedt.embeddium.impl.util.collections.quadtree.QuadTree;
-import org.embeddedt.embeddium.impl.util.collections.quadtree.Rect2i;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -38,7 +37,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * QuadTree for sprite UV lookup, plus per-sprite mipmap strategy assignment.
+ * Grid for sprite UV lookup, plus per-sprite mipmap strategy assignment.
  */
 @Mixin(TextureMap.class)
 public class MixinTextureMap implements TextureMapExtension {
@@ -58,7 +57,7 @@ public class MixinTextureMap implements TextureMapExtension {
     @Final
     private TextureAtlasSprite missingImage;
     @Unique
-    private QuadTree<TextureAtlasSprite> celeritas$quadTree;
+    private SpriteGrid celeritas$spriteGrid;
     @Unique
     private int celeritas$width;
     @Unique
@@ -193,7 +192,7 @@ public class MixinTextureMap implements TextureMapExtension {
     }
 
     @Inject(method = "loadTextureAtlas", at = @At("RETURN"))
-    private void celeritas$generateQuadTree(CallbackInfo ci, @Local(ordinal = 0) Stitcher stitcher) {
+    private void celeritas$generateSpriteGrid(CallbackInfo ci, @Local(ordinal = 0) Stitcher stitcher) {
         if (angelica$isBlockAtlas()) {
             GLSMTextures.markTextureAsAtlas(((TextureMap) (Object) this).getGlTextureId(),
                 ((SpriteExtension) this.missingImage).angelica$getGutterWidth());
@@ -205,14 +204,12 @@ public class MixinTextureMap implements TextureMapExtension {
         this.celeritas$width = stitcher.getCurrentWidth();
         this.celeritas$height = stitcher.getCurrentHeight();
 
-        final Rect2i treeRect = new Rect2i(0, 0, celeritas$width, celeritas$height);
-        final int minSize = this.mapUploadedSprites.values().stream().mapToInt(sprite -> Math.max(sprite.getIconWidth(), sprite.getIconHeight())).min().orElse(0);
-        this.celeritas$quadTree = new QuadTree<>(treeRect, minSize, this.mapUploadedSprites.values(), sprite -> new Rect2i(sprite.getOriginX(), sprite.getOriginY(), sprite.getIconWidth(), sprite.getIconHeight()));
+        this.celeritas$spriteGrid = new SpriteGrid(celeritas$width, celeritas$height, this.mapUploadedSprites.values());
     }
 
     @Override
     public TextureAtlasSprite celeritas$findFromUV(float u, float v) {
-        if (celeritas$quadTree == null) return null;
-        return this.celeritas$quadTree.find(Math.round(u * this.celeritas$width), Math.round(v * this.celeritas$height));
+        if (celeritas$spriteGrid == null) return null;
+        return this.celeritas$spriteGrid.find(Math.round(u * this.celeritas$width), Math.round(v * this.celeritas$height));
     }
 }
