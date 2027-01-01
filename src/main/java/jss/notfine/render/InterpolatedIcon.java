@@ -23,7 +23,11 @@ public class InterpolatedIcon extends TextureAtlasSprite {
 
 	@Override
 	public void updateAnimation() {
+		final int prevFrame = this.frameCounter;
 		super.updateAnimation();
+		if (this.tickCounter == 0 && this.frameCounter != prevFrame) {
+			return;
+		}
 		try {
 			updateAnimationInterpolated();
 		} catch (Exception e) {

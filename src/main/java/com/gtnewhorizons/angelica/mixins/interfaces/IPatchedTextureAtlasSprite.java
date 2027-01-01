@@ -6,4 +6,6 @@ public interface IPatchedTextureAtlasSprite {
     boolean angelica$needsAnimationUpdate();
     void angelica$unmarkNeedsAnimationUpdate();
     boolean angelica$tickAnimation(boolean onlyVisible);
+    /** Applies the deferred dry-run ticks; call before reading frameCounter or tickCounter. */
+    void angelica$flushDryRunTicks();
 }
