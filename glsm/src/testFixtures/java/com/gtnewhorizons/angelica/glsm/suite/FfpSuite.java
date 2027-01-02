@@ -205,6 +205,24 @@ public abstract class FfpSuite extends DrawRows {
         assertDrawn(Tex.rgba(51, 102, 153, 255), "drawn");
     }
 
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"gl_FrontLightProduct[2].diffuse", "gl_FrontLightModelProduct.sceneColor"})
+    void anOwnShaderSeesTheCurrentColorAsTheMaterial(String value) {
+        GLSMLighting.glLight(GL11.GL_LIGHT2, GL11.GL_DIFFUSE, floats(0.2f, 0.4f, 1f, 1f));
+        GLSMLighting.glLightModel(GL11.GL_LIGHT_MODEL_AMBIENT, floats(0.2f, 0.4f, 1f, 1f));
+        GLSMLighting.glMaterial(GL11.GL_FRONT_AND_BACK, GL11.GL_AMBIENT_AND_DIFFUSE, floats(1f, 1f, 1f, 1f));
+        GLSMPrograms.glUseProgram(programs.link(Draw.POSITION_VS, "#version 120\nvoid main() { gl_FragColor = vec4(" + value + ".rgb, 1.0); }\n"));
+        draw.fill();
+        assertDrawn(rgba(51, 102, 255, 255), "the material");
+        GLSMCurrentAttribs.glColor4f(1f, 0f, 0f, 1f);
+        GLSMEnable.glEnable(GL11.GL_COLOR_MATERIAL);
+        draw.fill();
+        assertDrawn(rgba(51, 0, 0, 255), "red when enabled");
+        GLSMCurrentAttribs.glColor4f(0f, 1f, 0f, 1f);
+        draw.fill();
+        assertDrawn(rgba(0, 102, 0, 255), "green while enabled");
+    }
+
     private void compare(Runnable baked, Runnable instanced, int minCoverageDivisor) {
         baked.run();
         final int[] reference = target.read();

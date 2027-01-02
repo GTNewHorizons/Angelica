@@ -98,6 +98,8 @@ public class GLContextState {
     public int programGeneration;
     public int drawFramebufferGeneration;
 
+    static final int LIGHT_COUNT = 8;
+
     public static final int GEN_BLEND = 0;
     public static final int GEN_DEPTH = 1;
     public static final int GEN_STENCIL = 2;
@@ -317,8 +319,8 @@ public class GLContextState {
     public final MatrixModeStack matrixMode = member(new MatrixModeStack(StackIdAllocator.nextId()));
     public final Matrix4fStack modelViewMatrix = new Matrix4fStack(GLStateManager.MAX_MODELVIEW_STACK_DEPTH);
     public final Matrix4fStack projectionMatrix = new Matrix4fStack(GLStateManager.MAX_PROJECTION_STACK_DEPTH);
-    public final BooleanStateStack[] lightStates = new BooleanStateStack[8];
-    public final LightStateStack[] lightDataStates = new LightStateStack[8];
+    public final BooleanStateStack[] lightStates = new BooleanStateStack[LIGHT_COUNT];
+    public final LightStateStack[] lightDataStates = new LightStateStack[LIGHT_COUNT];
     public final BooleanStateStack colorMaterial = track(new BooleanStateStack(GL11.GL_COLOR_MATERIAL, false, true));
     public final IntegerStateStack colorMaterialFace = member(new IntegerStateStack(GL11.GL_FRONT_AND_BACK, StackIdAllocator.nextId()));
     public final IntegerStateStack colorMaterialParameter = member(new IntegerStateStack(GL11.GL_AMBIENT_AND_DIFFUSE, StackIdAllocator.nextId()));
