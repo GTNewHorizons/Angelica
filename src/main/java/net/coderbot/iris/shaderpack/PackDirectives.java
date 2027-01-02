@@ -47,6 +47,7 @@ public class PackDirectives {
 	private boolean concurrentCompute;
 	@Getter private boolean oldHandLight;
 	@Getter private boolean prepareBeforeShadow;
+	@Getter private boolean beaconBeamShadow;
 	@Getter private boolean supportsColorCorrection;
 	@Getter private boolean supportsEndFlash;
 	@Getter private int fallbackTex;
@@ -99,6 +100,7 @@ public class PackDirectives {
 		explicitFlips = properties.getExplicitFlips();
 		scaleOverrides = properties.getTextureScaleOverrides();
 		prepareBeforeShadow = properties.getPrepareBeforeShadow().orElse(false);
+		beaconBeamShadow = properties.getBeaconBeamShadow().orElse(false);
 		particleRenderingSettings = properties.getParticleRenderingSettings();
 		textureMap = properties.getCustomTexturePatching();
 	}
@@ -118,6 +120,7 @@ public class PackDirectives {
 		explicitFlips = directives.explicitFlips;
 		scaleOverrides = directives.scaleOverrides;
 		prepareBeforeShadow = directives.prepareBeforeShadow;
+		beaconBeamShadow = directives.beaconBeamShadow;
 		particleRenderingSettings = directives.particleRenderingSettings;
 		textureMap = directives.textureMap;
 	}

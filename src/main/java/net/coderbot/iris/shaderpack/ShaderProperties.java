@@ -87,6 +87,7 @@ public class ShaderProperties {
 	@Getter private OptionalBoolean rainDepth = OptionalBoolean.DEFAULT;
 	@Getter private OptionalBoolean concurrentCompute = OptionalBoolean.DEFAULT;
 	@Getter private OptionalBoolean beaconBeamDepth = OptionalBoolean.DEFAULT;
+	@Getter private OptionalBoolean beaconBeamShadow = OptionalBoolean.DEFAULT;
 	@Getter private OptionalBoolean separateAo = OptionalBoolean.DEFAULT;
 	@Getter private OptionalBoolean breaksAnisotropy = OptionalBoolean.DEFAULT;
 	@Getter private OptionalBoolean voxelizeLightBlocks = OptionalBoolean.DEFAULT;
@@ -256,6 +257,7 @@ public class ShaderProperties {
 			handleBooleanDirective(key, value, "rain.depth", bool -> rainDepth = bool);
 			handleBooleanDirective(key, value, "allowConcurrentCompute", bool -> concurrentCompute = bool);
 			handleBooleanDirective(key, value, "beacon.beam.depth", bool -> beaconBeamDepth = bool);
+			handleBooleanDirective(key, value, "beacon.beam.shadow", bool -> beaconBeamShadow = bool);
 			handleBooleanDirective(key, value, "separateAo", bool -> separateAo = bool);
 			handleBooleanDirective(key, value, "breaksAnisotropy", bool -> breaksAnisotropy = bool);
 			handleBooleanDirective(key, value, "voxelizeLightBlocks", bool -> voxelizeLightBlocks = bool);

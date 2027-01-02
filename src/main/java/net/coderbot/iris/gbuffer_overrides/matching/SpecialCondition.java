@@ -4,5 +4,6 @@ public enum SpecialCondition {
 	ENTITY_EYES,
 	BEACON_BEAM,
 	GLINT,
-	LIGHTNING
+	LIGHTNING,
+	ENERGY_SWIRL
 }

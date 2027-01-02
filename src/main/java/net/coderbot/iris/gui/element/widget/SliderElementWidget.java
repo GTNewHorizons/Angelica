@@ -46,6 +46,7 @@ public class SliderElementWidget extends StringElementWidget {
 	}
 
 	public void drawDragged(int mouseX, int mouseY, float tickDelta) {
+		Iris.getRealtimeSettings().markChanging();
 		this.drawScreen(lastX, lastY, lastWidth, lastHeight, mouseX, mouseY, tickDelta, false);
 	}
 

@@ -22,9 +22,11 @@ import net.coderbot.iris.gl.program.ProgramSamplers;
 import net.coderbot.iris.gl.program.ProgramUniforms;
 import net.coderbot.iris.gl.shader.ProgramCreator;
 import net.coderbot.iris.gl.state.FogMode;
+import net.coderbot.iris.layer.GbufferPrograms;
 import net.coderbot.iris.pipeline.DeferredWorldRenderingPipeline;
 import net.coderbot.iris.pipeline.PatchedShaderPrinter;
 import net.coderbot.iris.pipeline.ShadowRenderer;
+import net.coderbot.iris.pipeline.WorldRenderingPhase;
 import net.coderbot.iris.pipeline.transform.PatchShaderType;
 import net.coderbot.iris.pipeline.transform.TransformPatcher;
 import net.coderbot.iris.samplers.IrisSamplers;
@@ -68,6 +70,7 @@ public class IrisGenericRenderProgram implements IDhApiGenericObjectShaderProgra
     private final int va;
     private final int uBlockLight;
     private final int uSkyLight;
+    private final int renderStage;
 
     // This will bind  AbstractVertexAttribute
     private IrisGenericRenderProgram(int id, String name, boolean isShadowPass, boolean translucent, BlendModeOverride override, BufferBlendOverride[] bufferBlendOverrides, CustomUniforms customUniforms, DeferredWorldRenderingPipeline pipeline) {
@@ -102,6 +105,7 @@ public class IrisGenericRenderProgram implements IDhApiGenericObjectShaderProgra
         this.instancedShaderProjectionModelViewMatrixUniform = this.tryGetUniformLocation2("uProjectionMvm");
         this.uBlockLight = this.tryGetUniformLocation2("uBlockLight");
         this.uSkyLight = this.tryGetUniformLocation2("uSkyLight");
+        this.renderStage = this.tryGetUniformLocation2("renderStage");
     }
 
     public static IrisGenericRenderProgram createProgram(String name, boolean isShadowPass, boolean translucent, ProgramSource source, CustomUniforms uniforms, DeferredWorldRenderingPipeline pipeline) {
@@ -252,7 +256,9 @@ public class IrisGenericRenderProgram implements IDhApiGenericObjectShaderProgra
             boxGroup.getBlockLight());
         this.setUniform(this.uSkyLight,
             boxGroup.getSkyLight());
-
+        // Set the uniform directly: changing the current phase could bind a gbuffers program over this one
+        final WorldRenderingPhase phase = DHCompatInternal.isCloudGroup(boxGroup.getResourceLocationPath()) ? WorldRenderingPhase.CLOUDS : GbufferPrograms.getCurrentPhase();
+        this.setUniform(this.renderStage, phase.ordinal());
     }
 
     @Override

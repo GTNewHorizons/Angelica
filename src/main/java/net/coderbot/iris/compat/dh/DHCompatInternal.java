@@ -308,6 +308,10 @@ public class DHCompatInternal {
         return ShadowRenderingState.areShadowsCurrentlyBeingRendered() ? genericShadowShader : genericShader;
     }
 
+    static boolean isCloudGroup(String resourceLocationPath) {
+        return resourceLocationPath.equalsIgnoreCase("Clouds");
+    }
+
     public boolean avoidRenderingClouds() {
         return pipeline != null && (pipeline.getDHCloudSetting() == CloudSetting.OFF || (pipeline.getDHCloudSetting() == CloudSetting.DEFAULT && pipeline.getCloudSetting() == CloudSetting.OFF));
     }

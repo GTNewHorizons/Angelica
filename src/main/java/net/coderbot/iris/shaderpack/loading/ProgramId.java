@@ -18,6 +18,8 @@ public enum ProgramId {
 	ShadowEntities(ProgramGroup.Shadow, "entities", Shadow, BlendModeOverride.OFF),
 	ShadowLightning(ProgramGroup.Shadow, "lightning", ShadowEntities, BlendModeOverride.OFF),
 	ShadowBlock(ProgramGroup.Shadow, "block", Shadow, BlendModeOverride.OFF),
+	ShadowBeaconBeam(ProgramGroup.Shadow, "beaconbeam", ShadowEntities, BlendModeOverride.OFF),
+	ShadowEnergySwirl(ProgramGroup.Shadow, "energy_swirl", ShadowEntities, BlendModeOverride.OFF),
 
 	Basic(ProgramGroup.Gbuffers, "basic"),
 	Line(ProgramGroup.Gbuffers, "line", Basic),
@@ -44,6 +46,7 @@ public enum ProgramId {
 	Entities(ProgramGroup.Gbuffers, "entities", TexturedLit),
 	EntitiesTrans(ProgramGroup.Gbuffers, "entities_translucent", Entities),
 	EntitiesGlowing(ProgramGroup.Gbuffers, "entities_glowing", Entities),
+	EnergySwirl(ProgramGroup.Gbuffers, "energy_swirl", Entities),
 	Lightning(ProgramGroup.Gbuffers, "lightning", Entities),
 	Particles(ProgramGroup.Gbuffers, "particles", TexturedLit),
 	ParticlesTrans(ProgramGroup.Gbuffers, "particles_translucent", Particles),

@@ -27,6 +27,7 @@ import com.gtnewhorizons.angelica.rendering.tesr.SectionBuiltBlockEntity;
 import com.gtnewhorizons.angelica.rendering.tesr.TesrBatchRenderer;
 import com.gtnewhorizons.angelica.rendering.tesr.TileEntityLight;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
+import com.gtnewhorizons.angelica.rendering.DeferredEntityOverlay;
 import com.gtnewhorizons.angelica.rendering.PlayerReflectionCapture;
 import com.gtnewhorizons.angelica.rendering.RenderingState;
 import com.gtnewhorizons.angelica.rendering.celeritas.AngelicaRenderSectionManager;
@@ -68,6 +69,7 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.profiler.Profiler;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.tileentity.TileEntityBeacon;
 import net.minecraft.world.World;
 import org.embeddedt.embeddium.impl.render.viewport.Viewport;
 import org.embeddedt.embeddium.impl.render.viewport.ViewportProvider;
@@ -134,6 +136,7 @@ public class ShadowRenderer {
 	private final boolean shouldRenderPlayer;
 	private final boolean shouldRenderBlockEntities;
 	private final boolean shouldRenderLightBlockEntities;
+	private final boolean shouldRenderBeaconBeams;
 	private final float sunPathRotation;
 	private final List<MipmapPass> mipmapPasses = new ArrayList<>();
 	private final String debugStringOverall;
@@ -233,6 +236,7 @@ public class ShadowRenderer {
 		this.shouldRenderPlayer = shadowDirectives.shouldRenderPlayer();
 		this.shouldRenderBlockEntities = shadowDirectives.shouldRenderBlockEntities();
 		this.shouldRenderLightBlockEntities = shadowDirectives.shouldRenderLightBlockEntities();
+		this.shouldRenderBeaconBeams = directives.isBeaconBeamShadow();
 		this.shouldRenderDH = shadowDirectives.isDhShadowEnabled().orElse(false);
 		this.packUsesShadowtex1 = packUsesShadowtex1;
 
@@ -702,6 +706,7 @@ public class ShadowRenderer {
         try {
             ModelPartBatcher.INSTANCE.flush();
             PlayerReflectionCapture.flush();
+            DeferredEntityOverlay.flush();
         } finally {
             if (Tracy.ENABLED) Tracy.endZone();
         }
@@ -794,11 +799,16 @@ public class ShadowRenderer {
 	}
 
     private boolean renderTileEntity(TileEntity tile, double cameraX, double cameraY, double cameraZ, float partialTicks) {
+        // The beacon renderer draws nothing but the beam, so skipping the tile entity skips only the beam
+        final boolean beaconBeam = tile instanceof TileEntityBeacon;
+        if (beaconBeam && !shouldRenderBeaconBeams) {
+            return false;
+        }
         final double distSq = tile.getDistanceFrom(cameraX, cameraY, cameraZ);
         if (distSq >= tile.getMaxRenderDistanceSquared()) {
             return false;
         }
-        if (AngelicaConfig.cullShadowTileEntities) {
+        if (!beaconBeam && AngelicaConfig.cullShadowTileEntities) {
             final int maxD = AngelicaConfig.shadowTileEntityMaxDistance;
             if (distSq >= (double) maxD * maxD) {
                 return false;
@@ -960,6 +970,8 @@ public class ShadowRenderer {
 
 		visibleTileEntities.clear();
 		globalTileEntities.clear();
+		// A mob drawn in a GUI leaves its overlay queued
+		DeferredEntityOverlay.clear();
 
 		final boolean newShadowLists = shadowSearchPending;
 		shadowSearchPending = false;
