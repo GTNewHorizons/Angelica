@@ -83,6 +83,7 @@ public class ClonedChunkSectionCache {
 
     private void recycleIfIdle(ClonedChunkSection section) {
         if (!section.cached && section.refs == 0 && this.free.size() < MAX_FREE) {
+            section.tileEntities.clear();
             this.free.addLast(section);
         }
     }

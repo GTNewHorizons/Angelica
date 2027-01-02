@@ -9,7 +9,6 @@ import com.gtnewhorizons.angelica.proxy.ClientProxy;
 import com.gtnewhorizons.angelica.rendering.IsbrhDispatch;
 import com.gtnewhorizons.angelica.rendering.StateAwareTessellator;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
-import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.prupe.mcpatcher.ctm.CTMUtils;
 import com.prupe.mcpatcher.ctm.CompactCtmQuadProcessor;
@@ -33,6 +32,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -187,6 +187,7 @@ public abstract class MixinRenderBlocks implements ExtCeleritasRenderBlocks {
     @Override
     public void angelica$setApplyingCeleritasAO(boolean val) {
         this.applyingCeleritasAO = val;
+        this.discardedBrightness = false;
     }
 
     /**
@@ -224,10 +225,9 @@ public abstract class MixinRenderBlocks implements ExtCeleritasRenderBlocks {
         return original;
     }
 
-    @ModifyReturnValue(method = "renderStandardBlockWithColorMultiplier", at = @At("RETURN"))
-    private boolean resetAOFlag(boolean rendered, @Local(ordinal = 0) Tessellator tessellator) {
+    @Inject(method = { "renderStandardBlockWithColorMultiplier" }, at = @At("RETURN"))
+    private void resetAOFlag(Block block, int x, int y, int z, float r, float g, float b, CallbackInfoReturnable<Boolean> cir, @Local(ordinal = 0) Tessellator tessellator) {
         ((StateAwareTessellator)tessellator).angelica$setAppliedAo(false);
-        return rendered;
     }
 
     @Shadow
@@ -283,10 +283,9 @@ public abstract class MixinRenderBlocks implements ExtCeleritasRenderBlocks {
         @Surround.Skip final boolean handled = angelica$handleCompactCtmFace(icon, ForgeDirection.EAST);
     }
 
-    @ModifyReturnValue(method = "renderStandardBlock(Lnet/minecraft/block/Block;III)Z", at = @At("RETURN"))
-    private boolean compactCtm_resetAfterBlock(boolean rendered) {
+    @Inject(method = "renderStandardBlock(Lnet/minecraft/block/Block;III)Z", at = @At("RETURN"))
+    private void compactCtm_resetAfterBlock(Block block, int x, int y, int z, CallbackInfoReturnable<Boolean> cir) {
         CTMUtils.clearCurrentCompact();
-        return rendered;
     }
 
     @Inject(method = "renderBlockAsItem", at = @At("HEAD"))

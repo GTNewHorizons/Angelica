@@ -1,6 +1,5 @@
 package com.gtnewhorizons.angelica.mixins.early.mcpatcherforge.ctm;
 
-import com.gtnewhorizons.angelica.experimental.surround.Surround;
 import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockAnvil;
@@ -856,43 +855,39 @@ public abstract class MixinRenderBlocks {
             -1);
     }
 
-    @Surround(
+    @Inject(
         method = "renderStandardBlockWithColorMultiplier",
-        id = "betterGrassZ",
         at = {
             @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/RenderBlocks;renderFaceZNeg(Lnet/minecraft/block/Block;DDDLnet/minecraft/util/IIcon;)V", ordinal = 0),
             @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/RenderBlocks;renderFaceZPos(Lnet/minecraft/block/Block;DDDLnet/minecraft/util/IIcon;)V", ordinal = 0),
         }
     )
-    private void fixBetterGrassColorMultiplierZ(@Surround.Local(argsOnly = true, ordinal = 0) float red,
-                                                @Surround.Local(argsOnly = true, ordinal = 1) float green,
-                                                @Surround.Local(argsOnly = true, ordinal = 2) float blue,
-                                                @Surround.Local(name = "tessellator") Tessellator tessellator,
-                                                @Surround.Local(name = "iicon") IIcon iicon,
-                                                @Surround.Local(name = "f11") float r,
-                                                @Surround.Local(name = "f14") float g,
-                                                @Surround.Local(name = "f17") float b) {
+    private void fixBetterGrassColorMultiplierZ(Block block, int x, int y, int z, float red, float green, float blue,
+                                                CallbackInfoReturnable<Boolean> cir,
+                                                @Local(name = "tessellator") Tessellator tessellator,
+                                                @Local(name = "iicon") IIcon iicon,
+                                                @Local(name = "f11") float r,
+                                                @Local(name = "f14") float g,
+                                                @Local(name = "f17") float b) {
         if (iicon.getIconName().equals("grass_top")) {
             tessellator.setColorOpaque_F(r * red, g * green, b * blue);
         }
     }
 
-    @Surround(
+    @Inject(
         method = "renderStandardBlockWithColorMultiplier",
-        id = "betterGrassX",
         at = {
             @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/RenderBlocks;renderFaceXNeg(Lnet/minecraft/block/Block;DDDLnet/minecraft/util/IIcon;)V", ordinal = 0),
             @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/RenderBlocks;renderFaceXPos(Lnet/minecraft/block/Block;DDDLnet/minecraft/util/IIcon;)V", ordinal = 0),
         }
     )
-    private void fixBetterGrassColorMultiplierX(@Surround.Local(argsOnly = true, ordinal = 0) float red,
-                                                @Surround.Local(argsOnly = true, ordinal = 1) float green,
-                                                @Surround.Local(argsOnly = true, ordinal = 2) float blue,
-                                                @Surround.Local(name = "tessellator") Tessellator tessellator,
-                                                @Surround.Local(name = "iicon") IIcon iicon,
-                                                @Surround.Local(name = "f12") float r,
-                                                @Surround.Local(name = "f15") float g,
-                                                @Surround.Local(name = "f18") float b) {
+    private void fixBetterGrassColorMultiplierX(Block block, int x, int y, int z, float red, float green, float blue,
+                                                CallbackInfoReturnable<Boolean> cir,
+                                                @Local(name = "tessellator") Tessellator tessellator,
+                                                @Local(name = "iicon") IIcon iicon,
+                                                @Local(name = "f12") float r,
+                                                @Local(name = "f15") float g,
+                                                @Local(name = "f18") float b) {
         if (iicon.getIconName().equals("grass_top")) {
             tessellator.setColorOpaque_F(r * red, g * green, b * blue);
         }
@@ -1019,7 +1014,7 @@ public abstract class MixinRenderBlocks {
             target = "Lnet/minecraft/client/renderer/RenderBlocks;getIconSafe(Lnet/minecraft/util/IIcon;)Lnet/minecraft/util/IIcon;"))
     private IIcon modifyGetBlockIconFromSide(RenderBlocks instance, IIcon texture, Block block, int side) {
         return CTMUtils.getBlockIcon(
-            getIconSafe(getIconSafe(block.getBlockTextureFromSide(side))),
+            getIconSafe(texture),
             block,
             side);
     }

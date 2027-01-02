@@ -56,10 +56,10 @@ public class DeferredMeshScheduler {
         this.resultSink = results::add;
         final int workers = Math.max(1, builder.getTotalThreadCount());
         this.minFree = workers * MIN_FREE_PER_WORKER;
-        this.buffers = new ObjectPool<>(() -> new ChunkBuildBuffers(config), Integer.MAX_VALUE);
-        this.slices = new ObjectPool<>(sliceFactory, Integer.MAX_VALUE);
-        this.blocks = new ObjectPool<>(DeferredBlocks::new, Integer.MAX_VALUE);
-        this.captures = new ObjectPool<>(DeferredCapture::new, Integer.MAX_VALUE);
+        this.buffers = new ObjectPool<>(() -> new ChunkBuildBuffers(config));
+        this.slices = new ObjectPool<>(sliceFactory);
+        this.blocks = new ObjectPool<>(DeferredBlocks::new);
+        this.captures = new ObjectPool<>(DeferredCapture::new);
     }
 
     public ChunkBuildBuffers acquireBuffers() {

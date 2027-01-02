@@ -1,24 +1,25 @@
 package com.gtnewhorizons.angelica.mixins.early.rendering;
 
 import com.gtnewhorizons.angelica.render.EmissiveTextureHelper;
-import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import net.minecraft.block.Block;
 import net.minecraft.client.renderer.RenderBlocks;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.world.IBlockAccess;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(RenderBlocks.class)
 public class MixinRenderBlocksEmissive {
 
-    @ModifyReturnValue(method = "renderStandardBlock", at = @At("TAIL"))
-    private boolean angelica$renderEmissiveOverlay(boolean rendered, Block block, int x, int y, int z) {
-        if (!EmissiveTextureHelper.hasAnyEmissive()) return rendered;
+    @Inject(method = "renderStandardBlock", at = @At("TAIL"))
+    private void angelica$renderEmissiveOverlay(Block block, int x, int y, int z, CallbackInfoReturnable<Boolean> cir) {
+        if (!EmissiveTextureHelper.hasAnyEmissive()) return;
 
         RenderBlocks self = (RenderBlocks)(Object)this;
         IBlockAccess world = self.blockAccess;
-        if (world == null) return rendered;
+        if (world == null) return;
 
         int meta = world.getBlockMetadata(x, y, z);
 
@@ -29,12 +30,11 @@ public class MixinRenderBlocksEmissive {
                 break;
             }
         }
-        if (!hasEmissive) return rendered;
+        if (!hasEmissive) return;
 
         Tessellator tess = Tessellator.instance;
         tess.setBrightness(0xF000F0);
 
         EmissiveTextureHelper.renderEmissiveBlockOverlay(self, block, x, y, z, meta);
-        return rendered;
     }
 }

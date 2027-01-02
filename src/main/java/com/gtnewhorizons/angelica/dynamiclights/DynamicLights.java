@@ -3,6 +3,7 @@ package com.gtnewhorizons.angelica.dynamiclights;
 import baubles.common.lib.PlayerHandler;
 import lain.mods.cos.CosmeticArmorReworked;
 import com.gtnewhorizon.gtnhlib.blockpos.BlockPos;
+import com.gtnewhorizon.gtnhlib.blockpos.IBlockPos;
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.gtnewhorizons.angelica.api.BlockLightProvider;
 import com.gtnewhorizons.angelica.api.IDynamicLightProducer;
@@ -13,6 +14,7 @@ import com.gtnewhorizons.angelica.config.AngelicaConfig;
 import com.gtnewhorizons.angelica.dynamiclights.config.EntityLightConfig;
 import com.gtnewhorizons.angelica.helpers.ItemBlockLight;
 import com.gtnewhorizons.angelica.mixins.interfaces.PrimedEntityAccessor;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import mods.battlegear2.api.core.IBattlePlayer;
 import net.irisshaders.iris.api.v0.IrisApi;
@@ -519,6 +521,16 @@ public class DynamicLights {
      * Schedules a chunk rebuild at the specified chunk position.
      *
      * @param renderer the renderer
+     * @param chunkPos the chunk position
+     */
+    public static void scheduleChunkRebuild(@NotNull IDynamicLightWorldRenderer renderer, @NotNull IBlockPos chunkPos) {
+        scheduleChunkRebuild(renderer, chunkPos.getX(), chunkPos.getY(), chunkPos.getZ());
+    }
+
+    /**
+     * Schedules a chunk rebuild at the specified chunk position.
+     *
+     * @param renderer the renderer
      * @param chunkPos the packed chunk position
      */
     public static void scheduleChunkRebuild(@NotNull IDynamicLightWorldRenderer renderer, long chunkPos) {
@@ -550,6 +562,23 @@ public class DynamicLights {
 
     public ChunkRebuildManager getChunkRebuildManager() {
         return chunkRebuildManager;
+    }
+
+    /**
+     * Updates the tracked chunk sets.
+     *
+     * @param chunkPos the packed chunk position
+     * @param old      the set of old chunk coordinates to remove this chunk from it
+     * @param newPos   the set of new chunk coordinates to add this chunk to it
+     */
+    public static void updateTrackedChunks(@NotNull IBlockPos chunkPos, @Nullable LongOpenHashSet old, @Nullable LongOpenHashSet newPos) {
+        if (old != null || newPos != null) {
+            final long pos = chunkPos.asLong();
+            if (old != null)
+                old.remove(pos);
+            if (newPos != null)
+                newPos.add(pos);
+        }
     }
 
     /**
