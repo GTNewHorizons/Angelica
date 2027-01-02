@@ -98,6 +98,7 @@ public class BatchingFontRenderer {
     private final int AAStrength;
     private final int fontBrightness;
     private final int alphaTestRefLocation;
+    private final int fogLocation;
     private final int mvpMatrixLocation;
     private final int lightmapLocation;
     private final int lightmapSamplerLocation;
@@ -145,6 +146,7 @@ public class BatchingFontRenderer {
         AAStrength = GLSMPrograms.glGetUniformLocation(fontShaderId, "strength");
         fontBrightness = GLSMPrograms.glGetUniformLocation(fontShaderId, "fontBrightness");
         alphaTestRefLocation = GLSMPrograms.glGetUniformLocation(fontShaderId, "alphaTestRef");
+        fogLocation = GLSMPrograms.glGetUniformLocation(fontShaderId, "u_Fog");
         mvpMatrixLocation = GLSMPrograms.glGetUniformLocation(fontShaderId, "u_MVPMatrix");
         lightmapLocation = GLSMPrograms.glGetUniformLocation(fontShaderId, "u_Lightmap");
         lightmapSamplerLocation = GLSMPrograms.glGetUniformLocation(fontShaderId, "lightmap");
@@ -282,7 +284,7 @@ public class BatchingFontRenderer {
     }
 
     private void captureDrawState() {
-        liveDrawState.captureLive(batchCtx);
+        liveDrawState.captureLive(batchCtx, isWorldSpaceText());
         if (liveDrawState.sameAs(drawState)) return;
         sealBatchSegment();
         drawState.set(liveDrawState);
@@ -829,6 +831,7 @@ public class BatchingFontRenderer {
     private void applyDrawState(TextDrawState state) {
         state.apply();
         GLSMPrograms.glUniform1f(alphaTestRefLocation, state.alphaRef);
+        GLSMPrograms.glUniform4f(fogLocation, state.fogRed, state.fogGreen, state.fogBlue, state.fogAmount);
     }
 
     public static void discardDeferredText() {

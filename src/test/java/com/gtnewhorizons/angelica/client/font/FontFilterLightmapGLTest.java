@@ -133,7 +133,7 @@ class FontFilterLightmapGLTest {
         GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
     }
 
-    private float[] draw(boolean lightmapEnabled) {
+    private float[] draw(boolean lightmapEnabled, float fog) {
         buildProgram();
         buildLightmapTexture();
         buildQuad();
@@ -155,6 +155,7 @@ class FontFilterLightmapGLTest {
         GLSMPrograms.glUniform1f(GLSMPrograms.glGetUniformLocation(program, "strength"), 1.0f);
         GLSMPrograms.glUniform1f(GLSMPrograms.glGetUniformLocation(program, "alphaTestRef"), 0.0f);
         GLSMPrograms.glUniform3f(GLSMPrograms.glGetUniformLocation(program, "u_Lightmap"), uv.x, uv.y, lightmapEnabled ? 1.0f : 0.0f);
+        GLSMPrograms.glUniform4f(GLSMPrograms.glGetUniformLocation(program, "u_Fog"), 0.0f, 0.5f, 1.0f, fog);
 
         GLSMPrograms.glUniformMatrix4(GLSMPrograms.glGetUniformLocation(program, "u_MVPMatrix"), false, new Matrix4f().get(BufferUtils.createFloatBuffer(16)));
 
@@ -173,7 +174,7 @@ class FontFilterLightmapGLTest {
 
     @Test
     void enabledLightmapModulatesTheGlyphColor() {
-        final float[] actual = draw(true);
+        final float[] actual = draw(true, 0.0f);
         assertEquals(TEXEL_R / 255.0f, actual[0], 2.0f / 255.0f, "red must come from lightmap texel");
         assertEquals(TEXEL_G / 255.0f, actual[1], 2.0f / 255.0f, "green must come from lightmap texel");
         assertEquals(TEXEL_B / 255.0f, actual[2], 2.0f / 255.0f, "blue must come from lightmap texel");
@@ -181,9 +182,17 @@ class FontFilterLightmapGLTest {
 
     @Test
     void disabledLightmapLeavesTheGlyphColorAlone() {
-        final float[] actual = draw(false);
+        final float[] actual = draw(false, 0.0f);
         assertEquals(1.0f, actual[0], 2.0f / 255.0f, "u_Lightmap.z = 0 must leave the colour unmodulated");
         assertEquals(1.0f, actual[1], 2.0f / 255.0f, "u_Lightmap.z = 0 must leave the colour unmodulated");
         assertEquals(1.0f, actual[2], 2.0f / 255.0f, "u_Lightmap.z = 0 must leave the colour unmodulated");
+    }
+
+    @Test
+    void fogBlendsTheGlyphTowardTheFogColor() {
+        final float[] actual = draw(false, 0.5f);
+        assertEquals(0.5f, actual[0], 2.0f / 255.0f);
+        assertEquals(0.75f, actual[1], 2.0f / 255.0f);
+        assertEquals(1.0f, actual[2], 2.0f / 255.0f);
     }
 }

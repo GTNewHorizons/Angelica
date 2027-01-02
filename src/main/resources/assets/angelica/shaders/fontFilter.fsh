@@ -5,6 +5,7 @@ uniform int aaMode;
 uniform float strength;
 uniform float fontBrightness;
 uniform float alphaTestRef;
+uniform vec4 u_Fog;
 
 in vec4 color;
 in vec4 tB;
@@ -73,5 +74,5 @@ void main() {
         discard;
     }
 
-    fragColor = col;
+    fragColor = vec4(mix(col.rgb, u_Fog.rgb, u_Fog.a), col.a);
 }
