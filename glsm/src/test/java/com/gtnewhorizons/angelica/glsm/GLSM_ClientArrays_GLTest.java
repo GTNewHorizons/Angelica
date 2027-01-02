@@ -8,6 +8,8 @@ import com.gtnewhorizons.angelica.glsm.ffp.VAOManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
@@ -19,6 +21,7 @@ import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL31;
 import org.lwjgl.opengl.GL33;
 
+import java.lang.ref.WeakReference;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 
@@ -626,6 +629,35 @@ public class GLSM_ClientArrays_GLTest {
                 GLSMVertexInput.glDisableClientState(cap);
             }
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"glVertexPointer", "glVertexAttribPointer", "glInterleavedArrays"})
+    void aClientArrayStaysReachableUntilItsPointerIsReplaced(String call) {
+        try {
+            final WeakReference<FloatBuffer> array = pointAtANewArray(call);
+            System.gc();
+            assertNotNull(array.get(), "freed while the pointer was set");
+
+            GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, vbo);
+            GLSMVertexInput.glVertexPointer(3, GL11.GL_FLOAT, 12, 0L);
+            GLSMVertexInput.glVertexAttribPointer(5, 3, GL11.GL_FLOAT, false, 12, 0L);
+            System.gc();
+            assertNull(array.get(), "held after the pointer was replaced");
+        } finally {
+            GLSMVertexInput.glDisableClientState(GL11.GL_VERTEX_ARRAY);
+            GLSMBuffers.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
+        }
+    }
+
+    private static WeakReference<FloatBuffer> pointAtANewArray(String call) {
+        final FloatBuffer array = BufferUtils.createFloatBuffer(9);
+        switch (call) {
+            case "glVertexPointer" -> GLSMVertexInput.glVertexPointer(3, 0, array);
+            case "glVertexAttribPointer" -> GLSMVertexInput.glVertexAttribPointer(5, 3, false, 0, array);
+            default -> GLSMVertexInput.glInterleavedArrays(GL11.GL_V3F, 0, array);
+        }
+        return new WeakReference<>(array);
     }
 
     @Test

@@ -174,6 +174,8 @@ public final class GLSMPrograms {
     public static void glSpecializeShader(int shader, CharSequence entryPoint, IntBuffer constantIndex, IntBuffer constantValue) {
         rejectExitCapture();
         RENDER_BACKEND.specializeShader(shader, entryPoint, constantIndex, constantValue);
+        RENDER_BACKEND.keepAlive(constantIndex);
+        RENDER_BACKEND.keepAlive(constantValue);
     }
 
     public static int glGetUniformBlockIndex(int program, CharSequence name) { rejectExitCapture(); return RENDER_BACKEND.getUniformBlockIndex(program, name); }
@@ -257,6 +259,7 @@ public final class GLSMPrograms {
     public static void glProgramBinary(int program, int binaryFormat, ByteBuffer binary) {
         rejectExitCapture();
         RENDER_BACKEND.programBinary(program, binaryFormat, binary);
+        RENDER_BACKEND.keepAlive(binary);
         ProvokingVertexEmulation.onProgramLinked();
         recordLinkStatus(program);
     }
@@ -617,56 +620,67 @@ public final class GLSMPrograms {
     public static void glUniform1(int location, FloatBuffer values) {
         rejectExitCapture();
         RENDER_BACKEND.uniform1fv(location, values);
+        RENDER_BACKEND.keepAlive(values);
     }
 
     public static void glUniform1(int location, IntBuffer values) {
         rejectExitCapture();
         RENDER_BACKEND.uniform1iv(location, values);
+        RENDER_BACKEND.keepAlive(values);
     }
 
     public static void glUniform2(int location, FloatBuffer values) {
         rejectExitCapture();
         RENDER_BACKEND.uniform2(location, values);
+        RENDER_BACKEND.keepAlive(values);
     }
 
     public static void glUniform2(int location, IntBuffer values) {
         rejectExitCapture();
         RENDER_BACKEND.uniform2iv(location, values);
+        RENDER_BACKEND.keepAlive(values);
     }
 
     public static void glUniform3(int location, FloatBuffer values) {
         rejectExitCapture();
         RENDER_BACKEND.uniform3(location, values);
+        RENDER_BACKEND.keepAlive(values);
     }
 
     public static void glUniform3(int location, IntBuffer values) {
         rejectExitCapture();
         RENDER_BACKEND.uniform3iv(location, values);
+        RENDER_BACKEND.keepAlive(values);
     }
 
     public static void glUniform4(int location, FloatBuffer values) {
         rejectExitCapture();
         RENDER_BACKEND.uniform4(location, values);
+        RENDER_BACKEND.keepAlive(values);
     }
 
     public static void glUniform4(int location, IntBuffer values) {
         rejectExitCapture();
         RENDER_BACKEND.uniform4iv(location, values);
+        RENDER_BACKEND.keepAlive(values);
     }
 
     public static void glUniformMatrix2(int location, boolean transpose, FloatBuffer matrices) {
         rejectExitCapture();
         RENDER_BACKEND.uniformMatrix2(location, transpose, matrices);
+        RENDER_BACKEND.keepAlive(matrices);
     }
 
     public static void glUniformMatrix3(int location, boolean transpose, FloatBuffer matrices) {
         rejectExitCapture();
         RENDER_BACKEND.uniformMatrix3(location, transpose, matrices);
+        RENDER_BACKEND.keepAlive(matrices);
     }
 
     public static void glUniformMatrix4(int location, boolean transpose, FloatBuffer matrices) {
         rejectExitCapture();
         RENDER_BACKEND.uniformMatrix4(location, transpose, matrices);
+        RENDER_BACKEND.keepAlive(matrices);
     }
 
     public static void glGetActiveUniform(int program, int index, IntBuffer length, IntBuffer size, IntBuffer type, ByteBuffer name) {

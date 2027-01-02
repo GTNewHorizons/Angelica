@@ -246,6 +246,7 @@ public final class GLSMDraws {
         } finally {
             if (locked) releaseDrawLock();
             if (savedRecorder != null) DisplayListManager.resumeRecording(savedRecorder);
+            RENDER_BACKEND.keepAlive(indices);
         }
     }
 
@@ -276,6 +277,7 @@ public final class GLSMDraws {
         } finally {
             if (locked) releaseDrawLock();
             if (savedRecorder != null) DisplayListManager.resumeRecording(savedRecorder);
+            RENDER_BACKEND.keepAlive(indices);
         }
     }
 
@@ -306,6 +308,7 @@ public final class GLSMDraws {
         } finally {
             if (locked) releaseDrawLock();
             if (savedRecorder != null) DisplayListManager.resumeRecording(savedRecorder);
+            RENDER_BACKEND.keepAlive(indices);
         }
     }
 
@@ -336,6 +339,7 @@ public final class GLSMDraws {
         } finally {
             if (locked) releaseDrawLock();
             if (savedRecorder != null) DisplayListManager.resumeRecording(savedRecorder);
+            RENDER_BACKEND.keepAlive(indices);
         }
     }
 
@@ -500,6 +504,8 @@ public final class GLSMDraws {
                 return;
             }
             RENDER_BACKEND.multiDrawArrays(mode, firsts, counts);
+            RENDER_BACKEND.keepAlive(firsts);
+            RENDER_BACKEND.keepAlive(counts);
         } finally {
             if (locked) releaseDrawLock();
         }
@@ -611,6 +617,7 @@ public final class GLSMDraws {
         if (caching && matchesLevels(levels, values)) return;
         beforeUncapturedStateChange();
         RENDER_BACKEND.patchParameterfv(pname, values);
+        RENDER_BACKEND.keepAlive(values);
         if (caching) {
             final int pos = values.position();
             for (int i = 0; i < levels.length; i++) levels[i] = values.get(pos + i);
@@ -969,7 +976,7 @@ public final class GLSMDraws {
         RENDER_BACKEND.popDebugGroup();
     }
     public static void glDebugMessageInsert(int source, int type, int id, int severity, CharSequence buf) { RENDER_BACKEND.debugMessageInsert(source, type, id, severity, buf); }
-    public static void glDebugMessageControl(int source, int type, int severity, IntBuffer ids, boolean enabled) { RENDER_BACKEND.debugMessageControl(source, type, severity, ids, enabled); }
+    public static void glDebugMessageControl(int source, int type, int severity, IntBuffer ids, boolean enabled) { RENDER_BACKEND.debugMessageControl(source, type, severity, ids, enabled); RENDER_BACKEND.keepAlive(ids); }
 
     public static int glGetDebugMessageLog(int count, IntBuffer sources, IntBuffer types, IntBuffer ids, IntBuffer severities, IntBuffer lengths, ByteBuffer messageLog) {
         rejectExitCapture();

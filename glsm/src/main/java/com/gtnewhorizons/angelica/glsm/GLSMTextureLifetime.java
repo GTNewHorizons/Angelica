@@ -323,7 +323,7 @@ public final class GLSMTextureLifetime {
                 default -> RENDER_BACKEND.texImage2D(target, level, GL11.GL_RGBA8, 0, 0, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (ByteBuffer) null);
             }
         }
-        GLSMBuffers.restorePixelUnpackBuffer();
+        GLSMBuffers.restorePixelUnpackBuffer(null);
     }
 
     private static boolean bindTook(int target, int texture) {

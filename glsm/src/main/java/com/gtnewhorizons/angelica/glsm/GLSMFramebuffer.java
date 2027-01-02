@@ -363,21 +363,21 @@ public final class GLSMFramebuffer {
         type = GLSMTextures.remapPixelTypeForGLES(format, type);
         GLSMBuffers.suspendPixelPackBuffer();
         RENDER_BACKEND.readPixels(x, y, width, height, format, type, pixels);
-        GLSMBuffers.restorePixelPackBuffer();
+        GLSMBuffers.restorePixelPackBuffer(pixels);
     }
     public static void glReadPixels(int x, int y, int width, int height, int format, int type, FloatBuffer pixels) {
         rejectExitCapture();
         type = GLSMTextures.remapPixelTypeForGLES(format, type);
         GLSMBuffers.suspendPixelPackBuffer();
         RENDER_BACKEND.readPixels(x, y, width, height, format, type, pixels);
-        GLSMBuffers.restorePixelPackBuffer();
+        GLSMBuffers.restorePixelPackBuffer(pixels);
     }
     public static void glReadPixels(int x, int y, int width, int height, int format, int type, IntBuffer pixels) {
         rejectExitCapture();
         type = GLSMTextures.remapPixelTypeForGLES(format, type);
         GLSMBuffers.suspendPixelPackBuffer();
         RENDER_BACKEND.readPixels(x, y, width, height, format, type, pixels);
-        GLSMBuffers.restorePixelPackBuffer();
+        GLSMBuffers.restorePixelPackBuffer(pixels);
     }
 
     public static void glReadBuffer(int mode) {
@@ -419,6 +419,7 @@ public final class GLSMFramebuffer {
         if (!validDrawBuffers(glCtx.drawFramebuffer, bufs, 0)) return;
         changeDrawBuffers(glCtx, glCtx.drawFramebuffer, bufs, 0);
         RENDER_BACKEND.drawBuffers(bufs);
+        RENDER_BACKEND.keepAlive(bufs);
     }
 
     public static void glDrawBuffers(int[] bufs) {
@@ -453,6 +454,7 @@ public final class GLSMFramebuffer {
         final int bound = glCtx.drawFramebuffer;
         if (bound != framebuffer) bindFramebufferInternal(glCtx, GL30.GL_DRAW_FRAMEBUFFER, framebuffer);
         RENDER_BACKEND.drawBuffers(bufs);
+        RENDER_BACKEND.keepAlive(bufs);
         if (bound != framebuffer) bindFramebufferInternal(glCtx, GL30.GL_DRAW_FRAMEBUFFER, bound);
     }
 
@@ -472,6 +474,7 @@ public final class GLSMFramebuffer {
         if (!validDrawBuffers(framebuffer, bufs, 0)) return;
         changeDrawBuffers(ctx(), framebuffer, bufs, 0);
         RENDER_BACKEND.namedFramebufferDrawBuffers(framebuffer, bufs);
+        RENDER_BACKEND.keepAlive(bufs);
     }
     public static boolean glIsFramebuffer(int framebuffer) { rejectExitCapture(); return RENDER_BACKEND.isFramebuffer(framebuffer); }
     public static boolean glIsRenderbuffer(int renderbuffer) { rejectExitCapture(); return RENDER_BACKEND.isRenderbuffer(renderbuffer); }

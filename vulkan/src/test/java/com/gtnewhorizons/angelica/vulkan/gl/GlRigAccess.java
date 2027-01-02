@@ -5,6 +5,7 @@ import com.gtnewhorizons.angelica.glsm.backend.WindowOutput;
 import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
 import com.gtnewhorizons.angelica.vulkan.pipeline.RenderTargets;
 import com.gtnewhorizons.angelica.vulkan.present.SwapchainPresenter;
+import com.gtnewhorizons.angelica.vulkan.resource.BufferObject;
 import com.gtnewhorizons.angelica.vulkan.resource.BufferVersion;
 import com.gtnewhorizons.angelica.vulkan.resource.ImageVersion;
 import org.lwjgl.opengl.GLCapabilities;
@@ -19,8 +20,12 @@ public final class GlRigAccess {
 
     private GlRigAccess() {}
 
+    public static BufferObject buffer(VulkanSession session, int buffer) {
+        return session.buffers.get(buffer);
+    }
+
     public static BufferVersion version(VulkanSession session, int buffer) {
-        return session.buffers.get(buffer).current();
+        return buffer(session, buffer).current();
     }
 
     public static Set<String> flags(GLCapabilities capabilities) {

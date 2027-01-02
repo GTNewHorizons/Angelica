@@ -28,7 +28,7 @@ public final class LTWWorkaround {
         GLSMTextures.forcePixelUnpackState(PixelStoreState.DEFAULT);
         GLSMBuffers.suspendPixelUnpackBuffer();
         RENDER_BACKEND.texSubImage2D(target, level, 0, 0, 1, 1, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, oneTexel);
-        GLSMBuffers.restorePixelUnpackBuffer();
+        GLSMBuffers.restorePixelUnpackBuffer(oneTexel);
         GLSMTextures.restorePixelUnpackState(PixelStoreState.DEFAULT);
     }
 }

@@ -3,6 +3,7 @@ package com.gtnewhorizons.angelica.glsm.backend;
 import com.gtnewhorizons.angelica.glsm.GLScreenCapture;
 import com.gtnewhorizons.angelica.glsm.GLStateManager;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
+import org.jetbrains.annotations.Nullable;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.AMDDebugOutput;
 import org.lwjgl.opengl.AMDDebugOutputCallback;
@@ -39,6 +40,7 @@ import org.lwjgl.opengl.NVXGpuMemoryInfo;
 import org.lwjgl.opengl.Display;
 
 
+import java.nio.Buffer;
 import java.nio.ByteBuffer;
 import java.nio.DoubleBuffer;
 import java.nio.FloatBuffer;
@@ -1165,6 +1167,11 @@ public final class Lwjgl2GLRenderBackend extends RenderBackend {
         indexedLong.clear();
         GL32.glGetInteger64(pname, index, indexedLong);
         return indexedLong.get(0);
+    }
+
+    @Override
+    public void keepAlive(@Nullable Buffer buffer) {
+        // Legitimate no-op: Java 8 has no Reference.reachabilityFence
     }
 
     @Override
