@@ -54,6 +54,9 @@ public class OptionPageFrame extends AbstractFrame {
                 int visibleCount = (int) group.getOptions().stream() .filter(optionFilter::test) .count();
                 if (visibleCount > 0) {
                     y += visibleCount * 18;
+                    if (group.getTitle() != null) {
+                        y += 18;
+                    }
                     if (group != lastGroup) {
                         y += 4;
                     }
@@ -87,6 +90,11 @@ public class OptionPageFrame extends AbstractFrame {
                     continue;
                 }
 
+                if (!hasVisibleOptions && group.getTitle() != null) {
+                    this.children.add(createHeader(group.getTitle(), new Dim2i(this.dim.getOriginX(), this.dim.getOriginY() + y, this.dim.getWidth(), 18)));
+                    y += 18;
+                }
+
                 hasVisibleOptions = true;
                 final Control<?> control = option.getControl();
                 final ControlElement<?> element = control.createElement(new Dim2i(this.dim.getOriginX(), this.dim.getOriginY() + y, this.dim.getWidth(), 18), elementFactory);
@@ -103,6 +111,16 @@ public class OptionPageFrame extends AbstractFrame {
         }
 
         super.buildFrame();
+    }
+
+    private static AbstractWidget createHeader(String title, Dim2i dim) {
+        return new AbstractWidget() {
+            @Override
+            public void render(int mouseX, int mouseY, float delta) {
+                this.drawRect(dim.getOriginX(), dim.getOriginY(), dim.getLimitX(), dim.getLimitY(), 0x90000000);
+                this.drawString(title, dim.getOriginX() + 6, dim.getCenterY() - 4, 0xFF94E4D3);
+            }
+        };
     }
 
     @Override

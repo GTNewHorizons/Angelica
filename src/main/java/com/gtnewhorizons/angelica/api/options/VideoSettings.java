@@ -12,8 +12,8 @@ public final class VideoSettings {
     private VideoSettings() {}
 
     /**
-     * Starts building an on/off option for the Mods page of the video settings. {@code nameKey} and the tooltip are
-     * lang keys. Options are grouped by {@code modId}. Register during init.
+     * Starts building an on/off option for the video settings. It goes on the Mods page under the mod's name, unless the
+     * builder sets a page or a section. {@code nameKey}, the titles and the tooltip are lang keys. Register during init.
      */
     public static BooleanOption.Builder booleanOption(String modId, String nameKey) {
         return new BooleanOption.Builder(modId, nameKey);

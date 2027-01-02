@@ -39,6 +39,18 @@ public final class IntOption extends ModOption {
             this.option = new IntOption(modId, nameKey);
         }
 
+        /** Shows the option on the mod's own page with this title. For mods with enough options to fill a page. */
+        public Builder page(String titleKey) {
+            this.option.pageKey = Objects.requireNonNull(titleKey, "titleKey");
+            return this;
+        }
+
+        /** Shows the option under this header. On the Mods page, the header replaces the mod's name. */
+        public Builder section(String titleKey) {
+            this.option.sectionKey = Objects.requireNonNull(titleKey, "titleKey");
+            return this;
+        }
+
         public Builder range(int min, int max) {
             this.option.min = min;
             this.option.max = max;

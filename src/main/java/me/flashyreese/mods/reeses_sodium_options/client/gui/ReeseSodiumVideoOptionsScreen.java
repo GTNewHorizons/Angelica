@@ -87,9 +87,7 @@ public class ReeseSodiumVideoOptionsScreen extends ScrollableGuiScreen {
             this.pages.add(DynamicLightsOptionPages.dynamicLights());
         }
 
-        if (ModOptionPages.hasOptions()) {
-            this.pages.add(ModOptionPages.mods());
-        }
+        this.pages.addAll(ModOptionPages.pages());
 
         if (SystemProperties.debugTooling() || TracyOptions.backendPresent()) {
             this.pages.add(TracyOptionPages.tracy());
