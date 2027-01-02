@@ -11,6 +11,7 @@ import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL43;
 import org.lwjgl.opengl.GL44;
+import java.nio.Buffer;
 import java.nio.ByteBuffer;
 import java.nio.DoubleBuffer;
 import java.nio.FloatBuffer;
@@ -82,10 +83,14 @@ public final class GLSMVertexInput {
         }
     }
 
-    private static void ffpClientArrayPointer(int conv, int size, int type, boolean normalized, int stride, ByteBuffer pointer) {
+    private static void ffpClientArrayPointer(int conv, int size, int type, boolean normalized, int stride, Buffer pointer) {
+        ffpClientArrayPointer(conv, size, type, normalized, stride, GLSMBuffers.asBytes(pointer), pointer);
+    }
+
+    private static void ffpClientArrayPointer(int conv, int size, int type, boolean normalized, int stride, ByteBuffer pointer, Buffer owner) {
         rejectExitCapture();
         if (!isLegalClientArray(conv, size, type, stride)) return;
-        ctx().vaos.setConventional(conv, size, type, normalized, stride, pointer);
+        ctx().vaos.setConventional(conv, size, type, normalized, stride, pointer, owner);
     }
 
     static final int FIELD_SIZE = 0, FIELD_TYPE = 1 << 8, FIELD_STRIDE = 2 << 8, FIELD_BINDING = 3 << 8, FIELD_POINTER = 4 << 8;
@@ -163,11 +168,11 @@ public final class GLSMVertexInput {
     }
 
     public static void glFogCoordPointer(int stride, FloatBuffer data) {
-        ffpClientArrayPointer(VAOManager.CONV_FOG_COORD, 1, GL11.GL_FLOAT, false, stride, MemoryUtilities.memByteBuffer(data));
+        ffpClientArrayPointer(VAOManager.CONV_FOG_COORD, 1, GL11.GL_FLOAT, false, stride, data);
     }
 
     public static void glFogCoordPointer(int stride, DoubleBuffer data) {
-        ffpClientArrayPointer(VAOManager.CONV_FOG_COORD, 1, GL11.GL_DOUBLE, false, stride, MemoryUtilities.memByteBuffer(data));
+        ffpClientArrayPointer(VAOManager.CONV_FOG_COORD, 1, GL11.GL_DOUBLE, false, stride, data);
     }
 
     public static void glFogCoordPointer(int type, int stride, long data_buffer_offset) {
@@ -175,11 +180,11 @@ public final class GLSMVertexInput {
     }
 
     public static void glSecondaryColorPointer(int size, int stride, FloatBuffer data) {
-        ffpClientArrayPointer(VAOManager.CONV_SECONDARY_COLOR, size, GL11.GL_FLOAT, true, stride, MemoryUtilities.memByteBuffer(data));
+        ffpClientArrayPointer(VAOManager.CONV_SECONDARY_COLOR, size, GL11.GL_FLOAT, true, stride, data);
     }
 
     public static void glSecondaryColorPointer(int size, int stride, DoubleBuffer data) {
-        ffpClientArrayPointer(VAOManager.CONV_SECONDARY_COLOR, size, GL11.GL_DOUBLE, true, stride, MemoryUtilities.memByteBuffer(data));
+        ffpClientArrayPointer(VAOManager.CONV_SECONDARY_COLOR, size, GL11.GL_DOUBLE, true, stride, data);
     }
 
     public static void glSecondaryColorPointer(int size, boolean unsigned, int stride, ByteBuffer data) {
@@ -229,19 +234,19 @@ public final class GLSMVertexInput {
     }
 
     public static void glVertexPointer(int size, int stride, IntBuffer pointer) {
-        glVertexPointer(size, GL11.GL_INT, stride, MemoryUtilities.memByteBuffer(pointer));
+        ffpClientArrayPointer(VAOManager.CONV_POSITION, size, GL11.GL_INT, false, stride, pointer);
     }
 
     public static void glVertexPointer(int size, int stride, ShortBuffer pointer) {
-        glVertexPointer(size, GL11.GL_SHORT, stride, MemoryUtilities.memByteBuffer(pointer));
+        ffpClientArrayPointer(VAOManager.CONV_POSITION, size, GL11.GL_SHORT, false, stride, pointer);
     }
 
     public static void glVertexPointer(int size, int stride, FloatBuffer pointer) {
-        ffpClientArrayPointer(VAOManager.CONV_POSITION, size, GL11.GL_FLOAT, false, stride, MemoryUtilities.memByteBuffer(pointer));
+        ffpClientArrayPointer(VAOManager.CONV_POSITION, size, GL11.GL_FLOAT, false, stride, pointer);
     }
 
     public static void glVertexPointer(int size, int stride, DoubleBuffer pointer) {
-        ffpClientArrayPointer(VAOManager.CONV_POSITION, size, GL11.GL_DOUBLE, false, stride, MemoryUtilities.memByteBuffer(pointer));
+        ffpClientArrayPointer(VAOManager.CONV_POSITION, size, GL11.GL_DOUBLE, false, stride, pointer);
     }
 
     public static void glVertexPointer(int size, int type, int stride, ByteBuffer pointer) {
@@ -253,11 +258,11 @@ public final class GLSMVertexInput {
     }
 
     public static void glColorPointer(int size, int stride, FloatBuffer pointer) {
-        ffpClientArrayPointer(VAOManager.CONV_COLOR, size, GL11.GL_FLOAT, Usage.COLOR.isNormalized(), stride, MemoryUtilities.memByteBuffer(pointer));
+        ffpClientArrayPointer(VAOManager.CONV_COLOR, size, GL11.GL_FLOAT, Usage.COLOR.isNormalized(), stride, pointer);
     }
 
     public static void glColorPointer(int size, int stride, DoubleBuffer pointer) {
-        ffpClientArrayPointer(VAOManager.CONV_COLOR, size, GL11.GL_DOUBLE, Usage.COLOR.isNormalized(), stride, MemoryUtilities.memByteBuffer(pointer));
+        ffpClientArrayPointer(VAOManager.CONV_COLOR, size, GL11.GL_DOUBLE, Usage.COLOR.isNormalized(), stride, pointer);
     }
 
     public static void glColorPointer(int size, int type, int stride, ByteBuffer pointer) {
@@ -294,19 +299,19 @@ public final class GLSMVertexInput {
     }
 
     public static void glNormalPointer(int type, int stride, FloatBuffer pointer) {
-        ffpClientArrayPointer(VAOManager.CONV_NORMAL, 3, GL11.GL_FLOAT, Usage.NORMAL.isNormalized(), stride, MemoryUtilities.memByteBuffer(pointer));
+        ffpClientArrayPointer(VAOManager.CONV_NORMAL, 3, GL11.GL_FLOAT, Usage.NORMAL.isNormalized(), stride, pointer);
     }
 
     public static void glNormalPointer(int type, int stride, ShortBuffer pointer) {
-        ffpClientArrayPointer(VAOManager.CONV_NORMAL, 3, GL11.GL_SHORT, Usage.NORMAL.isNormalized(), stride, MemoryUtilities.memByteBuffer(pointer));
+        ffpClientArrayPointer(VAOManager.CONV_NORMAL, 3, GL11.GL_SHORT, Usage.NORMAL.isNormalized(), stride, pointer);
     }
 
     public static void glNormalPointer(int type, int stride, IntBuffer pointer) {
-        ffpClientArrayPointer(VAOManager.CONV_NORMAL, 3, GL11.GL_INT, Usage.NORMAL.isNormalized(), stride, MemoryUtilities.memByteBuffer(pointer));
+        ffpClientArrayPointer(VAOManager.CONV_NORMAL, 3, GL11.GL_INT, Usage.NORMAL.isNormalized(), stride, pointer);
     }
 
     public static void glNormalPointer(int type, int stride, DoubleBuffer pointer) {
-        ffpClientArrayPointer(VAOManager.CONV_NORMAL, 3, GL11.GL_DOUBLE, Usage.NORMAL.isNormalized(), stride, MemoryUtilities.memByteBuffer(pointer));
+        ffpClientArrayPointer(VAOManager.CONV_NORMAL, 3, GL11.GL_DOUBLE, Usage.NORMAL.isNormalized(), stride, pointer);
     }
 
     public static void glNormalPointer(int type, int stride, long pointer_buffer_offset) {
@@ -334,19 +339,19 @@ public final class GLSMVertexInput {
     }
 
     public static void glTexCoordPointer(int size, int type, int stride, FloatBuffer pointer) {
-        ffpClientArrayPointer(texCoordConventional(ctx()), size, GL11.GL_FLOAT, false, stride, MemoryUtilities.memByteBuffer(pointer));
+        ffpClientArrayPointer(texCoordConventional(ctx()), size, GL11.GL_FLOAT, false, stride, pointer);
     }
 
     public static void glTexCoordPointer(int size, int type, int stride, ShortBuffer pointer) {
-        ffpClientArrayPointer(texCoordConventional(ctx()), size, GL11.GL_SHORT, false, stride, MemoryUtilities.memByteBuffer(pointer));
+        ffpClientArrayPointer(texCoordConventional(ctx()), size, GL11.GL_SHORT, false, stride, pointer);
     }
 
     public static void glTexCoordPointer(int size, int type, int stride, IntBuffer pointer) {
-        ffpClientArrayPointer(texCoordConventional(ctx()), size, GL11.GL_INT, false, stride, MemoryUtilities.memByteBuffer(pointer));
+        ffpClientArrayPointer(texCoordConventional(ctx()), size, GL11.GL_INT, false, stride, pointer);
     }
 
     public static void glTexCoordPointer(int size, int type, int stride, DoubleBuffer pointer) {
-        ffpClientArrayPointer(texCoordConventional(ctx()), size, GL11.GL_DOUBLE, false, stride, MemoryUtilities.memByteBuffer(pointer));
+        ffpClientArrayPointer(texCoordConventional(ctx()), size, GL11.GL_DOUBLE, false, stride, pointer);
     }
 
     public static void glTexCoordPointer(int size, int type, int stride, long pointer_buffer_offset) {
@@ -409,25 +414,29 @@ public final class GLSMVertexInput {
     }
 
     public static void glVertexAttribPointer(int index, int size, int type, boolean normalized, int stride, FloatBuffer pointer) {
-        glVertexAttribPointer(index, size, type, normalized, stride, MemoryUtilities.memByteBuffer(pointer));
+        vertexAttribPointer(index, size, type, normalized, stride, pointer);
     }
 
     public static void glVertexAttribPointer(int index, int size, int type, boolean normalized, int stride, DoubleBuffer pointer) {
-        glVertexAttribPointer(index, size, type, normalized, stride, MemoryUtilities.memByteBuffer(pointer));
+        vertexAttribPointer(index, size, type, normalized, stride, pointer);
     }
 
     public static void glVertexAttribPointer(int index, int size, int type, boolean normalized, int stride, IntBuffer pointer) {
-        glVertexAttribPointer(index, size, type, normalized, stride, MemoryUtilities.memByteBuffer(pointer));
+        vertexAttribPointer(index, size, type, normalized, stride, pointer);
     }
 
     public static void glVertexAttribPointer(int index, int size, int type, boolean normalized, int stride, ShortBuffer pointer) {
-        glVertexAttribPointer(index, size, type, normalized, stride, MemoryUtilities.memByteBuffer(pointer));
+        vertexAttribPointer(index, size, type, normalized, stride, pointer);
     }
 
     public static void glVertexAttribPointer(int index, int size, int type, boolean normalized, int stride, ByteBuffer pointer) {
+        vertexAttribPointer(index, size, type, normalized, stride, pointer);
+    }
+
+    private static void vertexAttribPointer(int index, int size, int type, boolean normalized, int stride, Buffer pointer) {
         rejectExitCapture();
         if (!isLegalVertexAttrib(index, size, type, normalized, stride, false)) return;
-        ctx().vaos.setAttribute(index, size, type, normalized, stride, pointer);
+        ctx().vaos.setAttribute(index, size, type, normalized, stride, GLSMBuffers.asBytes(pointer), pointer);
     }
 
     public static void glVertexAttribIPointer(int index, int size, int type, int stride, long offset) {
@@ -440,17 +449,21 @@ public final class GLSMVertexInput {
     }
 
     public static void glVertexAttribIPointer(int index, int size, int type, int stride, ByteBuffer pointer) {
+        vertexAttribIPointer(index, size, type, stride, pointer);
+    }
+
+    private static void vertexAttribIPointer(int index, int size, int type, int stride, Buffer pointer) {
         rejectExitCapture();
         if (!isLegalVertexAttrib(index, size, type, false, stride, true)) return;
-        ctx().vaos.setIntegerAttribute(index, size, type, stride, pointer);
+        ctx().vaos.setIntegerAttribute(index, size, type, stride, GLSMBuffers.asBytes(pointer), pointer);
     }
 
     public static void glVertexAttribIPointer(int index, int size, int type, int stride, IntBuffer pointer) {
-        glVertexAttribIPointer(index, size, type, stride, MemoryUtilities.memByteBuffer(pointer));
+        vertexAttribIPointer(index, size, type, stride, pointer);
     }
 
     public static void glVertexAttribIPointer(int index, int size, int type, int stride, ShortBuffer pointer) {
-        glVertexAttribIPointer(index, size, type, stride, MemoryUtilities.memByteBuffer(pointer));
+        vertexAttribIPointer(index, size, type, stride, pointer);
     }
 
     public static void glVertexAttribDivisor(int index, int divisor) {
@@ -622,16 +635,17 @@ public final class GLSMVertexInput {
         interleavedArrays(format, stride, pointer, null);
     }
 
-    private static void interleavedPointer(int conv, int size, int type, boolean normalized, int stride, long pointer, ByteBuffer base, int offset) {
+    private static void interleavedPointer(int conv, int size, int type, boolean normalized, int stride, long pointer, ByteBuffer base, Buffer owner, int offset) {
         if (base == null) {
             ffpClientArrayPointer(conv, size, type, normalized, stride, pointer + offset);
         } else {
-            ffpClientArrayPointer(conv, size, type, normalized, stride, MemoryUtilities.memSlice(base, offset, base.remaining() - offset));
+            ffpClientArrayPointer(conv, size, type, normalized, stride, MemoryUtilities.memSlice(base, offset, base.remaining() - offset), owner);
         }
     }
 
-    private static void interleavedArrays(int format, int stride, long pointer, ByteBuffer base) {
+    private static void interleavedArrays(int format, int stride, long pointer, Buffer owner) {
         rejectExitCapture();
+        final ByteBuffer base = GLSMBuffers.asBytes(owner);
         // Mesa _mesa_get_interleaved_layout decomposition
         final int f = 4; // sizeof(float)
         final int c = f * ((4 + (f - 1)) / f); // 4 ubytes padded to float alignment = 4
@@ -694,27 +708,27 @@ public final class GLSMVertexInput {
 
         if (tflag) {
             glEnableClientState(GL11.GL_TEXTURE_COORD_ARRAY);
-            interleavedPointer(texCoordConventional(ctx()), tcomps, GL11.GL_FLOAT, false, stride, pointer, base, toffset);
+            interleavedPointer(texCoordConventional(ctx()), tcomps, GL11.GL_FLOAT, false, stride, pointer, base, owner, toffset);
         } else {
             glDisableClientState(GL11.GL_TEXTURE_COORD_ARRAY);
         }
 
         if (cflag) {
             glEnableClientState(GL11.GL_COLOR_ARRAY);
-            interleavedPointer(VAOManager.CONV_COLOR, ccomps, ctype, Usage.COLOR.isNormalized(), stride, pointer, base, coffset);
+            interleavedPointer(VAOManager.CONV_COLOR, ccomps, ctype, Usage.COLOR.isNormalized(), stride, pointer, base, owner, coffset);
         } else {
             glDisableClientState(GL11.GL_COLOR_ARRAY);
         }
 
         if (nflag) {
             glEnableClientState(GL11.GL_NORMAL_ARRAY);
-            interleavedPointer(VAOManager.CONV_NORMAL, 3, GL11.GL_FLOAT, Usage.NORMAL.isNormalized(), stride, pointer, base, noffset);
+            interleavedPointer(VAOManager.CONV_NORMAL, 3, GL11.GL_FLOAT, Usage.NORMAL.isNormalized(), stride, pointer, base, owner, noffset);
         } else {
             glDisableClientState(GL11.GL_NORMAL_ARRAY);
         }
 
         glEnableClientState(GL11.GL_VERTEX_ARRAY);
-        interleavedPointer(VAOManager.CONV_POSITION, vcomps, GL11.GL_FLOAT, false, stride, pointer, base, voffset);
+        interleavedPointer(VAOManager.CONV_POSITION, vcomps, GL11.GL_FLOAT, false, stride, pointer, base, owner, voffset);
     }
 
     public static void glInterleavedArrays(int format, int stride, ByteBuffer pointer) {
@@ -722,19 +736,19 @@ public final class GLSMVertexInput {
     }
 
     public static void glInterleavedArrays(int format, int stride, FloatBuffer pointer) {
-        interleavedArrays(format, stride, 0L, MemoryUtilities.memByteBuffer(pointer));
+        interleavedArrays(format, stride, 0L, pointer);
     }
 
     public static void glInterleavedArrays(int format, int stride, DoubleBuffer pointer) {
-        interleavedArrays(format, stride, 0L, MemoryUtilities.memByteBuffer(pointer));
+        interleavedArrays(format, stride, 0L, pointer);
     }
 
     public static void glInterleavedArrays(int format, int stride, IntBuffer pointer) {
-        interleavedArrays(format, stride, 0L, MemoryUtilities.memByteBuffer(pointer));
+        interleavedArrays(format, stride, 0L, pointer);
     }
 
     public static void glInterleavedArrays(int format, int stride, ShortBuffer pointer) {
-        interleavedArrays(format, stride, 0L, MemoryUtilities.memByteBuffer(pointer));
+        interleavedArrays(format, stride, 0L, pointer);
     }
 
     public static void glBindVertexArray(int array) {

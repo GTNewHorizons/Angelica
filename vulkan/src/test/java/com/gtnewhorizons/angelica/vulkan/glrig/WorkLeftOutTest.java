@@ -241,9 +241,10 @@ class WorkLeftOutTest extends GlSuite {
     }
 
     @Test
-    void anEvictedPipelineIsBuiltAgain() {
+    void anEvictedPipelineIsBuiltAgain() throws InterruptedException {
         final IntConsumer work = work(Work.DISPATCH);
         work.accept(0);
+        Faults.awaitBuilds();
         final Object compute = Reflect.get(GlRig.session().recorder(), "compute");
         final Object pipeline = Reflect.get(compute, "last");
         final Object table = Reflect.get(Reflect.get(GlRig.session(), "pipelines"), "table");

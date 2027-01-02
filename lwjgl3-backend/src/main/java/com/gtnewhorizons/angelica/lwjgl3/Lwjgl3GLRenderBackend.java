@@ -61,6 +61,7 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjglx.opengl.Display;
 
+import java.lang.ref.Reference;
 import java.nio.Buffer;
 import java.nio.ByteBuffer;
 import java.nio.DoubleBuffer;
@@ -1371,6 +1372,11 @@ public final class Lwjgl3GLRenderBackend extends RenderBackend {
     @Override
     public long getInteger64Indexed(int pname, int index) {
         return GL32C.glGetInteger64i(pname, index);
+    }
+
+    @Override
+    public void keepAlive(@Nullable Buffer buffer) {
+        Reference.reachabilityFence(buffer);
     }
 
     @Override

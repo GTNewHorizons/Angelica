@@ -231,15 +231,14 @@ public class RenderSystem {
         GLSMTextures.glBindTexture(target, texture);
         GLSMBuffers.suspendPixelUnpackBuffer();
         RENDER_BACKEND.texImage2D(target, level, internalformat, width, height, border, format, type, pixels);
-        GLSMBuffers.restorePixelUnpackBuffer();
+        GLSMBuffers.restorePixelUnpackBuffer(pixels);
         if (target == GL11.GL_TEXTURE_2D && level == 0) {
             TextureInfoCache.INSTANCE.onTexImage2D(target, level, internalformat, width, height, border, format, type, pixels);
         }
     }
 
     public static void uniformMatrix4fv(int location, boolean transpose, FloatBuffer matrix) {
-        GLStateManager.rejectExitCapture();
-        RENDER_BACKEND.uniformMatrix4(location, transpose, matrix);
+        GLSMPrograms.glUniformMatrix4(location, transpose, matrix);
     }
 
     public static void copyTexImage2D(int target, int level, int internalFormat, int x, int y, int width, int height, int border) {
@@ -299,6 +298,7 @@ public class RenderSystem {
     public static void texParameteriv(int texture, int target, int pname, IntBuffer params) {
         GLStateManager.rejectExitCapture();
         dsaState.texParameteriv(texture, target, pname, params);
+        RENDER_BACKEND.keepAlive(params);
     }
 
     public static void copyTexSubImage2D(int destTexture, int target, int i, int i1, int i2, int i3, int i4, int width, int height) {
@@ -321,7 +321,7 @@ public class RenderSystem {
         GLStateManager.rejectExitCapture();
         GLSMBuffers.suspendPixelUnpackBuffer();
         dsaState.textureImage2D(texture, target, level, internalformat, width, height, border, format, type, pixels);
-        GLSMBuffers.restorePixelUnpackBuffer();
+        GLSMBuffers.restorePixelUnpackBuffer(pixels);
         TextureInfoCache.INSTANCE.onTextureImage2D(texture, target, level, internalformat, width, height);
     }
 
@@ -329,7 +329,7 @@ public class RenderSystem {
         GLStateManager.rejectExitCapture();
         GLSMBuffers.suspendPixelUnpackBuffer();
         dsaState.textureImage2D(texture, target, level, internalformat, width, height, border, format, type, pixels);
-        GLSMBuffers.restorePixelUnpackBuffer();
+        GLSMBuffers.restorePixelUnpackBuffer(pixels);
         TextureInfoCache.INSTANCE.onTextureImage2D(texture, target, level, internalformat, width, height);
     }
 
@@ -337,7 +337,7 @@ public class RenderSystem {
         GLStateManager.rejectExitCapture();
         GLSMBuffers.suspendPixelUnpackBuffer();
         dsaState.textureSubImage2D(texture, target, level, xoffset, yoffset, width, height, format, type, pixels);
-        GLSMBuffers.restorePixelUnpackBuffer();
+        GLSMBuffers.restorePixelUnpackBuffer(pixels);
         if (level == 0) TextureInfoCache.INSTANCE.onContentsChanged(texture);
     }
 
@@ -345,7 +345,7 @@ public class RenderSystem {
         GLStateManager.rejectExitCapture();
         GLSMBuffers.suspendPixelUnpackBuffer();
         dsaState.textureSubImage2D(texture, target, level, xoffset, yoffset, width, height, format, type, pixels);
-        GLSMBuffers.restorePixelUnpackBuffer();
+        GLSMBuffers.restorePixelUnpackBuffer(pixels);
         if (level == 0) TextureInfoCache.INSTANCE.onContentsChanged(texture);
     }
 
@@ -354,7 +354,7 @@ public class RenderSystem {
         GLSMTextures.glBindTexture(target, texture);
         GLSMBuffers.suspendPixelUnpackBuffer();
         RENDER_BACKEND.texImage1D(target, level, internalformat, width, border, format, type, pixels);
-        GLSMBuffers.restorePixelUnpackBuffer();
+        GLSMBuffers.restorePixelUnpackBuffer(pixels);
     }
 
     public static void texImage3D(int texture, int target, int level, int internalformat, int width, int height, int depth, int border, int format, int type, ByteBuffer pixels) {
@@ -362,7 +362,7 @@ public class RenderSystem {
         GLSMTextures.glBindTexture(target, texture);
         GLSMBuffers.suspendPixelUnpackBuffer();
         RENDER_BACKEND.texImage3D(target, level, internalformat, width, height, depth, border, format, type, pixels);
-        GLSMBuffers.restorePixelUnpackBuffer();
+        GLSMBuffers.restorePixelUnpackBuffer(pixels);
     }
 
     public static String getProgramInfoLog(int program) {
@@ -394,7 +394,7 @@ public class RenderSystem {
         GLStateManager.rejectExitCapture();
         GLSMBuffers.suspendPixelPackBuffer();
         RENDER_BACKEND.readPixels(x, y, width, height, format, type, pixels);
-        GLSMBuffers.restorePixelPackBuffer();
+        GLSMBuffers.restorePixelPackBuffer(pixels);
     }
 
     public static void bufferData(int target, FloatBuffer data, int usage) {

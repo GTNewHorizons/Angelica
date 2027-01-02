@@ -6,6 +6,8 @@ import org.jetbrains.annotations.Nullable;
 import org.lwjgl.sdl.SDLTimer;
 import org.lwjgl.system.MemoryUtil;
 
+import java.lang.ref.Reference;
+import java.nio.Buffer;
 import java.nio.ByteBuffer;
 import java.nio.DoubleBuffer;
 import java.nio.FloatBuffer;
@@ -27,6 +29,7 @@ public abstract class GpuRenderBackend extends RenderBackend {
     @Override public boolean hasSwapchainBackpressure() { return true; }
     @Override public boolean wantsDisplayUpdateGateTiming() { return false; }
     @Override public boolean preparesDraws() { return true; }
+    @Override public void keepAlive(@Nullable Buffer buffer) { Reference.reachabilityFence(buffer); }
     @Override public void parkNanos(long nanos) { SDLTimer.SDL_DelayNS(nanos); }
 
     @Override public void genTextures(IntBuffer textures) {

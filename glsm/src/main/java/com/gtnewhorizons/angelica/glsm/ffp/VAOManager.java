@@ -16,6 +16,7 @@ import org.lwjgl.opengl.GL33;
 import org.lwjgl.opengl.GL41;
 
 import javax.annotation.Nullable;
+import java.nio.Buffer;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 
@@ -353,33 +354,45 @@ public final class VAOManager {
     }
 
     public boolean setAttribute(int index, int size, int type, boolean normalized, int stride, long offset, int vboId) {
-        return setGeneric(index, size, type, normalized, false, stride, offset, vboId, null);
+        return setGeneric(index, size, type, normalized, false, stride, offset, vboId, null, null);
     }
 
     public boolean setAttribute(int index, int size, int type, boolean normalized, int stride, ByteBuffer pointer) {
-        return setGeneric(index, size, type, normalized, false, stride, 0, 0, pointer);
+        return setAttribute(index, size, type, normalized, stride, pointer, pointer);
+    }
+
+    public boolean setAttribute(int index, int size, int type, boolean normalized, int stride, ByteBuffer pointer, Buffer owner) {
+        return setGeneric(index, size, type, normalized, false, stride, 0, 0, pointer, owner);
     }
 
     public boolean setIntegerAttribute(int index, int size, int type, int stride, long offset, int vboId) {
-        return setGeneric(index, size, type, false, true, stride, offset, vboId, null);
+        return setGeneric(index, size, type, false, true, stride, offset, vboId, null, null);
     }
 
     public boolean setIntegerAttribute(int index, int size, int type, int stride, ByteBuffer pointer) {
-        return setGeneric(index, size, type, false, true, stride, 0, 0, pointer);
+        return setIntegerAttribute(index, size, type, stride, pointer, pointer);
+    }
+
+    public boolean setIntegerAttribute(int index, int size, int type, int stride, ByteBuffer pointer, Buffer owner) {
+        return setGeneric(index, size, type, false, true, stride, 0, 0, pointer, owner);
     }
 
     public boolean setConventional(int conv, int size, int type, boolean normalized, int stride, long offset, int vboId) {
-        return setConventional(conv, size, type, normalized, stride, offset, vboId, null);
+        return setConventional(conv, size, type, normalized, stride, offset, vboId, null, null);
     }
 
     public boolean setConventional(int conv, int size, int type, boolean normalized, int stride, ByteBuffer pointer) {
-        return setConventional(conv, size, type, normalized, stride, 0, 0, pointer);
+        return setConventional(conv, size, type, normalized, stride, pointer, pointer);
     }
 
-    private boolean setGeneric(int index, int size, int type, boolean normalized, boolean integer, int stride, long offset, int vboId, ByteBuffer pointer) {
+    public boolean setConventional(int conv, int size, int type, boolean normalized, int stride, ByteBuffer pointer, Buffer owner) {
+        return setConventional(conv, size, type, normalized, stride, 0, 0, pointer, owner);
+    }
+
+    private boolean setGeneric(int index, int size, int type, boolean normalized, boolean integer, int stride, long offset, int vboId, ByteBuffer pointer, Buffer owner) {
         if (index < 0 || index >= MAX_ATTRIBS) return false;
         final Attrib g = genericSlot(index);
-        final boolean changed = store(g, size, type, normalized, integer, stride, offset, vboId, pointer);
+        final boolean changed = store(g, size, type, normalized, integer, stride, offset, vboId, pointer, owner);
         if (currentAttribs[index] != g && (isGenericEnabled(index) || !isLocationConventionalEnabled(index))) {
             apply(index, g);
             bumpGeneration();
@@ -389,10 +402,10 @@ public final class VAOManager {
         return currentAttribs[index] == g;
     }
 
-    private boolean setConventional(int conv, int size, int type, boolean normalized, int stride, long offset, int vboId, ByteBuffer pointer) {
+    private boolean setConventional(int conv, int size, int type, boolean normalized, int stride, long offset, int vboId, ByteBuffer pointer, Buffer owner) {
         if (conv < 0 || conv >= CONV_COUNT) return false;
         final Attrib c = conventionalSlot(conv);
-        final boolean changed = store(c, size, type, normalized, false, stride, offset, vboId, pointer);
+        final boolean changed = store(c, size, type, normalized, false, stride, offset, vboId, pointer, owner);
         final int index = CONV_LOCATION[conv];
         if (index >= 0 && currentAttribs[index] != c && !isGenericEnabled(index)) {
             apply(index, c);
@@ -403,7 +416,7 @@ public final class VAOManager {
         return index >= 0 && currentAttribs[index] == c;
     }
 
-    private boolean store(Attrib a, int size, int type, boolean normalized, boolean integer, int stride, long offset, int vboId, ByteBuffer pointer) {
+    private boolean store(Attrib a, int size, int type, boolean normalized, boolean integer, int stride, long offset, int vboId, ByteBuffer pointer, Buffer owner) {
         final boolean wasClient = a.isClientSide();
         final int bindingStride = stride != 0 ? stride : Attrib.DERIVED_STRIDE;
         final boolean changed = a.size != size || a.type != type || a.normalized != normalized || a.integer != integer || a.stride != stride
@@ -419,6 +432,7 @@ public final class VAOManager {
         a.vboId = vboId;
         a.epoch = bufferEpoch;
         a.clientPointer = pointer;
+        a.clientPointerOwner = owner;
         a.binding = Attrib.IDENTITY_BINDING;
         a.relativeOffset = 0;
         a.bindingStride = bindingStride;
@@ -554,6 +568,7 @@ public final class VAOManager {
         g.offset = offset;
         g.bindingStride = stride;
         g.clientPointer = null;
+        g.clientPointerOwner = null;
         g.epoch = bufferEpoch;
         recountClientSide(g, wasClient);
         touch();
@@ -772,6 +787,7 @@ public final class VAOManager {
                 if (!e.samePointer(before)) changed |= 1 << i;
             }
             before.clientPointer = null;
+            before.clientPointerOwner = null;
         }
         arrayVersion = in.arrayVersion;
         if (changed != 0) bumpGeneration();
@@ -912,6 +928,7 @@ public final class VAOManager {
         int epoch;
         public int pointerVersion;
         public ByteBuffer clientPointer;
+        Buffer clientPointerOwner;
         public boolean genericPointer;
         int uploadedBuffer;
         long uploadedOffset;
@@ -952,6 +969,7 @@ public final class VAOManager {
             epoch = source.epoch;
             pointerVersion = source.pointerVersion;
             clientPointer = source.clientPointer;
+            clientPointerOwner = source.clientPointerOwner;
         }
 
         boolean samePointer(Attrib other) {
@@ -975,6 +993,7 @@ public final class VAOManager {
             bindingStride = DERIVED_STRIDE;
             pointer = 0;
             clientPointer = null;
+            clientPointerOwner = null;
         }
 
         public int effectiveStride() {

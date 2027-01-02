@@ -6,6 +6,7 @@ import com.gtnewhorizons.angelica.glsm.suite.Buf;
 import com.gtnewhorizons.angelica.glsm.suite.GlState;
 import com.gtnewhorizons.angelica.glsm.suite.GlSuite;
 import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
+import com.gtnewhorizons.angelica.vulkan.gl.GlRigAccess;
 import com.gtnewhorizons.angelica.vulkan.resource.BufferObject;
 import com.gtnewhorizons.angelica.vulkan.rig.LiveAllocations;
 import org.junit.jupiter.api.BeforeEach;
@@ -77,7 +78,7 @@ class VkRigBufferThreadTest extends GlSuite {
     @Test
     void storageMadeWhileAnotherThreadDeletesTheBufferIsFreed() throws InterruptedException {
         final int name = bound64Bytes(2);
-        final BufferObject found = Reflect.invoke(Reflect.get(GlRig.session(), "buffers"), "get", new Class<?>[] {int.class}, name);
+        final BufferObject found = GlRigAccess.buffer(GlRig.session(), name);
         GLSMBuffers.glDeleteBuffers(name);
         GLSMDraws.glFinish();
         Worker.withContext("specifies", () -> {
