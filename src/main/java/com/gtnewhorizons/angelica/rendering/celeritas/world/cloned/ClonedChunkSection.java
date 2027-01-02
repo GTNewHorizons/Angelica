@@ -46,7 +46,7 @@ public class ClonedChunkSection {
     private final BiomeGenBase[] biomeData = new BiomeGenBase[BIOME_DATA_LENGTH];
     private SectionLightData sectionLightData;
     private boolean absent;
-    private final Short2ObjectOpenHashMap<TileEntity> tileEntities;
+    final Short2ObjectOpenHashMap<TileEntity> tileEntities;
 
     // Fluids stored in blocks by LiquidLogged, indexed y << 8 | z << 4 | x; null when the section holds none
     private Fluid[] liquidLoggedFluids;
@@ -79,6 +79,7 @@ public class ClonedChunkSection {
             section = getChunkSection(chunk, pos);
         }
 
+        final boolean wasAbsent = this.absent;
         this.absent = section == null;
         if (this.absent) {
             section = EMPTY_SECTION;
@@ -88,7 +89,7 @@ public class ClonedChunkSection {
         final boolean hasSky = !this.absent && !world.provider.hasNoSky;
         if (this.data == null) {
             this.data = new ExtendedBlockStorageExt(chunk, section, hasSky);
-        } else {
+        } else if (!this.absent || !wasAbsent) {
             this.data.copyFrom(chunk, section, hasSky);
         }
 
@@ -121,8 +122,6 @@ public class ClonedChunkSection {
     }
 
     private void copyBlockEntities(Chunk chunk, ChunkSectionPos pos) {
-        this.tileEntities.clear();
-
         final ConcurrentTileEntityMap map = ((IChunkTileEntityMapHolder) chunk).angelica$getConcurrentTEMap();
 
         map.readLock();

@@ -12,16 +12,14 @@ final class ObjectPool<T> {
     private final AtomicInteger freeCount = new AtomicInteger();
     private final AtomicInteger inUse = new AtomicInteger();
     private final Supplier<T> factory;
-    private final int maxFree;
 
     private boolean started;
     private long windowStart;
     private int windowPeak;
     private int previousPeak;
 
-    ObjectPool(Supplier<T> factory, int maxFree) {
+    ObjectPool(Supplier<T> factory) {
         this.factory = factory;
-        this.maxFree = maxFree;
     }
 
     T acquire() {
@@ -34,10 +32,7 @@ final class ObjectPool<T> {
 
     void release(T t) {
         inUse.decrementAndGet();
-        if (freeCount.incrementAndGet() > maxFree) {
-            freeCount.decrementAndGet();
-            return;
-        }
+        freeCount.incrementAndGet();
         free.offerFirst(t);
     }
 

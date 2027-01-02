@@ -22,7 +22,7 @@ class ObjectPoolTest {
         ObjectPool<Object> pool = new ObjectPool<>(() -> {
             calls.incrementAndGet();
             return new Object();
-        }, n);
+        });
 
         Object[] acquired = new Object[n];
         for (int i = 0; i < n; i++) {
@@ -40,31 +40,23 @@ class ObjectPoolTest {
     }
 
     @Test
-    void releaseIsLifoAndDropsBeyondMaxFree() {
-        AtomicInteger calls = new AtomicInteger();
-        ObjectPool<Object> pool = new ObjectPool<>(() -> {
-            calls.incrementAndGet();
-            return new Object();
-        }, 2);
+    void releaseIsLifo() {
+        ObjectPool<Object> pool = new ObjectPool<>(Object::new);
 
         Object a = pool.acquire();
         Object b = pool.acquire();
-        Object c = pool.acquire();
         pool.release(a);
         pool.release(b);
-        pool.release(c);
 
         assertSame(b, pool.acquire());
         assertSame(a, pool.acquire());
-        pool.acquire();
-        assertEquals(4, calls.get());
     }
 
     @Test
     void trimKeepsRecentPeakThenHalvesExcess() {
         final long w = ObjectPool.TRIM_WINDOW_NANOS;
         final int floor = 4;
-        ObjectPool<Object> pool = new ObjectPool<>(Object::new, Integer.MAX_VALUE);
+        ObjectPool<Object> pool = new ObjectPool<>(Object::new);
 
         Object[] burst = new Object[100];
         for (int i = 0; i < burst.length; i++) burst[i] = pool.acquire();

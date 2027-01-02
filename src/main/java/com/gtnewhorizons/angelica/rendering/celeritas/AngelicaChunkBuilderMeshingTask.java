@@ -140,6 +140,7 @@ public abstract class AngelicaChunkBuilderMeshingTask extends ChunkBuilderTask<C
         ((StateAwareTessellator)tessellator).angelica$setCeleritasMeshing(true);
 
         ChunkBuildBuffers handoffBuffers = null;
+        DeferredBlocks deferredBlocks = null;
 
         try {
             final boolean threaded = isThreaded();
@@ -162,6 +163,7 @@ public abstract class AngelicaChunkBuilderMeshingTask extends ChunkBuilderTask<C
             final ChunkBuildBuffers buffers;
             if (handoff) {
                 handoffBuffers = scheduler.acquireBuffers();
+                deferredBlocks = scheduler.acquireBlocks();
                 buffers = handoffBuffers;
             } else {
                 buffers = buildContext.buffers;
@@ -178,8 +180,6 @@ public abstract class AngelicaChunkBuilderMeshingTask extends ChunkBuilderTask<C
             final NbtConditionalIdMap<Block> teMap = BlockRenderingSettings.INSTANCE.getBlockNbtMap();
             final World mcWorld = Minecraft.getMinecraft().theWorld;
             final long currentTick = mcWorld != null ? mcWorld.getTotalWorldTime() : 0L;
-
-            final List<DeferredBlock> deferredBlocks = handoff ? new ArrayList<>() : null;
 
             final FloatArrayList culledBounds = buildContext.getTeBoundsScratch();
             culledBounds.clear();
@@ -293,6 +293,7 @@ public abstract class AngelicaChunkBuilderMeshingTask extends ChunkBuilderTask<C
                 final DeferredSectionMesh mesh = new DeferredSectionMesh(this, cancellationToken, buffers, slice, renderData, deferredBlocks, teMap, currentTick, this.important, priority, System.nanoTime() - start);
                 scheduler.submit(mesh);
                 handoffBuffers = null;
+                deferredBlocks = null;
 
                 SmoothBiomeColorCache.clearActiveCache();
                 tessellator.setTranslation(0, 0, 0);
@@ -311,6 +312,7 @@ public abstract class AngelicaChunkBuilderMeshingTask extends ChunkBuilderTask<C
             throw fillCrashInfo(CrashReport.makeCrashReport(ex, "Encountered exception while building chunk meshes"), region, blockPos);
         } finally {
             if (handoffBuffers != null) scheduler.releaseBuffers(handoffBuffers);
+            if (deferredBlocks != null) scheduler.releaseBlocks(deferredBlocks);
             ((StateAwareTessellator)tessellator).angelica$setCeleritasMeshing(false);
             SmoothBiomeColorCache.clearActiveCache();
             if (Tracy.ENABLED) Tracy.endZone();
@@ -368,7 +370,7 @@ public abstract class AngelicaChunkBuilderMeshingTask extends ChunkBuilderTask<C
         final BlockPos blockPos = new BlockPos(minX, minY, minZ);
         final Tessellator tessellator = Tessellator.instance;
         final StateAwareTessellator stateTessellator = (StateAwareTessellator) tessellator;
-        final List<DeferredBlock> blocks = m.blocks;
+        final DeferredBlocks blocks = m.blocks;
         final DeferredSectionMesh.DeferredCapture capture = m.capture;
         final NbtConditionalIdMap<Block> teMap = m.teMap;
 
@@ -387,19 +389,20 @@ public abstract class AngelicaChunkBuilderMeshingTask extends ChunkBuilderTask<C
             final RenderBlocks renderBlocks = new RenderBlocks(slice);
 
             for (int i = 0, n = blocks.size(); i < n; i++) {
-                final DeferredBlock deferred = blocks.get(i);
-                final Block block = deferred.block();
-                final int x = deferred.x(), y = deferred.y(), z = deferred.z();
+                final Block block = blocks.block(i);
+                final Material override = blocks.override(i);
+                final int meta = blocks.meta(i);
+                final int x = minX + blocks.x(i), y = minY + blocks.y(i), z = minZ + blocks.z(i);
                 blockPos.set(x, y, z);
                 slice.setRenderingBlock(block);
                 for (int pass = 0; pass < AngelicaChunkBuildContext.NUM_PASSES; pass++) {
-                    if ((deferred.passMask() & (1 << pass)) == 0) continue;
-                    if (!deferred.isShaderPackOverride()) {
+                    if (!blocks.hasPass(i, pass)) continue;
+                    if (override == null) {
                         setRenderPass(pass);
                         if (!block.canRenderInPass(pass)) continue;
                     }
-                    final int teBlockId = resolveTeBlockId(teMap, slice, block, deferred.meta(), x, y, z, m.buffers, pass, deferred.materialOverride(), m.currentTick);
-                    final byte lightValue = contextEncoder(m.buffers, resolvePassMaterial(block, pass, m.buffers, deferred.materialOverride())) == null ? 0 : resolveLightValue(block, slice, x, y, z);
+                    final int teBlockId = resolveTeBlockId(teMap, slice, block, meta, x, y, z, m.buffers, pass, override, m.currentTick);
+                    final byte lightValue = contextEncoder(m.buffers, resolvePassMaterial(block, pass, m.buffers, override)) == null ? 0 : resolveLightValue(block, slice, x, y, z);
                     drawBlock(block, x, y, z, pass, tessellator, renderBlocks);
                     if (tessellator.vertexCount > 0) {
                         capture.add(i * AngelicaChunkBuildContext.NUM_PASSES + pass, tessellator.rawBuffer, tessellator.vertexCount, stateTessellator.angelica$getVertexStates(), stateTessellator.angelica$getShaderOverrideBlockIds(), teBlockId, lightValue);
@@ -432,7 +435,7 @@ public abstract class AngelicaChunkBuilderMeshingTask extends ChunkBuilderTask<C
         final WorldSlice slice = m.slice;
         final BlockPos blockPos = new BlockPos(minX, minY, minZ);
         final ChunkBuildBuffers buffers = m.buffers;
-        final List<DeferredBlock> blocks = m.blocks;
+        final DeferredBlocks blocks = m.blocks;
         final DeferredSectionMesh.DeferredCapture capture = m.capture;
         final boolean bindSlice = !TessellatorManager.isOnMainThread();
 
@@ -449,14 +452,15 @@ public abstract class AngelicaChunkBuilderMeshingTask extends ChunkBuilderTask<C
 
             for (int i = 0, n = capture.blockCount(); i < n; i++) {
                 final int entry = capture.blockIndex.getInt(i);
-                final DeferredBlock deferred = blocks.get(entry / AngelicaChunkBuildContext.NUM_PASSES);
-                final Block block = deferred.block();
-                final int x = deferred.x(), y = deferred.y(), z = deferred.z();
+                final int index = entry / AngelicaChunkBuildContext.NUM_PASSES;
+                final Block block = blocks.block(index);
+                final Material override = blocks.override(index);
+                final int x = minX + blocks.x(index), y = minY + blocks.y(index), z = minZ + blocks.z(index);
                 blockPos.set(x, y, z);
                 slice.setRenderingBlock(block);
-                final Material passMaterial = resolvePassMaterial(block, entry % AngelicaChunkBuildContext.NUM_PASSES, buffers, deferred.materialOverride());
-                final ContextAwareChunkVertexEncoder contextEncoder = prepareEncode(block, deferred.meta(), x, y, z, slice, buffers, blockRenderContext, passMaterial, capture.teBlockIds.getInt(i), (byte) capture.lightValues.getInt(i));
-                encodeTessellated(raw, capture.blockStart.getInt(i), capture.blockVertexCount.getInt(i), vertexStates, shaderBlockIds, block, buffers, ctx, passMaterial, deferred.isShaderPackOverride(), contextEncoder);
+                final Material passMaterial = resolvePassMaterial(block, entry % AngelicaChunkBuildContext.NUM_PASSES, buffers, override);
+                final ContextAwareChunkVertexEncoder contextEncoder = prepareEncode(block, blocks.meta(index), x, y, z, slice, buffers, blockRenderContext, passMaterial, capture.teBlockIds.getInt(i), (byte) capture.lightValues.getInt(i));
+                encodeTessellated(raw, capture.blockStart.getInt(i), capture.blockVertexCount.getInt(i), vertexStates, shaderBlockIds, block, buffers, ctx, passMaterial, override != null, contextEncoder);
             }
 
             return finalizeSection(buffers, m.renderData, minX, minY, minZ);
@@ -494,7 +498,7 @@ public abstract class AngelicaChunkBuilderMeshingTask extends ChunkBuilderTask<C
         return new ChunkBuildOutput(this.render, renderData, meshes, this.buildTime);
     }
 
-    private void renderBlockPasses(Block block, int meta, int x, int y, int z, boolean canRenderOffThread, Map<Block, BlockRenderLayer> blockTypeIds, List<DeferredBlock> deferredBlocks, Tessellator tessellator, RenderBlocks renderBlocks, ChunkBuildBuffers buffers, AngelicaChunkBuildContext buildContext, BlockRenderContext blockRenderContext, int originX, int originY, int originZ, NbtConditionalIdMap<Block> teMap, long currentTick) {
+    private void renderBlockPasses(Block block, int meta, int x, int y, int z, boolean canRenderOffThread, Map<Block, BlockRenderLayer> blockTypeIds, DeferredBlocks deferredBlocks, Tessellator tessellator, RenderBlocks renderBlocks, ChunkBuildBuffers buffers, AngelicaChunkBuildContext buildContext, BlockRenderContext blockRenderContext, int originX, int originY, int originZ, NbtConditionalIdMap<Block> teMap, long currentTick) {
         // Check for shader pack override
         final BlockRenderLayer override = blockTypeIds != null ? blockTypeIds.get(block) : null;
         int deferredPasses = 0;
@@ -527,7 +531,7 @@ public abstract class AngelicaChunkBuilderMeshingTask extends ChunkBuilderTask<C
             }
         }
         if (deferredPasses != 0) {
-            deferredBlocks.add(new DeferredBlock(x, y, z, block, meta, deferredPasses, deferredOverride));
+            deferredBlocks.add(x, y, z, block, meta, deferredPasses, deferredOverride);
         }
     }
 

@@ -148,7 +148,10 @@ public abstract class MixinRenderBlocks implements ExtCeleritasRenderBlocks {
     @Surround.Skipped("celeritasAo")
     private boolean angelica$celeritasAoSkipped(Block block, int x, int y, int z, float r, float g, float b) {
         this.applyingCeleritasAO = true;
-        this.discardedBrightness = false;
+        this.discardedBrightness = this.isRenderingByType
+            && ((Object) this).getClass() == RenderBlocks.class
+            && !IsbrhDispatch.isRenderingWorldBlock()
+            && ((StateAwareTessellator) TessellatorManager.get()).angelica$isCeleritasMeshing();
         final boolean rendered;
         try {
             rendered = this.renderStandardBlockWithColorMultiplier(block, x, y, z, r, g, b);
@@ -166,13 +169,8 @@ public abstract class MixinRenderBlocks implements ExtCeleritasRenderBlocks {
     @Redirect(method = "renderStandardBlockWithColorMultiplier",
         at = @At(value = "INVOKE", target = "Lnet/minecraft/block/Block;getMixedBrightnessForBlock(Lnet/minecraft/world/IBlockAccess;III)I"),
         require = 1)
-    private int angelica$skipDiscardedBrightness(Block block, IBlockAccess world, int x, int y, int z, @Local(ordinal = 0) Tessellator tessellator) {
-        final boolean discard = this.applyingCeleritasAO && this.isRenderingByType
-            && ((Object) this).getClass() == RenderBlocks.class
-            && !IsbrhDispatch.isRenderingWorldBlock()
-            && ((StateAwareTessellator) tessellator).angelica$isCeleritasMeshing();
-        if (!discard) return block.getMixedBrightnessForBlock(world, x, y, z);
-        this.discardedBrightness = true;
+    private int angelica$skipDiscardedBrightness(Block block, IBlockAccess world, int x, int y, int z) {
+        if (!this.applyingCeleritasAO || !this.discardedBrightness) return block.getMixedBrightnessForBlock(world, x, y, z);
         this.lastBrightnessX = x;
         this.lastBrightnessY = y;
         this.lastBrightnessZ = z;
@@ -189,6 +187,7 @@ public abstract class MixinRenderBlocks implements ExtCeleritasRenderBlocks {
     @Override
     public void angelica$setApplyingCeleritasAO(boolean val) {
         this.applyingCeleritasAO = val;
+        this.discardedBrightness = false;
     }
 
     /**
@@ -226,9 +225,8 @@ public abstract class MixinRenderBlocks implements ExtCeleritasRenderBlocks {
         return original;
     }
 
-    @Inject(method = { "renderStandardBlockWithColorMultiplier" },
-        at = @At("RETURN"))
-    private void resetAOFlag(Block p_147736_1_, int p_147736_2_, int p_147736_3_, int p_147736_4_, float p_147736_5_, float p_147736_6_, float p_147736_7_, CallbackInfoReturnable<Boolean> cir, @Local(ordinal = 0) Tessellator tessellator) {
+    @Inject(method = { "renderStandardBlockWithColorMultiplier" }, at = @At("RETURN"))
+    private void resetAOFlag(Block block, int x, int y, int z, float r, float g, float b, CallbackInfoReturnable<Boolean> cir, @Local(ordinal = 0) Tessellator tessellator) {
         ((StateAwareTessellator)tessellator).angelica$setAppliedAo(false);
     }
 

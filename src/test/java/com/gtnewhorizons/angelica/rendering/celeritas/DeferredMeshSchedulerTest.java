@@ -47,7 +47,7 @@ class DeferredMeshSchedulerTest {
     }
 
     private static DeferredSectionMesh mesh(Probe probe, ChunkBuildBuffers buffers, WorldSlice slice, boolean important, long priority, boolean obsoleteAtCapture, boolean obsoleteAtFinish, boolean captureFails, boolean finishThrows) {
-        return new DeferredSectionMesh(null, null, buffers, slice, null, null, null, 0L, important, priority, 0L) {
+        return new DeferredSectionMesh(null, null, buffers, slice, null, new DeferredBlocks(), null, 0L, important, priority, 0L) {
             @Override
             public boolean isObsolete() {
                 return probe.obsoleteChecks.getAndIncrement() == 0 ? obsoleteAtCapture : obsoleteAtFinish;

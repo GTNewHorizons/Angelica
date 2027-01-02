@@ -32,6 +32,7 @@ import java.util.function.LongSupplier;
 public final class AngelicaTesrMeshCache {
 
     public static final long LRU_TIMEOUT_MS = 60_000L;
+    private static final long EVICT_INTERVAL_MS = 1_000L;
 
     private static final BatchRendererSink SINK = new BatchRendererSink();
     public static final AngelicaTesrMeshCache INSTANCE = new AngelicaTesrMeshCache(new GtnhMeshBackend(), System::currentTimeMillis);
@@ -45,6 +46,7 @@ public final class AngelicaTesrMeshCache {
     private final ReplaySink replaySink;
     private final Reference2ObjectOpenHashMap<Object, Entry> entries = new Reference2ObjectOpenHashMap<>();
     private boolean warnedEmptyCapture;
+    private long lastEvictMs;
 
 
     public interface MeshBackend {
@@ -241,7 +243,10 @@ public final class AngelicaTesrMeshCache {
     }
 
     public void tick() {
-        evict(clock.getAsLong());
+        final long nowMs = clock.getAsLong();
+        if (nowMs - lastEvictMs < EVICT_INTERVAL_MS) return;
+        lastEvictMs = nowMs;
+        evict(nowMs);
     }
 
     public void clear() {

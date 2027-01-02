@@ -42,9 +42,10 @@ public class SegmentedBufferBuilder {
         void uploadForDraw() {
             if (uploaded) return;
             uploaded = true;
-            final ByteBuffer view = buffer.duplicate();
-            view.flip();
-            mesh.upload(layer.getVertexFormat(), layer.getDrawMode(), view, vertexCount);
+            final int end = buffer.position();
+            buffer.flip();
+            mesh.upload(layer.getVertexFormat(), layer.getDrawMode(), buffer, vertexCount);
+            buffer.limit(buffer.capacity()).position(end);
         }
 
         void setupDraw() {

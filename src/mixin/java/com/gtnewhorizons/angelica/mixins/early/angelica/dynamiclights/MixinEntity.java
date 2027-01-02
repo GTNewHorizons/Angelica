@@ -1,7 +1,6 @@
 package com.gtnewhorizons.angelica.mixins.early.angelica.dynamiclights;
 
-import com.gtnewhorizon.gtnhlib.blockpos.BlockPos;
-import com.gtnewhorizon.gtnhlib.blockpos.IBlockPos;
+import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.gtnewhorizons.angelica.dynamiclights.DynamicLights;
 import com.gtnewhorizons.angelica.dynamiclights.IDynamicLightSource;
 import com.gtnewhorizons.angelica.dynamiclights.IDynamicLightWorldRenderer;
@@ -11,8 +10,8 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.util.MathHelper;
 import net.minecraft.world.World;
-import net.minecraftforge.common.util.ForgeDirection;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -143,32 +142,7 @@ public abstract class MixinEntity implements IDynamicLightSource {
             newPos.clear();
 
             if (luminance > 0) {
-                final float eyeHeight = getEyeHeight();
-                final double eyeY = posY + eyeHeight;
-
-                IBlockPos chunkPos = new BlockPos(chunkCoordX, MathHelper.floor_double(eyeY) >> 4, chunkCoordZ);
-
-                DynamicLights.scheduleChunkRebuild(renderer, chunkPos);
-                DynamicLights.updateTrackedChunks(chunkPos, this.angelica$trackedLitChunkPos, newPos);
-
-                final var directionX = ((MathHelper.floor_double(posX) & 15) >= 8) ? ForgeDirection.EAST : ForgeDirection.WEST;
-                final var directionY = ((MathHelper.floor_double(eyeY) & 15) >= 8) ? ForgeDirection.UP : ForgeDirection.DOWN;
-                final var directionZ = ((MathHelper.floor_double(posZ) & 15) >= 8) ? ForgeDirection.SOUTH : ForgeDirection.NORTH;
-
-                for (int i = 0; i < 7; i++) {
-                    if (i % 4 == 0) {
-                        chunkPos = chunkPos.offset(directionX); // X
-                    } else if (i % 4 == 1) {
-                        chunkPos = chunkPos.offset(directionZ); // XZ
-                    } else if (i % 4 == 2) {
-                        chunkPos = chunkPos.offset(directionX.getOpposite()); // Z
-                    } else {
-                        chunkPos = chunkPos.offset(directionZ.getOpposite()); // origin
-                        chunkPos = chunkPos.offset(directionY); // Y
-                    }
-                    DynamicLights.scheduleChunkRebuild(renderer, chunkPos);
-                    DynamicLights.updateTrackedChunks(chunkPos, this.angelica$trackedLitChunkPos, newPos);
-                }
+                this.angelica$scheduleSurroundingSections(renderer, newPos);
             }
             // Schedules the rebuild of removed chunks.
             if (!this.angelica$trackedLitChunkPos.isEmpty()) {
@@ -185,7 +159,7 @@ public abstract class MixinEntity implements IDynamicLightSource {
     @Override
     public void angelica$scheduleTrackedChunksRebuild(@NotNull IDynamicLightWorldRenderer renderer) {
         if (this.angelica$trackedLitChunkPos == null || this.angelica$trackedLitChunkPos.isEmpty()) {
-            angelica$scheduleRebuildAroundCurrentPosition(renderer);
+            this.angelica$scheduleSurroundingSections(renderer, null);
         } else {
             var iter = this.angelica$trackedLitChunkPos.iterator();
             while (iter.hasNext()) {
@@ -194,30 +168,31 @@ public abstract class MixinEntity implements IDynamicLightSource {
         }
     }
 
+    /**
+     * Schedules the 2x2x2 sections nearest the light.
+     *
+     * @param newPos receives the sections, or null when the light is being removed
+     */
     @Unique
-    private void angelica$scheduleRebuildAroundCurrentPosition(@NotNull IDynamicLightWorldRenderer renderer) {
-        final float eyeHeight = getEyeHeight();
-        final double eyeY = posY + eyeHeight;
+    private void angelica$scheduleSurroundingSections(IDynamicLightWorldRenderer renderer, @Nullable LongOpenHashSet newPos) {
+        final int eyeY = MathHelper.floor_double(posY + getEyeHeight());
+        final int sectionY = eyeY >> 4;
+        final int offsetX = (MathHelper.floor_double(posX) & 15) >= 8 ? 1 : -1;
+        final int offsetY = (eyeY & 15) >= 8 ? 1 : -1;
+        final int offsetZ = (MathHelper.floor_double(posZ) & 15) >= 8 ? 1 : -1;
 
-        IBlockPos chunkPos = new BlockPos(chunkCoordX, MathHelper.floor_double(eyeY) >> 4, chunkCoordZ);
-        DynamicLights.scheduleChunkRebuildForRemoval(renderer, chunkPos.asLong());
-
-        final var directionX = ((MathHelper.floor_double(posX) & 15) >= 8) ? ForgeDirection.EAST : ForgeDirection.WEST;
-        final var directionY = ((MathHelper.floor_double(eyeY) & 15) >= 8) ? ForgeDirection.UP : ForgeDirection.DOWN;
-        final var directionZ = ((MathHelper.floor_double(posZ) & 15) >= 8) ? ForgeDirection.SOUTH : ForgeDirection.NORTH;
-
-        for (int i = 0; i < 7; i++) {
-            if (i % 4 == 0) {
-                chunkPos = chunkPos.offset(directionX);
-            } else if (i % 4 == 1) {
-                chunkPos = chunkPos.offset(directionZ);
-            } else if (i % 4 == 2) {
-                chunkPos = chunkPos.offset(directionX.getOpposite());
-            } else {
-                chunkPos = chunkPos.offset(directionZ.getOpposite());
-                chunkPos = chunkPos.offset(directionY);
+        for (int i = 0; i < 8; i++) {
+            final int x = chunkCoordX + (i & 1) * offsetX;
+            final int y = sectionY + (i >> 1 & 1) * offsetY;
+            final int z = chunkCoordZ + (i >> 2) * offsetZ;
+            if (newPos == null) {
+                DynamicLights.scheduleChunkRebuildForRemoval(renderer, x, y, z);
+                continue;
             }
-            DynamicLights.scheduleChunkRebuildForRemoval(renderer, chunkPos.asLong());
+            final long section = CoordinatePacker.pack(x, y, z);
+            DynamicLights.scheduleChunkRebuild(renderer, x, y, z);
+            this.angelica$trackedLitChunkPos.remove(section);
+            newPos.add(section);
         }
     }
 }

@@ -717,7 +717,7 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<WorldClient, Ang
         }
 
         if (verdict == FrustumIntersection.INSIDE) {
-            frameTEs.addAll(blockEntities);
+            for (int i = 0; i < blockEntities.size(); i++) frameTEs.add(blockEntities.get(i));
             return blockEntities.size();
         }
 

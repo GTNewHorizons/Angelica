@@ -180,7 +180,7 @@ public class MixinRenderBlocks_CrackFix {
 	@Inject(method = {"renderFaceXNeg", "renderFaceXPos", "renderFaceYNeg", "renderFaceYPos", "renderFaceZNeg", "renderFaceZPos"},
 			at = @At(value = "RETURN"),
 			require = 6)
-	private void postBounds(Block p_147798_1_, double p_147798_2_, double p_147798_4_, double p_147798_6_, IIcon p_147798_8_, CallbackInfo ci) {
+	private void postBounds(Block block, double x, double y, double z, IIcon icon, CallbackInfo ci) {
 		if (angelica$crackFixOff() || angelica$bounds == null) {
 			return;
 		}
@@ -203,7 +203,7 @@ public class MixinRenderBlocks_CrackFix {
 	@Inject(method = "renderBlockByRenderType",
 			at = @At("RETURN"),
 			require = 1)
-	private void endExclusion(Block p_147805_1_, int p_147805_2_, int p_147805_3_, int p_147805_4_, CallbackInfoReturnable<Boolean> cir) {
+	private void endExclusion(Block block, int x, int y, int z, CallbackInfoReturnable<Boolean> cir) {
 		angelica$disableCrackFix = false;
 		angelica$bypassRenderPassCheck = false;
 	}

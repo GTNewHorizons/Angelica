@@ -987,7 +987,7 @@ public abstract class MixinRenderBlocks {
     private IIcon modifyGetBlockIcon(RenderBlocks instance, IIcon texture, Block block, IBlockAccess blockAccess, int x,
         int y, int z, int side) {
         return CTMUtils.getBlockIcon(
-            this.getIconSafe(block.getIcon(blockAccess, x, y, z, side)),
+            this.getIconSafe(texture),
             block,
             blockAccess,
             x,
@@ -1004,7 +1004,7 @@ public abstract class MixinRenderBlocks {
     private IIcon modifyGetBlockIconFromSideAndMetadata(RenderBlocks instance, IIcon texture, Block block, int side,
         int meta) {
         return CTMUtils
-            .getBlockIcon(this.getIconSafe(block.getIcon(side, meta)), block, side, meta);
+            .getBlockIcon(this.getIconSafe(texture), block, side, meta);
     }
 
     @Redirect(
@@ -1014,7 +1014,7 @@ public abstract class MixinRenderBlocks {
             target = "Lnet/minecraft/client/renderer/RenderBlocks;getIconSafe(Lnet/minecraft/util/IIcon;)Lnet/minecraft/util/IIcon;"))
     private IIcon modifyGetBlockIconFromSide(RenderBlocks instance, IIcon texture, Block block, int side) {
         return CTMUtils.getBlockIcon(
-            getIconSafe(getIconSafe(block.getBlockTextureFromSide(side))),
+            getIconSafe(texture),
             block,
             side);
     }

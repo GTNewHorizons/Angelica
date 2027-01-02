@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -48,20 +49,25 @@ public class TexturePackAPI {
 
     private static final String ASSETS = "assets/";
 
+    private static List<IResourcePack> packsForDomain(Object manager) {
+        if (manager instanceof FallbackResourceManager fallback && fallback.resourcePacks != null) {
+            return fallback.resourcePacks;
+        }
+        return Collections.emptyList();
+    }
+
     public static List<IResourcePack> getResourcePacks(String namespace) {
-        List<IResourcePack> resourcePacks = new ArrayList<>();
-        IResourceManager resourceManager = Minecraft.getMinecraft().getResourceManager();
-        if (resourceManager instanceof SimpleReloadableResourceManager) {
-            final Map<String, ?> domainManagers = ((SimpleReloadableResourceManager) resourceManager).domainResourceManagers;
-            for (Map.Entry<String, ?> entry : domainManagers.entrySet()) {
-                if ((namespace == null || namespace.equals(entry.getKey())) && entry.getValue() instanceof FallbackResourceManager fallback) {
-                    List<IResourcePack> packs = fallback.resourcePacks;
-                    if (packs != null) {
-                        resourcePacks.removeAll(packs);
-                        resourcePacks.addAll(packs);
-                    }
-                }
-            }
+        if (!(Minecraft.getMinecraft().getResourceManager() instanceof SimpleReloadableResourceManager manager)) {
+            return new ArrayList<>();
+        }
+        if (namespace != null) return new ArrayList<>(packsForDomain(manager.domainResourceManagers.get(namespace)));
+
+        final List<IResourcePack> resourcePacks = new ArrayList<>();
+        for (Object domain : manager.domainResourceManagers.values()) {
+            final List<IResourcePack> packs = packsForDomain(domain);
+            if (packs.isEmpty()) continue;
+            resourcePacks.removeAll(packs);
+            resourcePacks.addAll(packs);
         }
         return resourcePacks;
     }
@@ -78,7 +84,8 @@ public class TexturePackAPI {
     }
 
     public static boolean isDefaultTexturePack() {
-        return getResourcePacks(DEFAULT_NAMESPACE).size() <= 1;
+        return !(Minecraft.getMinecraft().getResourceManager() instanceof SimpleReloadableResourceManager manager)
+            || packsForDomain(manager.domainResourceManagers.get(DEFAULT_NAMESPACE)).size() <= 1;
     }
 
     public static InputStream getInputStream(ResourceLocation resource) {

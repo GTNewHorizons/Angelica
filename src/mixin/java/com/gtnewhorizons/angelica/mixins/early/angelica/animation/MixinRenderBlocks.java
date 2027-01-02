@@ -45,8 +45,7 @@ public class MixinRenderBlocks implements ITexturesCache {
         "renderFaceXNeg",
         "renderFaceXPos"
     }, at = @At("HEAD"))
-    public void angelica$beforeRenderFace(Block p_147761_1_, double p_147761_2_, double p_147761_4_,
-            double p_147761_6_, IIcon icon, CallbackInfo ci) {
+    public void angelica$beforeRenderFace(Block block, double x, double y, double z, IIcon icon, CallbackInfo ci) {
         if (overrideBlockTexture != null) {
             icon = overrideBlockTexture;
         }
