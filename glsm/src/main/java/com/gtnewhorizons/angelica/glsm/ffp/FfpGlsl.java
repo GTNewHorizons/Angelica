@@ -15,6 +15,11 @@ public final class FfpGlsl {
         };
     }
 
+    // Radial distance is not linear across a primitive: xyz is the eye position for the fragment shader, w a planar distance.
+    static String fogVarying(int mode, String eye) {
+        return mode == FogState.DISTANCE_EYE_RADIAL ? "vec4(" + eye + ".xyz, 0.0)" : "vec4(0.0, 0.0, 0.0, " + fogDistance(mode, eye) + ")";
+    }
+
     public static void appendFogFactor(StringBuilder sb, String indent, int fogMode, String coord, String params) {
         switch (fogMode) {
             case FragmentKey.FOG_LINEAR -> sb.append(indent).append("f = ").append(coord).append(" * ").append(params).append(".x + ").append(params).append(".y;\n");

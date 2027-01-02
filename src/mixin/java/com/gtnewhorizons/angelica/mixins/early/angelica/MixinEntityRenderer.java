@@ -4,6 +4,7 @@ import com.gtnewhorizons.angelica.compat.mojang.Camera;
 import com.gtnewhorizons.angelica.config.AngelicaConfig;
 import com.gtnewhorizons.angelica.experimental.surround.Surround;
 import com.gtnewhorizons.angelica.glsm.GLSMDraws;
+import com.gtnewhorizons.angelica.glsm.GLSMFog;
 import com.gtnewhorizons.angelica.glsm.GLSMFramebuffer;
 import com.gtnewhorizons.angelica.mixins.interfaces.EntityRendererAccessor;
 import com.gtnewhorizons.angelica.render.LavaFog;
@@ -16,6 +17,7 @@ import net.minecraft.client.renderer.EntityRenderer;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
+import org.lwjgl.opengl.NVFogDistance;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 import org.spongepowered.asm.mixin.gen.Invoker;
@@ -81,6 +83,12 @@ public abstract class MixinEntityRenderer implements EntityRendererAccessor {
     @Inject(method = "setupFog", at = @At(value = "INVOKE", target = "Lorg/lwjgl/opengl/GL11;glFogf(IF)V", ordinal = 11, shift = At.Shift.AFTER, remap = false))
     private void angelica$modernLavaFog(int startCoords, float partialTicks, CallbackInfo ci) {
         LavaFog.apply(Minecraft.getMinecraft().renderViewEntity);
+    }
+
+    // Terrain fog is always radial. Vanilla asks for that on NVIDIA only, and for the sky too.
+    @Inject(method = "setupFog", at = @At("RETURN"))
+    private void angelica$fogDistance(int startCoords, float partialTicks, CallbackInfo ci) {
+        GLSMFog.glFogi(NVFogDistance.GL_FOG_DISTANCE_MODE_NV, startCoords < 0 ? NVFogDistance.GL_EYE_PLANE_ABSOLUTE_NV : NVFogDistance.GL_EYE_RADIAL_NV);
     }
 
     @ModifyConstant(method = "hurtCameraEffect", constant = @Constant(floatValue = 14.0F))

@@ -4,8 +4,10 @@ import com.gtnewhorizons.angelica.glsm.DisplayListManager.RecordMode;
 import com.gtnewhorizons.angelica.glsm.hooks.GLSMHooks;
 import com.gtnewhorizons.angelica.glsm.stacks.BooleanStateStack;
 import com.gtnewhorizons.angelica.glsm.stacks.FogStateStack;
+import com.gtnewhorizons.angelica.glsm.states.FogState;
 import org.joml.Vector3d;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.NVFogDistance;
 import java.nio.FloatBuffer;
 
 import static com.gtnewhorizons.angelica.glsm.GLStateManager.HAS_MULTIPLE_SET;
@@ -119,6 +121,10 @@ public final class GLSMFog {
                 return;
             }
         }
+        setParam(glCtx, pname, param);
+    }
+
+    private static void setParam(GLContextState glCtx, int pname, float param) {
         // Update cached state (FFP shader reads from cache)
         if (isCachingEnabled()) {
             boolean changed = false;
@@ -127,6 +133,14 @@ public final class GLSMFog {
                 case GL11.GL_FOG_START -> { if (!isCachingEnabled() || glCtx.fogState.getStart() != param) { beforeUncapturedStateChange(); mod(glCtx.fogState).setStart(param); changed = true; } }
                 case GL11.GL_FOG_END -> { if (!isCachingEnabled() || glCtx.fogState.getEnd() != param) { beforeUncapturedStateChange(); mod(glCtx.fogState).setEnd(param); changed = true; } }
                 case GL11.GL_FOG_MODE -> { if (!isCachingEnabled() || glCtx.fogState.getFogMode() != (int) param) { beforeUncapturedStateChange(); mod(glCtx.fogState).setFogMode((int) param); changed = true; } }
+                case NVFogDistance.GL_FOG_DISTANCE_MODE_NV -> {
+                    final int distanceMode = switch ((int) param) {
+                        case NVFogDistance.GL_EYE_RADIAL_NV -> FogState.DISTANCE_EYE_RADIAL;
+                        case GL11.GL_EYE_PLANE -> FogState.DISTANCE_EYE_PLANE;
+                        default -> FogState.DISTANCE_EYE_PLANE_ABS;
+                    };
+                    if (glCtx.fogState.getFogDistanceMode() != distanceMode) { beforeUncapturedStateChange(); mod(glCtx.fogState).setFogDistanceMode(distanceMode); changed = true; }
+                }
                 default -> {}
             }
             if (changed) {
@@ -148,15 +162,7 @@ public final class GLSMFog {
                 return;
             }
         }
-        // Update cached state (FFP shader reads from cache)
-        if (isCachingEnabled() && pname == GL11.GL_FOG_MODE && (!isCachingEnabled() || glCtx.fogState.getFogMode() != param)) {
-            beforeUncapturedStateChange();
-            mod(glCtx.fogState).setFogMode(param);
-            glCtx.fragmentGeneration++;
-            if (GLSMHooks.FOG_STATE_CHANGE.hasListeners()) {
-                GLSMHooks.FOG_STATE_CHANGE.post(GLSMHooks.fogStateChangeEvent);
-            }
-        }
+        setParam(glCtx, pname, param);
     }
 
     public static FogStateStack getFogState() {
