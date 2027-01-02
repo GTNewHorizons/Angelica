@@ -18,15 +18,13 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class ShaderPackOptionList extends IrisGuiSlot {
-	private final List<AbstractElementWidget<?>> elementWidgets = new ArrayList<>();
+	@Getter private final List<AbstractElementWidget<?>> elementWidgets = new ArrayList<>();
 	private final ShaderPackScreen screen;
-	@Getter
-    private final NavigationController navigation;
+	@Getter private final NavigationController navigation;
 	private OptionMenuContainer container;
     private final List<BaseEntry> entries = new ArrayList<>();
 
-	@Getter
-    private boolean searchModeActive = false;
+	@Getter private boolean searchModeActive = false;
 	private String typedSearchQuery = "";
 	private int reservedLeftWidth = 48; // Pixels reserved on the left of the header row for the search/clear button + gap.
 	private GuiTextField searchBox = null;

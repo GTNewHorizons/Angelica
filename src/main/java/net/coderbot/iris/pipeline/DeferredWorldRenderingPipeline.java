@@ -902,9 +902,11 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 	private RenderCondition getCondition(WorldRenderingPhase phase) {
 		if (isRenderingShadow) {
 			if (special == SpecialCondition.BEACON_BEAM) {
-				return RenderCondition.SHADOW_ENTITIES;
+				return RenderCondition.SHADOW_BEACON_BEAM;
 			} else if (special == SpecialCondition.LIGHTNING) {
 				return RenderCondition.SHADOW_LIGHTNING;
+			} else if (special == SpecialCondition.ENERGY_SWIRL) {
+				return RenderCondition.SHADOW_ENERGY_SWIRL;
 			}
 			return switch (phase) {
 				case TERRAIN_TRANSLUCENT, TRIPWIRE -> RenderCondition.SHADOW_TRANSLUCENT;
@@ -923,6 +925,8 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 				return RenderCondition.GLINT;
 			} else if (special == SpecialCondition.LIGHTNING) {
 				return RenderCondition.LIGHTNING;
+			} else if (special == SpecialCondition.ENERGY_SWIRL) {
+				return RenderCondition.ENERGY_SWIRL;
 			}
 		}
 
@@ -1217,10 +1221,13 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 			// world border uses textured_lit even though it has no lightmap :/
 			null, ProgramId.TexturedLit, ProgramId.TexturedLit,
 			ProgramId.Lightning, ProgramId.Lightning, ProgramId.Lightning,
+			ProgramId.EnergySwirl, ProgramId.EnergySwirl, ProgramId.EnergySwirl,
 			ProgramId.Line, ProgramId.Line, ProgramId.Line,
 			ProgramId.ShadowEntities, ProgramId.ShadowEntities, ProgramId.ShadowEntities,
 			ProgramId.ShadowLightning, ProgramId.ShadowLightning, ProgramId.ShadowLightning,
 			ProgramId.ShadowBlock, ProgramId.ShadowBlock, ProgramId.ShadowBlock,
+			ProgramId.ShadowBeaconBeam, ProgramId.ShadowBeaconBeam, ProgramId.ShadowBeaconBeam,
+			ProgramId.ShadowEnergySwirl, ProgramId.ShadowEnergySwirl, ProgramId.ShadowEnergySwirl,
 			ProgramId.ShadowWater, ProgramId.ShadowWater, ProgramId.ShadowWater,
 			ProgramId.Shadow, ProgramId.Shadow, ProgramId.Shadow
 	};
@@ -2322,6 +2329,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 				IrisImages.addRenderTargetImages(builder, flipped, renderTargets);
 
 				IrisSamplers.addLevelSamplers(customTextureSamplerInterceptor, this, whitePixel, InputAvailability.of(true, true));
+				recordSamplerUsage(IrisSamplers.addWorldDepthSamplers(customTextureSamplerInterceptor, renderTargets));
 
 				IrisSamplers.addNoiseSampler(customTextureSamplerInterceptor, customTextureManager.getNoiseTexture());
 

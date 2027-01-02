@@ -12,7 +12,10 @@ import me.jellysquid.mods.sodium.client.gui.options.control.element.SodiumContro
 import me.jellysquid.mods.sodium.client.gui.utils.Rect2i;
 import me.jellysquid.mods.sodium.client.gui.widgets.FlatButtonWidget;
 import me.jellysquid.mods.sodium.client.util.Dim2i;
+import net.coderbot.iris.gui.element.ShaderPackOptionList;
 import net.coderbot.iris.gui.element.ShaderPackSelectionList;
+import net.coderbot.iris.gui.element.widget.AbstractElementWidget;
+import net.coderbot.iris.gui.element.widget.SliderElementWidget;
 import net.coderbot.iris.gui.screen.ShaderPackScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiButton;
@@ -115,6 +118,8 @@ final class FlybyGui {
         return switch (verb(step)) {
             case "click" -> click(mc, screen, text);
             case "slider" -> slider(screen, text);
+            case "drag" -> drag(screen, text);
+            case "release" -> release(screen);
             case "search" -> search(screen, text);
             case "type" -> type(screen, text);
             case "key" -> key(screen, text);
@@ -160,7 +165,29 @@ final class FlybyGui {
         return option.getValue() == value ? null : "slider at " + option.getValue();
     }
 
+    private static @Nullable String drag(GuiScreen screen, String option) {
+        if (!(screen instanceof ShaderPackScreen packs) || packs.getShaderOptionList() == null) return "no shader pack settings are open";
+        for (AbstractElementWidget<?> widget : packs.getShaderOptionList().getElementWidgets()) {
+            if (widget instanceof SliderElementWidget slider && slider.getCommentKey().equals("option." + option + ".comment")) {
+                slider.mouseClicked(0, 0, 0);
+                return null;
+            }
+        }
+        return "no slider for " + option;
+    }
+
+    private static @Nullable String release(GuiScreen screen) {
+        input(screen).angelica$mouseMovedOrUp(0, 0, 0);
+        return null;
+    }
+
     private static @Nullable String search(GuiScreen screen, String text) {
+        if (screen instanceof ShaderPackScreen packs) {
+            final ShaderPackOptionList options = packs.getShaderOptionList();
+            if (options == null) return "no shader pack settings are open";
+            options.updateSearchQuery(text);
+            return null;
+        }
         final List<SearchTextFieldComponent> fields = elementsOf(screen, SearchTextFieldComponent.class);
         if (fields.size() != 1) return fields.size() + " search fields";
         final Dim2i dim = fields.get(0).getDim();

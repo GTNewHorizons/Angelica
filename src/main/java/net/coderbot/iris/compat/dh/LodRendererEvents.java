@@ -150,7 +150,7 @@ public class LodRendererEvents {
         DhApiBeforeGenericObjectRenderEvent beforeDrawEvent = new DhApiBeforeGenericObjectRenderEvent() {
             @Override
             public void beforeRender(DhApiCancelableEventParam<EventParam> dhApiCancelableEventParam) {
-                if (dhApiCancelableEventParam.value.resourceLocationPath.equalsIgnoreCase("Clouds")) {
+                if (DHCompatInternal.isCloudGroup(dhApiCancelableEventParam.value.resourceLocationPath)) {
                     if (getInstance().avoidRenderingClouds()) {
                         dhApiCancelableEventParam.cancelEvent();
                     }

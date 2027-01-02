@@ -5,8 +5,11 @@ import com.gtnewhorizons.angelica.glsm.GLSMDepthStencilAlpha;
 import com.gtnewhorizons.angelica.glsm.GLSMEnable;
 import com.gtnewhorizons.angelica.glsm.GLSMMatrices;
 import com.gtnewhorizons.angelica.rendering.tesr.EntityShadowReplay;
+import com.gtnewhorizons.angelica.rendering.tesr.TesrBatchRenderer;
 import lombok.Getter;
+import net.coderbot.iris.gbuffer_overrides.matching.SpecialCondition;
 import net.coderbot.iris.layer.GbufferPrograms;
+import net.coderbot.iris.shadows.ShadowRenderingState;
 import net.coderbot.iris.uniforms.CapturedRenderingState;
 import net.coderbot.iris.uniforms.EntityIdHelper;
 import net.minecraft.client.renderer.OpenGlHelper;
@@ -38,6 +41,7 @@ public class DeferredEntityOverlay {
         int invoke(EntityLivingBase entity, int pass, float partialTick);
     }
 
+    private static final int FULL_BRIGHT = 0x00F000F0;
     private static final int INITIAL_CAPACITY = 4;
     private static final List<DeferredEntry> deferred = new ArrayList<>(INITIAL_CAPACITY);
     private static final List<DeferredEntry> pool = new ArrayList<>(INITIAL_CAPACITY);
@@ -132,13 +136,24 @@ public class DeferredEntityOverlay {
 
         GbufferPrograms.beginEntities();
         try {
+            flush();
+        } finally {
+            GbufferPrograms.endEntities();
+        }
+    }
+
+    public static void flush() {
+        if (deferred.isEmpty()) return;
+
+        GbufferPrograms.setupSpecialRenderCondition(SpecialCondition.ENERGY_SWIRL);
+        try {
             for (DeferredEntry entry : deferred) {
                 CapturedRenderingState.INSTANCE.setCurrentEntityAndItem(EntityIdHelper.getEntityId(entry.entity), 0);
                 renderOverlay(entry);
             }
         } finally {
             CapturedRenderingState.INSTANCE.setCurrentEntityAndItem(-1, 0);
-            GbufferPrograms.endEntities();
+            GbufferPrograms.teardownSpecialRenderCondition();
         }
         recycle();
     }
@@ -147,7 +162,7 @@ public class DeferredEntityOverlay {
         EntityLivingBase entity = entry.entity;
 
         // Restore the entity's lightmap coords
-        int brightness = entity.getBrightnessForRender(entry.partialTick);
+        int brightness = TesrBatchRenderer.deferredPipeline() != null ? FULL_BRIGHT : entity.getBrightnessForRender(entry.partialTick);
         GLSMCurrentAttribs.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit,
             brightness % 65536, (float) brightness / 65536);
 
@@ -165,8 +180,8 @@ public class DeferredEntityOverlay {
             replaying = true;
             int result = entry.shouldRenderPass.invoke(entity, 1, entry.partialTick);
             if (result > 0) {
-                // Disable depth writes so coplanar faces don't z-fight each other
-                GLSMDepthStencilAlpha.glDepthMask(false);
+                // Disable depth writes so coplanar faces don't z-fight each other, except in the shadow map, which is made of them
+                if (!ShadowRenderingState.areShadowsCurrentlyBeingRendered()) GLSMDepthStencilAlpha.glDepthMask(false);
                 depthMaskDisabled = true;
 
                 // Disable backface culling so both sides of the overlay shell are visible

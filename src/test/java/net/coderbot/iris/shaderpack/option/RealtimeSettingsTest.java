@@ -206,6 +206,22 @@ class RealtimeSettingsTest {
     }
 
     @Test
+    void aLiveChangeIsReportedForOneUpdate() throws IOException {
+        final RealtimeSettings settings = load("pack", SOURCE, REALTIME_PROPERTIES).getRealtimeSettings();
+        final CustomUniformFixedInputUniformsHolder.Builder builder = new CustomUniformFixedInputUniformsHolder.Builder();
+        settings.registerUniforms(builder);
+        final CachedUniform uniform = builder.build().getUniform("isChangingRealtimeSetting");
+        final FunctionReturn ret = new FunctionReturn();
+
+        for (boolean change : new boolean[] {false, true, false}) {
+            if (change) assertTrue(settings.applyLive("FLOAT_OPT", "1.0"));
+            uniform.update();
+            uniform.writeTo(ret);
+            assertEquals(change, ret.booleanReturn);
+        }
+    }
+
+    @Test
     void customUniformsFollowRealtimeValues() throws IOException {
         final ShaderPackOptions options = load("pack", SOURCE, REALTIME_PROPERTIES);
         final RealtimeSettings settings = options.getRealtimeSettings();

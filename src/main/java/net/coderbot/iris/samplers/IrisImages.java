@@ -6,6 +6,7 @@ import net.coderbot.iris.gl.image.ImageHolder;
 import com.gtnewhorizons.angelica.glsm.texture.InternalTextureFormat;
 import net.coderbot.iris.rendertarget.RenderTarget;
 import net.coderbot.iris.rendertarget.RenderTargets;
+import net.coderbot.iris.shaderpack.PackShadowDirectives;
 import net.coderbot.iris.shadows.ShadowRenderTargets;
 
 import java.util.Set;
@@ -41,11 +42,12 @@ public class IrisImages {
 	}
 
 	public static boolean hasShadowImages(ImageHolder images) {
-		// TODO: Generalize
-		if (images == null) {
-			return false;
+		for (int i = 0; i < PackShadowDirectives.MAX_SHADOW_COLOR_BUFFERS_IRIS; i++) {
+			if (images != null && images.hasImage("shadowcolorimg" + i)) {
+				return true;
+			}
 		}
-		return images.hasImage("shadowcolorimg0") || images.hasImage("shadowcolorimg1");
+		return false;
 	}
 
 	public static boolean hasRenderTargetImages(ImageHolder images, RenderTargets targets) {
@@ -63,6 +65,7 @@ public class IrisImages {
 		}
 		for (int i = 0; i < shadowRenderTargets.getNumColorTextures(); i++) {
 			final int index = i;
+			if (images.hasImage("shadowcolorimg" + i)) shadowRenderTargets.createIfEmpty(i);
 
 			IntSupplier textureID;
 			if (flipped == null) {

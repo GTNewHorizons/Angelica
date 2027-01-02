@@ -312,7 +312,8 @@ class IrisInstancingGLTest {
         "ENTITIES,,SHADOW_ENTITIES",
         "ENTITIES,LIGHTNING,SHADOW_LIGHTNING",
         "BLOCK_ENTITIES,,SHADOW_BLOCK",
-        "BLOCK_ENTITIES,BEACON_BEAM,SHADOW_ENTITIES",
+        "BLOCK_ENTITIES,BEACON_BEAM,SHADOW_BEACON_BEAM",
+        "ENTITIES,ENERGY_SWIRL,SHADOW_ENERGY_SWIRL",
         "TERRAIN_TRANSLUCENT,,SHADOW_TRANSLUCENT",
     })
     void shadowConditionsPickTheirPrograms(WorldRenderingPhase phase, SpecialCondition special, RenderCondition expected) {

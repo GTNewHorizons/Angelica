@@ -106,7 +106,7 @@ public class ShaderPackScreen extends GuiScreen implements HudHideable {
 
     @Getter private ShaderPackSelectionList shaderPackList;
 
-    private @Nullable ShaderPackOptionList shaderOptionList = null;
+    @Getter private @Nullable ShaderPackOptionList shaderOptionList = null;
     private @Nullable NavigationController navigation = null;
     private GuiButton screenSwitchButton;
     private @Nullable GuiButton saveCompiledButton;

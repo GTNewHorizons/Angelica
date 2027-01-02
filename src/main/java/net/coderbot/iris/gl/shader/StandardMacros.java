@@ -90,6 +90,8 @@ public class StandardMacros {
 			define(standardDefines, "IRIS_VERSION", "11005");
 			define(standardDefines, "IRIS_HAS_TRANSLUCENCY_SORTING");
 			define(standardDefines, "IRIS_PARTICLE_PROPERTIES_SUPPORT");
+			define(standardDefines, "IRIS_ADDITIONS_UNIFORM_IS_CHANGING_REALTIME_SETTING");
+			define(standardDefines, "IRIS_ADDITIONS_DH_CLOUD_RENDER_STAGE");
 			if (AngelicaConfig.enableMCPatcherForgeFeatures && MCPatcherForgeConfig.ConnectedTextures.enabled && MCPatcherForgeConfig.ConnectedTextures.standard) {
 				define(standardDefines, "IRIS_HAS_CONNECTED_TEXTURES");
 			}

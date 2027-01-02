@@ -36,6 +36,7 @@ public class RealtimeSettings {
 	private final Object2DoubleMap<String> values = new Object2DoubleOpenHashMap<>();
 	private final MutableOptionValues optionValues;
 	private final Map<String, Compared> compared = new HashMap<>();
+	private boolean changing;
 
 	private RealtimeSettings(Map<String, Type> types, Map<String, String> macros, MutableOptionValues optionValues) {
 		this.types = types;
@@ -171,7 +172,16 @@ public class RealtimeSettings {
 	}
 
 	public boolean applyLive(String name, String value) {
-		return canApplyLive(name, value) && set(name, value);
+		if (!canApplyLive(name, value) || !set(name, value)) {
+			return false;
+		}
+
+		markChanging();
+		return true;
+	}
+
+	public void markChanging() {
+		changing = true;
 	}
 
 	// A compared option is (value at load + uniform) so preprocessor conditions, which read the uniform as 0, keep their load-time result
@@ -218,6 +228,12 @@ public class RealtimeSettings {
 	}
 
 	public void registerUniforms(UniformHolder holder) {
+		holder.uniform1b(UniformUpdateFrequency.CUSTOM, "isChangingRealtimeSetting", () -> {
+			boolean changed = changing;
+			changing = false;
+			return changed;
+		});
+
 		types.forEach((name, type) -> {
 			String uniform = uniformName(name);
 			int offset = compared.containsKey(name) ? (int) compared.get(name).loaded : 0;

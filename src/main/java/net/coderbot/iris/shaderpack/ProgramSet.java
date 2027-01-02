@@ -23,6 +23,8 @@ public class ProgramSet {
 	private final ProgramSource shadowEntities;
 	private final ProgramSource shadowLightning;
 	private final ProgramSource shadowBlock;
+	private final ProgramSource shadowBeaconBeam;
+	private final ProgramSource shadowEnergySwirl;
 	private final ComputeSource[] shadowCompute;
 
 	private final ProgramSource[] shadowcomp;
@@ -49,6 +51,7 @@ public class ProgramSet {
 	private final ProgramSource gbuffersEntities;
 	private final ProgramSource gbuffersEntitiesTrans;
 	private final ProgramSource gbuffersEntitiesGlowing;
+	private final ProgramSource gbuffersEnergySwirl;
 	private final ProgramSource gbuffersLightning;
 	private final ProgramSource gbuffersParticles;
 	private final ProgramSource gbuffersParticlesTrans;
@@ -90,20 +93,15 @@ public class ProgramSet {
 		//
 		// - https://github.com/IrisShaders/Iris/issues/483
 		// - https://github.com/IrisShaders/Iris/issues/987
-		this.shadow = readProgramSource(directory, sourceProvider, "shadow", this, shaderProperties,
-				BlendModeOverride.OFF);
-		this.shadowSolid = readProgramSource(directory, sourceProvider, "shadow_solid", this, shaderProperties,
-				BlendModeOverride.OFF);
-		this.shadowCutout = readProgramSource(directory, sourceProvider, "shadow_cutout", this, shaderProperties,
-				BlendModeOverride.OFF);
-		this.shadowWater = readProgramSource(directory, sourceProvider, "shadow_water", this, shaderProperties,
-				BlendModeOverride.OFF);
-		this.shadowEntities = readProgramSource(directory, sourceProvider, "shadow_entities", this, shaderProperties,
-				BlendModeOverride.OFF);
-		this.shadowLightning = readProgramSource(directory, sourceProvider, "shadow_lightning", this, shaderProperties,
-				BlendModeOverride.OFF);
-		this.shadowBlock = readProgramSource(directory, sourceProvider, "shadow_block", this, shaderProperties,
-				BlendModeOverride.OFF);
+		this.shadow = readProgramSource(directory, sourceProvider, "shadow", this, shaderProperties, BlendModeOverride.OFF);
+		this.shadowSolid = readProgramSource(directory, sourceProvider, "shadow_solid", this, shaderProperties, BlendModeOverride.OFF);
+		this.shadowCutout = readProgramSource(directory, sourceProvider, "shadow_cutout", this, shaderProperties, BlendModeOverride.OFF);
+		this.shadowWater = readProgramSource(directory, sourceProvider, "shadow_water", this, shaderProperties, BlendModeOverride.OFF);
+		this.shadowEntities = readProgramSource(directory, sourceProvider, "shadow_entities", this, shaderProperties, BlendModeOverride.OFF);
+		this.shadowLightning = readProgramSource(directory, sourceProvider, "shadow_lightning", this, shaderProperties, BlendModeOverride.OFF);
+		this.shadowBlock = readProgramSource(directory, sourceProvider, "shadow_block", this, shaderProperties, BlendModeOverride.OFF);
+		this.shadowBeaconBeam = readProgramSource(directory, sourceProvider, "shadow_beaconbeam", this, shaderProperties, BlendModeOverride.OFF);
+		this.shadowEnergySwirl = readProgramSource(directory, sourceProvider, "shadow_energy_swirl", this, shaderProperties, BlendModeOverride.OFF);
 		this.shadowCompute = readComputeArray(directory, sourceProvider, "shadow", shaderProperties);
 
 		this.shadowcomp = readProgramArray(directory, sourceProvider, "shadowcomp", shaderProperties);
@@ -143,6 +141,7 @@ public class ProgramSet {
 		this.gbuffersEntities = readProgramSource(directory, sourceProvider, "gbuffers_entities", this, shaderProperties);
 		this.gbuffersEntitiesTrans = readProgramSource(directory, sourceProvider, "gbuffers_entities_translucent", this, shaderProperties);
 		this.gbuffersEntitiesGlowing = readProgramSource(directory, sourceProvider, "gbuffers_entities_glowing", this, shaderProperties);
+		this.gbuffersEnergySwirl = readProgramSource(directory, sourceProvider, "gbuffers_energy_swirl", this, shaderProperties);
 		this.gbuffersLightning = readProgramSource(directory, sourceProvider, "gbuffers_lightning", this, shaderProperties);
 		this.gbuffersParticles = readProgramSource(directory, sourceProvider, "gbuffers_particles", this, shaderProperties);
 		this.gbuffersParticlesTrans = readProgramSource(directory, sourceProvider, "gbuffers_particles_translucent", this, shaderProperties);
@@ -255,6 +254,8 @@ public class ProgramSet {
 		programs.add(shadowEntities);
 		programs.add(shadowLightning);
 		programs.add(shadowBlock);
+		programs.add(shadowBeaconBeam);
+		programs.add(shadowEnergySwirl);
 		programs.addAll(Arrays.asList(shadowcomp));
 		programs.addAll(Arrays.asList(begin));
 		programs.addAll(Arrays.asList(prepare));
@@ -263,7 +264,7 @@ public class ProgramSet {
 				gbuffersBasic, gbuffersBeaconBeam, gbuffersTextured, gbuffersTexturedLit, gbuffersTerrain,
 				gbuffersTerrainSolid, gbuffersTerrainCutout,
 				gbuffersDamagedBlock, gbuffersSkyBasic, gbuffersSkyTextured, gbuffersClouds, gbuffersWeather,
-				gbuffersEntities, gbuffersEntitiesTrans, gbuffersEntitiesGlowing, gbuffersLightning, gbuffersParticles, gbuffersParticlesTrans, gbuffersGlint, gbuffersEntityEyes, gbuffersBlock, gbuffersBlockTrans,
+				gbuffersEntities, gbuffersEntitiesTrans, gbuffersEntitiesGlowing, gbuffersEnergySwirl, gbuffersLightning, gbuffersParticles, gbuffersParticlesTrans, gbuffersGlint, gbuffersEntityEyes, gbuffersBlock, gbuffersBlockTrans,
 				gbuffersHand, dhShadow, dhTerrain, dhGeneric, dhWater
 		));
 
@@ -489,6 +490,8 @@ public class ProgramSet {
 			case ShadowEntities -> shadowEntities.requireValid();
 			case ShadowLightning -> shadowLightning.requireValid();
 			case ShadowBlock -> shadowBlock.requireValid();
+			case ShadowBeaconBeam -> shadowBeaconBeam.requireValid();
+			case ShadowEnergySwirl -> shadowEnergySwirl.requireValid();
 			case Basic -> getGbuffersBasic();
 			case Line -> gbuffersLine.requireValid();
 			case Textured -> getGbuffersTextured();
@@ -506,6 +509,7 @@ public class ProgramSet {
 			case Entities -> getGbuffersEntities();
 			case EntitiesTrans -> getGbuffersEntitiesTrans();
 			case EntitiesGlowing -> getGbuffersEntitiesGlowing();
+			case EnergySwirl -> gbuffersEnergySwirl.requireValid();
 			case Lightning -> getGbuffersLightning();
 			case Particles -> getGbuffersParticles();
 			case ParticlesTrans -> getGbuffersParticlesTrans();
