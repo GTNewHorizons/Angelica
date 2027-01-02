@@ -19,23 +19,30 @@ public final class FragmentShaderGenerator {
     }
 
     public static String generate(FragmentKey key) {
+        return generate(key, VertexKey.fromPacked(0));
+    }
+
+    static String generate(FragmentKey key, VertexKey vertexKey) {
+        final boolean mirror = vertexKey.colorMirror();
         final StringBuilder sb = new StringBuilder(2048);
         sb.append("#version 330 core\n\n");
 
         emitInputs(sb, key);
         emitUniforms(sb, key);
+        sb.append(mirror ? "layout(location = 0) out vec4 fragColor;\nlayout(location = 1) out vec4 mirrorColor;\n\n" : "out vec4 fragColor;\n\n");
         if (key.combinedGlint()) {
             sb.append("#define GLINT_REPLACE_ALPHA ").append(key.glintReplaceAlpha() ? 1 : 0).append('\n');
             sb.append("#define GLINT_FOG_MODE ").append(key.fogMode()).append('\n');
             sb.append("#define GLINT_ALPHA_FUNC ").append(key.alphaTestEnabled() ? key.alphaTestFunc() : 7).append('\n');
             sb.append("#define GLINT_OVERLAY ").append(key.overlayInstanced() ? 2 : key.overlayEnabled() ? 1 : 0).append('\n');
             sb.append("#define GLINT_LIGHTMAP ").append(key.nrEnabledUnits() > 1 && key.unitEnabled(1) ? 1 : 0).append('\n');
+            if (vertexKey.fogFade()) sb.append("#define GLINT_FOG_FADE 1\n");
+            if (mirror) sb.append("#define COLOR_MIRROR 1\n");
             if (key.depthPeel()) sb.append("#define DEPTH_PEEL 1\n");
             if (key.coverageDiscard()) sb.append("#define COVERAGE_DISCARD 1\n");
             sb.append(ShaderLoader.getShaderSource("angelica:combined_glint.frag.glsl"));
             return sb.toString();
         }
-        sb.append("out vec4 fragColor;\n\n");
         if (key.textureSupersamplingSamples() > 1) {
             sb.append("#define TEXTURE_SUPERSAMPLING_SAMPLES ").append(key.textureSupersamplingSamples()).append('\n');
             sb.append(ShaderLoader.getShaderSource("angelica:texture_supersampling.glsl"));
@@ -50,10 +57,11 @@ public final class FragmentShaderGenerator {
         emitTexEnvChain(sb, key);
         emitSpecularAdd(sb, key);
         emitAlphaTest(sb, key);
-        emitFog(sb, key);
+        emitFog(sb, key, vertexKey.fogFade());
         if (key.depthPeel()) sb.append("  peelTest();\n");
         if (key.coverageDiscard()) sb.append("  coverageTest(color);\n");
         sb.append("  fragColor = color;\n");
+        if (mirror) sb.append("  mirrorColor = color;\n");
         sb.append("}\n");
 
         return sb.toString();
@@ -352,7 +360,7 @@ public final class FragmentShaderGenerator {
         }
     }
 
-    private static void emitFog(StringBuilder sb, FragmentKey key) {
+    private static void emitFog(StringBuilder sb, FragmentKey key, boolean fade) {
         final int fogMode = key.fogMode();
         if (fogMode == FragmentKey.FOG_NONE) return;
 
@@ -360,6 +368,11 @@ public final class FragmentShaderGenerator {
         sb.append("  float f;\n");
         FfpGlsl.appendFogFactor(sb, "  ", fogMode, "v_FogCoord", "u_FogParams");
         sb.append("  f = clamp(f, 0.0, 1.0);\n");
-        sb.append("  color.rgb = mix(u_FogColor.rgb, color.rgb, f);\n");
+        if (fade) {
+            sb.append("  color.rgb = mix(u_FogColor.rgb, color.rgb, mix(1.0, f, clamp(color.a, 0.0, 1.0)));\n");
+            sb.append("  color.a *= f;\n");
+        } else {
+            sb.append("  color.rgb = mix(u_FogColor.rgb, color.rgb, f);\n");
+        }
     }
 }

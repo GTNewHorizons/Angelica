@@ -7,6 +7,8 @@ import com.gtnewhorizons.angelica.glsm.GLSMCurrentAttribs;
 import com.gtnewhorizons.angelica.glsm.GLSMRasterizer;
 import com.gtnewhorizons.angelica.glsm.GLStateManager;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
+import com.gtnewhorizons.angelica.glsm.hooks.GLSMConfig;
+import com.gtnewhorizons.angelica.glsm.states.FogState;
 import com.gtnewhorizons.angelica.glsm.states.TexGenState;
 import com.gtnewhorizons.angelica.glsm.states.TextureUnitArray;
 import org.joml.Matrix4f;
@@ -55,7 +57,11 @@ public final class VertexKey {
     private static final int BIT_LINE_STIPPLE        = BIT_UNIT23_UV_FROM_UNIT0 + 1;
     private static final int BIT_INSTANCING          = BIT_LINE_STIPPLE + 1;
     private static final int BIT_CLIP_EMULATED       = BIT_INSTANCING + 3;
+    private static final int BIT_FOG_FADE            = BIT_CLIP_EMULATED + 1;
+    private static final int BIT_COLOR_MIRROR        = BIT_FOG_FADE + 1;
     private static final long INSTANCING_MASK        = 0x7L;
+    /** Bits the fragment shader depends on. FragmentKey's first long is full. */
+    static final long FRAGMENT_BITS                  = 1L << BIT_FOG_FADE | 1L << BIT_COLOR_MIRROR;
 
     static {
         if (Instancing.VALUES.length > INSTANCING_MASK + 1) {
@@ -108,6 +114,8 @@ public final class VertexKey {
     public boolean texGenEnabled()        { return texGenModeS() != TG_NONE || texGenModeT() != TG_NONE || texGenModeR() != TG_NONE || texGenModeQ() != TG_NONE; }
     public boolean clipPlanesEnabled()    { return bit(BIT_CLIP_PLANES); }
     public boolean clipEmulated()         { return bit(BIT_CLIP_EMULATED); }
+    public boolean fogFade()              { return bit(BIT_FOG_FADE); }
+    public boolean colorMirror()          { return bit(BIT_COLOR_MIRROR); }
     public boolean lineStipple()          { return bit(BIT_LINE_STIPPLE); }
     public boolean lineQuads()            { return bit(BIT_LINE_QUADS); }
     public Instancing instancing()         { return Instancing.VALUES[(int) ((packed >> BIT_INSTANCING) & INSTANCING_MASK)]; }
@@ -171,8 +179,10 @@ public final class VertexKey {
 
         if (glCtx.fogMode.isEnabled()) {
             bits |= (1L << BIT_FOG);
-            final int fogDistMode = glCtx.fogState.getFogDistanceMode();
+            final int fragmentFog = FogState.fragmentFogMode();
+            final int fogDistMode = fragmentFog == FogState.FRAGMENT_OFF ? glCtx.fogState.getFogDistanceMode() : FogState.DISTANCE_EYE_RADIAL;
             bits |= ((long) fogDistMode & 0x3) << BIT_FOG_DIST_MODE;
+            if (fragmentFog == FogState.FRAGMENT_RADIAL_FADE) bits |= 1L << BIT_FOG_FADE;
         }
 
         if (glCtx.normalizeState.isEnabled()) {
@@ -252,6 +262,10 @@ public final class VertexKey {
             bits |= (1L << BIT_LINE_QUADS);
         }
 
+        if (GLSMConfig.colorMirror) {
+            bits |= (1L << BIT_COLOR_MIRROR);
+        }
+
         bits |= (long) glCtx.ffpInstancing.ordinal() << BIT_INSTANCING;
 
         return bits;
@@ -283,6 +297,6 @@ public final class VertexKey {
 
     @Override
     public String toString() {
-        return String.format("FFPVertexKey[0x%012X: lit=%b l0=%b l1=%b cm=%b fog=%b tex=%d%d%d%d texmat=%d%d%d%d col=%b nrm=%b vtex=%b vlm=%b tg=%d/%d/%d/%d clip=%b clipEmu=%b lquads=%b inst=%s]", packed,lightingEnabled(), lightEnabled(0), lightEnabled(1), colorMaterialEnabled(), fogEnabled(), unitTexCoordEnabled(0)?1:0, unitTexCoordEnabled(1)?1:0, unitTexCoordEnabled(2)?1:0, unitTexCoordEnabled(3)?1:0, unitTexMatEnabled(0)?1:0, unitTexMatEnabled(1)?1:0, unitTexMatEnabled(2)?1:0, unitTexMatEnabled(3)?1:0, hasVertexColor(), hasVertexNormal(), hasVertexTexCoord(), hasVertexLightmap(), texGenModeS(), texGenModeT(), texGenModeR(), texGenModeQ(), clipPlanesEnabled(), clipEmulated(), lineQuads(), instancing());
+        return String.format("FFPVertexKey[0x%012X: lit=%b l0=%b l1=%b cm=%b fog=%b tex=%d%d%d%d texmat=%d%d%d%d col=%b nrm=%b vtex=%b vlm=%b tg=%d/%d/%d/%d clip=%b clipEmu=%b lquads=%b fogFade=%b mirror=%b inst=%s]", packed,lightingEnabled(), lightEnabled(0), lightEnabled(1), colorMaterialEnabled(), fogEnabled(), unitTexCoordEnabled(0)?1:0, unitTexCoordEnabled(1)?1:0, unitTexCoordEnabled(2)?1:0, unitTexCoordEnabled(3)?1:0, unitTexMatEnabled(0)?1:0, unitTexMatEnabled(1)?1:0, unitTexMatEnabled(2)?1:0, unitTexMatEnabled(3)?1:0, hasVertexColor(), hasVertexNormal(), hasVertexTexCoord(), hasVertexLightmap(), texGenModeS(), texGenModeT(), texGenModeR(), texGenModeQ(), clipPlanesEnabled(), clipEmulated(), lineQuads(), fogFade(), colorMirror(), instancing());
     }
 }

@@ -123,7 +123,7 @@ final class PortalDrawer {
         uniforms.fogParams.set(FOG_PARAMS);
         uniforms.fogColor.set((float) fog.getFogColor().x, (float) fog.getFogColor().y, (float) fog.getFogColor().z);
         uniforms.fogMode.setInt(fogMode);
-        uniforms.fogDistanceMode.setInt(fog.getFogDistanceMode());
+        uniforms.fogDistanceMode.setInt(fog.effectiveDistanceMode());
     }
 
     private static void instanced(int attribute, int size, int floatOffset) {
