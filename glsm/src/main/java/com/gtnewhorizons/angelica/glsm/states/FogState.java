@@ -44,6 +44,21 @@ public class FogState implements ISettableState<FogState> {
         return (float) (density / SQRT_LN2);
     }
 
+    /** Fog blended in at an eye space position, 0 for none. Matches FfpGlsl. */
+    public float amount(float x, float y, float z) {
+        final double distance = switch (getFogDistanceMode()) {
+            case DISTANCE_EYE_RADIAL -> Math.sqrt(x * x + y * y + z * z);
+            case DISTANCE_EYE_PLANE -> z;
+            default -> Math.abs(z);
+        };
+        final double visibility = switch (fogMode) {
+            case GL11.GL_LINEAR -> distance * linearScale() + linearBias();
+            case GL11.GL_EXP2 -> Math.exp(-(distance * density) * (distance * density));
+            default -> Math.exp(-distance * density);
+        };
+        return (float) (1.0 - Math.max(0.0, Math.min(1.0, visibility)));
+    }
+
     @Override
     public FogState set(FogState state) {
         this.fogMode = state.fogMode;

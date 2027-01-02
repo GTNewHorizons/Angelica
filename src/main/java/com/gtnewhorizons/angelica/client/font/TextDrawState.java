@@ -7,6 +7,8 @@ import com.gtnewhorizons.angelica.glsm.GLSMEnable;
 import com.gtnewhorizons.angelica.glsm.GLSMRasterizer;
 import com.gtnewhorizons.angelica.glsm.states.ColorMask;
 import com.gtnewhorizons.angelica.glsm.states.PolygonState;
+import org.joml.Matrix4f;
+import org.joml.Vector3d;
 import org.lwjgl.opengl.GL11;
 
 /**
@@ -31,8 +33,12 @@ final class TextDrawState {
     float offsetFactor;
     float offsetUnits;
     float alphaRef;
+    float fogRed;
+    float fogGreen;
+    float fogBlue;
+    float fogAmount;
 
-    void captureLive(GLContextState ctx) {
+    void captureLive(GLContextState ctx, boolean worldSpace) {
         depthTest = ctx.depthTest.isEnabled();
         depthFunc = ctx.depthState.getFunc();
         depthMask = ctx.depthState.isEffectiveMaskEnabled();
@@ -49,6 +55,15 @@ final class TextDrawState {
         offsetFactor = polygon.getOffsetFactor();
         offsetUnits = polygon.getOffsetUnits();
         alphaRef = ctx.alphaState.getReference();
+        // One amount per matrix: a string is far smaller than the fog range.
+        final Matrix4f eye = ctx.modelViewMatrix;
+        fogAmount = worldSpace && ctx.fogMode.isEnabled() ? ctx.fogState.amount(eye.m30(), eye.m31(), eye.m32()) : 0.0f;
+        if (fogAmount != 0.0f) {
+            final Vector3d fog = ctx.fogState.getFogColor();
+            fogRed = (float) fog.x;
+            fogGreen = (float) fog.y;
+            fogBlue = (float) fog.z;
+        }
     }
 
     boolean sameAs(TextDrawState other) {
@@ -65,7 +80,9 @@ final class TextDrawState {
             && polygonOffset == other.polygonOffset
             && offsetFactor == other.offsetFactor
             && offsetUnits == other.offsetUnits
-            && alphaRef == other.alphaRef;
+            && alphaRef == other.alphaRef
+            && fogAmount == other.fogAmount
+            && (fogAmount == 0.0f || fogRed == other.fogRed && fogGreen == other.fogGreen && fogBlue == other.fogBlue);
     }
 
     void set(TextDrawState other) {
@@ -83,6 +100,10 @@ final class TextDrawState {
         offsetFactor = other.offsetFactor;
         offsetUnits = other.offsetUnits;
         alphaRef = other.alphaRef;
+        fogRed = other.fogRed;
+        fogGreen = other.fogGreen;
+        fogBlue = other.fogBlue;
+        fogAmount = other.fogAmount;
     }
 
     void apply() {
