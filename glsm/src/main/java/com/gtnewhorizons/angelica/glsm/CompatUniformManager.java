@@ -146,7 +146,7 @@ public class CompatUniformManager {
             int end = locs.length;
             while (end > LOC_LIGHT_BASE && locs[end - 1] == -1) end--;
             this.lightCount = (end - LOC_LIGHT_BASE + LIGHT_FIELDS - 1) / LIGHT_FIELDS;
-            this.material = anyLocated(locs, LOC_MAT_BASE, LOC_MAT_BASE + MAT_FIELDS);
+            this.material = locs[LOC_SCENE_COLOR] != -1 || anyLocated(locs, LOC_MAT_BASE, LOC_MAT_BASE + MAT_FIELDS);
         }
         private static boolean anyLocated(int[] locs, int from, int to) {
             for (int i = from; i < to; i++) if (locs[i] != -1) return true;
@@ -255,11 +255,13 @@ public class CompatUniformManager {
         pu.lastFogDistanceMode = uploadIfChanged(locs[LOC_FOG_DISTANCE_MODE], glCtx.fogState.getFogDistanceMode(), pu.lastFogDistanceMode);
 
         // Lighting-derived uniforms (scene color, light sources, material)
+        final boolean lightsChanged = glCtx.lightingGeneration != pu.lastLightingGen;
+        if (pu.material && glCtx.colorMaterial.isEnabled()) GLSMLighting.bakeCurrentColorIntoTrackedMaterial(glCtx);
         final int litGen = glCtx.lightingGeneration;
         if (litGen != pu.lastLightingGen) {
             pu.lastLightingGen = litGen;
             if (locs[LOC_SCENE_COLOR] != -1) uploadSceneColor(locs);
-            if (pu.lightCount != 0) uploadLightSources(locs, pu.lightCount);
+            if (lightsChanged && pu.lightCount != 0) uploadLightSources(locs, pu.lightCount);
             if (pu.material) uploadMaterial(locs);
         }
 

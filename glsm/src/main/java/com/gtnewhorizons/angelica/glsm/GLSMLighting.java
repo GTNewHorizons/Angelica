@@ -179,7 +179,7 @@ public final class GLSMLighting {
         glCtx.colorMaterial.disable();
     }
 
-    private static void bakeCurrentColorIntoTrackedMaterial(GLContextState glCtx) {
+    static void bakeCurrentColorIntoTrackedMaterial(GLContextState glCtx) {
         glCtx.exitCapture.requireMaterialBakeInputs();
         final float r = glCtx.color.getRed();
         final float g = glCtx.color.getGreen();
@@ -210,6 +210,7 @@ public final class GLSMLighting {
             default -> false;
         };
         if (!changed) return;
+        glCtx.lightingGeneration++;
         mod(material);
         switch (param) {
             case GL11.GL_AMBIENT_AND_DIFFUSE -> {
