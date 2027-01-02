@@ -25,6 +25,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import com.falsepattern.endlessids.mixin.helpers.SubChunkBlockHook;
+import com.gtnewhorizon.gtnhlib.api.blockstate.PaletteQueries;
 import com.gtnewhorizon.gtnhlib.hash.Fnv1a64;
 import com.gtnewhorizons.angelica.compat.ModStatus;
 import com.gtnewhorizons.angelica.compat.endlessids.EndlessIDsCompat;
@@ -205,6 +206,15 @@ public abstract class MixinChunk implements IChunkTileEntityMapHolder {
 
                 final ExtendedBlockStorage section = this.storageArrays[sectionY];
                 if (section == null || section.isEmpty()) continue;
+
+                if (ModStatus.isPalettizedLoaded) {
+                    PaletteQueries.forEachBlock(
+                        (Chunk) (Object) this,
+                        section,
+                        state -> state.getBlock().hasTileEntity(state.getMetadata()),
+                        (state, x, y, z) -> angelica$createTileEntity(state.getBlock(), state.getMetadata(), x & 15, y, z & 15, hasExistingTEs));
+                    continue;
+                }
 
                 final int baseY = sectionY << 4;
                 // EndlessIDs only adds the hook with extendBlockItem=true (and eid$ getters require 1.6+)

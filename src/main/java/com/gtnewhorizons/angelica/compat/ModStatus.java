@@ -17,6 +17,7 @@ public class ModStatus {
     public static boolean isNEIDLoaded;
     public static boolean isNEIDMetadataExtended;
     public static boolean isEIDLoaded;
+    public static boolean isPalettizedLoaded;
     public static boolean isMetadataExtended;
     public static boolean isLotrLoaded;
     public static boolean isChunkAPILoaded;
@@ -45,6 +46,7 @@ public class ModStatus {
         isBetterCrashesLoaded = Loader.isModLoaded("bettercrashes");
         isNEIDLoaded = Loader.isModLoaded("neid");
         isEIDLoaded = Loader.isModLoaded("endlessids");
+        isPalettizedLoaded = Loader.isModLoaded("palettized");
         isLotrLoaded = Loader.isModLoaded("lotr");
         isChunkAPILoaded = Loader.isModLoaded("chunkapi");
         isXaerosMinimapLoaded = Loader.isModLoaded("XaeroMinimap");
