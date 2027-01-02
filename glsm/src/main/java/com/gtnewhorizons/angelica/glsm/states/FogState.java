@@ -44,6 +44,18 @@ public class FogState implements ISettableState<FogState> {
         return (float) (density / SQRT_LN2);
     }
 
+    /** CPU side of the FfpGlsl fog, 0 for no fog. */
+    public float amount(float x, float y, float z) {
+        final double distance = fogDistanceMode == DISTANCE_EYE_RADIAL ? Math.sqrt(x * x + y * y + z * z) : Math.abs(z);
+        final double scaled = distance * density;
+        final double visibility = switch (fogMode) {
+            case GL11.GL_LINEAR -> distance * linearScale() + linearBias();
+            case GL11.GL_EXP2 -> Math.exp(-scaled * scaled);
+            default -> Math.exp(-scaled);
+        };
+        return (float) (1.0 - Math.max(0.0, Math.min(1.0, visibility)));
+    }
+
     @Override
     public FogState set(FogState state) {
         this.fogMode = state.fogMode;

@@ -5,6 +5,7 @@ import com.gtnewhorizons.angelica.glsm.GLSMAttribStack;
 import com.gtnewhorizons.angelica.glsm.GLSMBlend;
 import com.gtnewhorizons.angelica.glsm.GLSMDepthStencilAlpha;
 import com.gtnewhorizons.angelica.glsm.GLSMEnable;
+import com.gtnewhorizons.angelica.glsm.GLSMFog;
 import com.gtnewhorizons.angelica.glsm.GLSMRasterizer;
 import com.gtnewhorizons.angelica.glsm.GLStateManager;
 import com.gtnewhorizons.angelica.glsm.StateSet;
@@ -47,6 +48,7 @@ class TextDrawStateGLTest {
         GLSMEnable.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
         GLSMRasterizer.glPolygonOffset(0.0f, 0.0f);
         GLSMDepthStencilAlpha.glAlphaFunc(GL11.GL_ALWAYS, 0.0f);
+        GLSMFog.disableFog();
     }
 
     private static void setNonDefaults() {
@@ -60,11 +62,16 @@ class TextDrawStateGLTest {
         GLSMEnable.glEnable(GL11.GL_POLYGON_OFFSET_FILL);
         GLSMRasterizer.glPolygonOffset(-10.0f, -10.0f);
         GLSMDepthStencilAlpha.glAlphaFunc(GL11.GL_GREATER, 0.5f);
+        GLSMFog.enableFog();
+        GLSMFog.glFogi(GL11.GL_FOG_MODE, GL11.GL_LINEAR);
+        GLSMFog.glFogf(GL11.GL_FOG_START, -1.0f);
+        GLSMFog.glFogf(GL11.GL_FOG_END, 1.0f);
+        GLSMFog.fogColor(0.1f, 0.2f, 0.3f, 1.0f);
     }
 
     private static TextDrawState capture() {
         final TextDrawState state = new TextDrawState();
-        state.captureLive(GLStateManager.ctx());
+        state.captureLive(GLStateManager.ctx(), true);
         return state;
     }
 
@@ -79,7 +86,7 @@ class TextDrawStateGLTest {
     }
 
     private static boolean isGlState(Field field) {
-        return !field.getName().equals("alphaRef");
+        return !field.getName().equals("alphaRef") && !field.getName().startsWith("fog");
     }
 
     @Test

@@ -78,7 +78,7 @@ public final class FragmentShaderGenerator {
             }
         }
         if (key.fogMode() != FragmentKey.FOG_NONE) {
-            sb.append("in float v_FogCoord;\n");
+            sb.append("in vec4 v_Fog;\n#define v_FogCoord (length(v_Fog.xyz) + v_Fog.w)\n");
         }
         if (hasFlatInputs(key)) {
             sb.append("flat in vec2 v_LineStart;\n");
